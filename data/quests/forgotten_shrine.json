@@ -1,0 +1,95 @@
+{
+    "quest_id": "forgotten_shrine",
+    "name": "The Forgotten Shrine",
+    "description": "A sacred shrine, once blessed by the Kinnaree, has been defiled by dark rituals. Its sacred waters now run black.",
+    "nodes": {
+        "node_01": {
+            "name": "Shrine Entrance",
+            "base_description": "The air grows heavy with the scent of decay and stagnant water. A once-sacred stone archway is now choked with thorny vines, leading into darkness.",
+            "connected_to": [
+                "node_02",
+                "node_03"
+            ],
+            "event_type": "safe",
+            "visited": false,
+            "cleared": true,
+            "lore_fragment": "This shrine was once a place of profound peace, blessed by the Kinnaree themselves. Their songs of healing have long since been silenced.",
+            "grants_item": null,
+            "required_item": null,
+            "node_id": "node_01"
+        },
+        "node_02": {
+            "name": "Foul Pool",
+            "base_description": "A shallow pool of black, viscous liquid churns sluggishly. Strange symbols are crudely painted on the damp stone walls surrounding it.",
+            "connected_to": [
+                "node_01"
+            ],
+            "event_type": "combat",
+            "visited": false,
+            "cleared": false,
+            "lore_fragment": "The dark rituals have corrupted the very essence of this place, twisting its natural energies into something foul.",
+            "grants_item": null,
+            "required_item": null,
+            "enemy_name": "Corrupted Acolyte",
+            "enemy_archetype": "minion",
+            "enemy_attack_flavor": "Whispers of Despair",
+            "enemy_tag": "cultist",
+            "node_id": "node_02"
+        },
+        "node_03": {
+            "name": "Vine-Choked Passage",
+            "base_description": "Thick, thorny vines block the path forward, their thorns dripping with a dark, oily substance. The passage beyond is barely visible.",
+            "connected_to": [
+                "node_01",
+                "node_04"
+            ],
+            "event_type": "puzzle",
+            "visited": false,
+            "cleared": false,
+            "lore_fragment": "The Kinnaree's sacred flora has been twisted by the dark arts, becoming a barrier to those who would defile their sanctuary.",
+            "grants_item": null,
+            "required_item": null,
+            "puzzle_obstacle": "A dense wall of magically enhanced, thorny vines blocks the way.",
+            "puzzle_base_dc": 13,
+            "node_id": "node_03"
+        },
+        "node_04": {
+            "name": "Ambush Alley",
+            "base_description": "The passage opens into a narrow, winding corridor. Shadows cling to the corners, and the sound of skittering feet echoes ominously.",
+            "connected_to": [
+                "node_03",
+                "node_05"
+            ],
+            "event_type": "combat",
+            "visited": false,
+            "cleared": false,
+            "lore_fragment": "These creatures are drawn to places of defiled power, feeding on the residual darkness.",
+            "grants_item": null,
+            "required_item": null,
+            "enemy_name": "Shadow Lurker",
+            "enemy_archetype": "skirmisher",
+            "enemy_attack_flavor": "Venomous Bite",
+            "enemy_tag": "goblin_ambusher",
+            "node_id": "node_04"
+        },
+        "node_05": {
+            "name": "The Defiled Altar",
+            "base_description": "At the heart of the shrine lies a grand altar, now stained with dark ichor. The sacred waters that once flowed here are black and lifeless. A hulking figure stands guard.",
+            "connected_to": [
+                "node_04"
+            ],
+            "event_type": "boss",
+            "visited": false,
+            "cleared": false,
+            "lore_fragment": "The leader of this dark cult seeks to harness the corrupted power of the shrine for their own nefarious ends.",
+            "grants_item": null,
+            "required_item": null,
+            "enemy_name": "High Priest of the Black Waters",
+            "enemy_archetype": "boss",
+            "enemy_attack_flavor": "Unholy Incantation",
+            "enemy_tag": "cultist",
+            "node_id": "node_05"
+        }
+    },
+    "entrance_node": "node_01"
+}

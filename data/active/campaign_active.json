@@ -2,45 +2,40 @@
     "party": [
         {
             "id": "player1",
-            "name": "carer",
-            "role": "Fighter",
-            "hp": 20,
-            "max_hp": 20,
-            "ac": 16,
+            "name": "porche",
+            "role": "Mage",
+            "hp": 15,
+            "max_hp": 15,
+            "ac": 12,
             "stats": {
-                "PHYS": 3,
-                "MENT": 0,
-                "SOC": -1
+                "PHYS": 0,
+                "MENT": 4,
+                "SOC": 0
             },
             "zone": "NEAR",
             "inventory": [
-                "Longsword",
-                "Chainmail",
-                "Healing Potion",
-                "Blood-stained apron; A small",
-                "intricately carved meat hook",
-                "boss trophy",
-                "healing potion"
+                "Quarterstaff",
+                "Robes",
+                "Spellbook"
             ],
             "condition": "NORMAL",
             "abilities": [
                 {
-                    "name": "Second Wind",
-                    "recharge_type": "short_rest",
-                    "max_uses": 1,
-                    "current_uses": 1
+                    "name": "Spells",
+                    "recharge_type": "long_rest",
+                    "max_uses": 2,
+                    "current_uses": 2
                 }
             ],
-            "lore": "Once a renowned butcher whose skill with a blade was legendary; now this wanderer seeks to ply their trade in more\u2026 lucrative arenas, driven by a singular, expensive ambition.",
-            "title": "The Cleaver of Coin",
-            "stat_justification": "The raw, brutal efficiency of a butcher translates directly to the combat prowess of a Fighter."
+            "lore": "An academic spellcaster draped in arcane robes, throwing free-form magic from afar.",
+            "title": "",
+            "stat_justification": ""
         }
     ],
     "enemies": [],
     "combat_memory": [],
     "story_memory": [
-        "[PROLOGUE] The emerald canopy of Himmapan dripped with the scent of ancient earth and forgotten gods, a realm where the air itself hummed with potent magic and the shadows writhed with unseen horrors.\\n\\nA guttural roar echoed through the narrow, torch-lit alley as a hulking Yaksha, its skin like polished obsidian, swung a massive golden club, narrowly missing carer's head as they dove behind a crumbling stone pillar.\\n\\nWith a final, desperate surge of adrenaline, carer shoved open the heavy, iron-bound doors of the Adventurer's Guild, the scent of stale ale and desperation washing over them.",
-        "The tenacious carer, after a frustrating series of near misses, finally shattered the Corrupted Crystal Guardian with a series of well-placed blows."
+        "[PROLOGUE] The emerald canopy of Himmapan dripped with the scent of ancient magic and the whispers of forgotten gods, a realm where the very air thrummed with the eternal shadow war between divine and demonic.\\n\\nA sudden, guttural roar echoed through the shadowed alleyways of the city, and Porche instinctively threw up a shimmering shield of pure mentation as a hulking Yaksha, its fangs bared in a terrifying snarl, swung a colossal golden club where she had stood moments before.\\n\\nWith a final, desperate surge of arcane energy, Porche stumbled through the heavy, carved wooden doors of the Adventurer's Guild, the scent of stale ale and desperation a welcome change from the jungle's peril."
     ],
     "global_state": {
         "time": {
@@ -48,11 +43,11 @@
             "hour": 8,
             "phase": "Morning"
         },
-        "turn_counter": 28,
+        "turn_counter": 0,
         "is_in_combat": false,
         "current_phase": "EXPLORATION",
-        "current_quest_id": "kinnaree_whispers",
-        "current_node_id": "node_04"
+        "current_quest_id": "forgotten_shrine",
+        "current_node_id": "node_01"
     },
     "quest_states": {
         "whispering_woods_scout": {
@@ -376,6 +371,101 @@
                     "enemy_attack_flavor": "Crystal Shard Barrage",
                     "enemy_tag": "goblin_ambusher",
                     "node_id": "node_04"
+                }
+            },
+            "entrance_node": "node_01"
+        },
+        "forgotten_shrine": {
+            "quest_id": "forgotten_shrine",
+            "name": "The Forgotten Shrine",
+            "description": "A sacred shrine, once blessed by the Kinnaree, has been defiled by dark rituals. Its sacred waters now run black.",
+            "nodes": {
+                "node_01": {
+                    "name": "Shrine Entrance",
+                    "base_description": "The air grows heavy with the scent of decay and stagnant water. A once-sacred stone archway is now choked with thorny vines, leading into darkness.",
+                    "connected_to": [
+                        "node_02",
+                        "node_03"
+                    ],
+                    "event_type": "safe",
+                    "visited": true,
+                    "cleared": true,
+                    "lore_fragment": "This shrine was once a place of profound peace, blessed by the Kinnaree themselves. Their songs of healing have long since been silenced.",
+                    "grants_item": null,
+                    "required_item": null,
+                    "node_id": "node_01"
+                },
+                "node_02": {
+                    "name": "Foul Pool",
+                    "base_description": "A shallow pool of black, viscous liquid churns sluggishly. Strange symbols are crudely painted on the damp stone walls surrounding it.",
+                    "connected_to": [
+                        "node_01"
+                    ],
+                    "event_type": "combat",
+                    "visited": false,
+                    "cleared": false,
+                    "lore_fragment": "The dark rituals have corrupted the very essence of this place, twisting its natural energies into something foul.",
+                    "grants_item": null,
+                    "required_item": null,
+                    "enemy_name": "Corrupted Acolyte",
+                    "enemy_archetype": "minion",
+                    "enemy_attack_flavor": "Whispers of Despair",
+                    "enemy_tag": "cultist",
+                    "node_id": "node_02"
+                },
+                "node_03": {
+                    "name": "Vine-Choked Passage",
+                    "base_description": "Thick, thorny vines block the path forward, their thorns dripping with a dark, oily substance. The passage beyond is barely visible.",
+                    "connected_to": [
+                        "node_01",
+                        "node_04"
+                    ],
+                    "event_type": "puzzle",
+                    "visited": false,
+                    "cleared": false,
+                    "lore_fragment": "The Kinnaree's sacred flora has been twisted by the dark arts, becoming a barrier to those who would defile their sanctuary.",
+                    "grants_item": null,
+                    "required_item": null,
+                    "puzzle_obstacle": "A dense wall of magically enhanced, thorny vines blocks the way.",
+                    "puzzle_base_dc": 13,
+                    "node_id": "node_03"
+                },
+                "node_04": {
+                    "name": "Ambush Alley",
+                    "base_description": "The passage opens into a narrow, winding corridor. Shadows cling to the corners, and the sound of skittering feet echoes ominously.",
+                    "connected_to": [
+                        "node_03",
+                        "node_05"
+                    ],
+                    "event_type": "combat",
+                    "visited": false,
+                    "cleared": false,
+                    "lore_fragment": "These creatures are drawn to places of defiled power, feeding on the residual darkness.",
+                    "grants_item": null,
+                    "required_item": null,
+                    "enemy_name": "Shadow Lurker",
+                    "enemy_archetype": "skirmisher",
+                    "enemy_attack_flavor": "Venomous Bite",
+                    "enemy_tag": "goblin_ambusher",
+                    "node_id": "node_04"
+                },
+                "node_05": {
+                    "name": "The Defiled Altar",
+                    "base_description": "At the heart of the shrine lies a grand altar, now stained with dark ichor. The sacred waters that once flowed here are black and lifeless. A hulking figure stands guard.",
+                    "connected_to": [
+                        "node_04"
+                    ],
+                    "event_type": "boss",
+                    "visited": false,
+                    "cleared": false,
+                    "lore_fragment": "The leader of this dark cult seeks to harness the corrupted power of the shrine for their own nefarious ends.",
+                    "grants_item": null,
+                    "required_item": null,
+                    "enemy_name": "High Priest of the Black Waters",
+                    "enemy_archetype": "boss",
+                    "enemy_attack_flavor": "Unholy Incantation",
+                    "enemy_tag": "cultist",
+                    "node_id": "node_05"
                 }
             },
             "entrance_node": "node_01"

@@ -1,0 +1,16 @@
+{
+    "quest_id": "whispering_jungle",
+    "name": "The Whispering Jungle",
+    "description": "A merchant caravan has gone missing in the emerald depths of the Himmapan, their last transmission spoke of unnerving whispers.",
+    "entrance_node": "node_01",
+    "nodes": {},
+    "_meta": {
+        "generated": true,
+        "theme": "beasts",
+        "enemy_tags": [
+            "wolf",
+            "goblin"
+        ],
+        "num_nodes": 3
+    }
+}

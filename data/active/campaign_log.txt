@@ -1,0 +1,25 @@
+[PROLOGUE]
+The emerald canopy of Himmapan dripped with the scent of ancient magic and the whispers of forgotten gods, a realm where the very air thrummed with the eternal shadow war between divine and demonic.
+
+A sudden, guttural roar echoed through the shadowed alleyways of the city, and Porche instinctively threw up a shimmering shield of pure mentation as a hulking Yaksha, its fangs bared in a terrifying snarl, swung a colossal golden club where she had stood moments before.
+
+With a final, desperate surge of arcane energy, Porche stumbled through the heavy, carved wooden doors of the Adventurer's Guild, the scent of stale ale and desperation a welcome change from the jungle's peril.
+[END PROLOGUE]
+
+
+══════════════════════════════════════════════════
+  🏠 HUB — Adventurers Guild
+══════════════════════════════════════════════════
+  🗣️ DM: You step inside the Adventurer's Guild, the heavy wooden doors groaning shut behind you, sealing out the terrifying roar and the near-miss of that Yaksha's colossal club. The immediate warmth, thick with the mingled scents of stale ale and the lingering desperation of those who seek fortune, is a stark contrast to the dripping emerald canopy and the eternal shadow war of Himmapan. For a moment, you simply breathe, the familiar, if gritty, atmosphere a welcome balm after the jungle's peril and the sudden, guttural dangers. Before you, a riot of parchment and worn wood beckons, the Quest Board a silent promise of challenges you can choose, rather than those that hunted you.
+[porche] (Hub) quest
+[porche] (Hub) quest board
+[QUEST ACCEPTED] The Forgotten Shrine
+
+──────────────────────────────────────────────────
+  🗺️  EXPLORATION — The Forgotten Shrine
+──────────────────────────────────────────────────
+[EXPLORATION] Entered: Shrine Entrance
+[DM] You push through the heavy, carved wooden doors, the scent of stale ale and desperation a welcome change from the jungle's peril. The air immediately grows heavy, thick with the cloying aroma of decay and stagnant water. Before you, a once-sacred stone archway, now choked with thorny vines, beckons you towards a palpable darkness, a passage that seems to lead to a foul pool.
+
+[porche] go walk to the next room\
+[SYSTEM] Invalid MOVE blocked: 'walk to the next room\'
