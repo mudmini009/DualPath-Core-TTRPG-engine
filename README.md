@@ -1,239 +1,237 @@
 <div align="center">
-  <h1>🏰 DualPath-Core</h1>
-  <p><i>A Multi-Agent Hybrid TTRPG Engine | FIBO Senior Thesis (2026)</i></p>
+  <h1>DUALPATH-CORE: A Multi-Agent Hybrid TTRPG Engine</h1>
+  <p><i>Accepted at IEEE iSAI-NLP 2026 (Paper ID: 39) &bull; FIBO Senior Thesis (2026), KMUTT</i></p>
+  <p><b>Pollapaat Suttimala</b>, <b>Suriya Natsupakpong</b>, and <b>Paisit Khanarsa*</b></p>
 
-  [![Project Status](https://img.shields.io/badge/Status-Final_Release-success?style=for-the-badge&logo=github)](https://github.com/mudmini009/DualPath-Core-TTRPG-engine)
-  [![Ruleset](https://img.shields.io/badge/Ruleset-Our_Lite_5e-blueviolet?style=for-the-badge)](./LITE_5E_RULES.md) 
-  [![Model](https://img.shields.io/badge/AI-Gemini_2.5_Flash_Lite-blue?style=for-the-badge)](https://ai.google.dev/)
+  [![Conference](https://img.shields.io/badge/IEEE_iSAI--NLP_2026-Paper_%2339-0A66C2?style=for-the-badge)](./docs/conference/IEEE_Paper39_Final_Manuscript.pdf)
+  [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](./requirements.txt)
+  [![Ruleset](https://img.shields.io/badge/Ruleset-Lite_5e-blueviolet?style=for-the-badge)](./LITE_5E_RULES.md)
+  [![LLM](https://img.shields.io/badge/Default_Model-Gemini_2.5_Flash--Lite-4285F4?style=for-the-badge)](./data/config/settings.json)
 </div>
 
 ---
 
-> **🎓 FIBO SENIOR THESIS (2026) - FINAL RELEASE & GRADUATION DEMO**
-> _Next-Gen Agentic Orchestration for Tabletop RPGs_
+**DUALPATH-CORE** is a neuro-symbolic, multi-agent Tabletop Role-Playing Game (TTRPG) engine designed to eliminate probabilistic LLM hallucinations, arithmetic instability, and sycophantic ("Yes-Man") exploits.
 
-This project features a **Multi-Agent Hybrid Architecture** designed to solve the "AI Hallucination" problem in TTRPGs. By implementing a **Two-Path Orchestrator**, the system autonomously routes player intent between a **Deterministic Python Rules Engine** (for mechanical precision) and an **LLM-based Creative Arbiter** (for improvisational logic). Through a rigorous **Multi-Agent Handshake**, the engine ensures that all game state mutations are grounded in hard-coded logic while maintaining the narrative flexibility of Large Language Models.
+By decoupling **deterministic rule execution (Path A)** in pure Python from **creative semantic arbitration & narration (Path B)** via task-calibrated LLM sub-agents, DUALPATH-CORE ensures that Large Language Models have **zero direct write access** to the game state while maintaining open-ended roleplay freedom.
 
-> ### 🎓 Thesis Artifact Download Center
-> 
-> | Document Type | File Link | Key Focus Area |
-> | :--- | :--- | :--- |
-> | 📄 **Thesis Report** | [docs/อ.โซ่-อ.ปอ-AI DM-FinalSenior.pdf](./docs/อ.โซ่-อ.ปอ-AI%20DM-FinalSenior.pdf) | Full academic manuscript, methodology & diagrams |
-> | 📊 **Defense Slides** | [docs/Thesis_Final.pdf](./docs/Thesis_Final.pdf) | Final Q&A presentation slide deck |
-> | 🖼️ **Academic Poster** | [docs/65340500046_Poster.pdf](./docs/65340500046_Poster.pdf) | Senior project showcase poster |
+Across our **90-scenario automated benchmark (360 metric evaluations)**, DUALPATH-CORE raises overall reliability from **46.0% to 98.6%**, boosts state synchronization from **9.5% to 94.4%**, cuts combat payload tokens by **54.6%** via the **TOON** protocol, and resolves deterministic turns in **214 ms** on average.
 
 ---
 
-## 📊 Core Features
+## Conference & Thesis Artifact Center
 
-- **`⚔️ Two-Path Architecture`** — Automatically routes player intent to either the rules engine (Path A) or creative LLM arbiter (Path B).
-- **`🎲 Stateless Rules Engine`** — Pure Python logic calculates D&D 5e dice checks, AC, combat math, and ranges deterministically.
-- **`🤖 LLM Arbiter`** — Evaluates creative roleplay actions, determines DC, and returns symbolic status conditions (`STUNNED`, `PRONE`).
-- **`🏃 Tactical Zone Combat`** — Grid-less zone-based movement (`NEAR`, `MID`, `FAR`) with automatic distance restrictions.
-- **`🃏 Initiative Turn Queue`** — Dynamic round sequencing rolling `d20 + PHYS` for fair turn order.
-- **`🧠 Contextual Short Memory`** — Efficient sliding-window deque limits LLM prompt context to the last 10 round states.
-- **`📜 Campaign Logging`** — Background logging of player actions and system mathematical check logs to `campaign_log.txt`.
-- **`⚡ Dynamic Sequence Actions`** — Combines movement and combat in specified orders (e.g. "move NEAR and smite").
-- **`🎒 Inventory Engine`** — Dynamic auto-looting, disposable items, and strict consumable tracking.
-- **`🗣️ Narrative Diplomacy`** — Talk out of encounters utilizing social checks and the `PACIFIED` state.
-- **`💡 Developer Debug Mode`** — Diagnostic toggle exposing raw LLM outputs, AST structures, and dice rolls.
+### IEEE iSAI-NLP 2026 (Paper ID: 39) — `docs/conference/`
 
----
-## 📜 Game Rules
+| Artifact | File Link | Description |
+| :--- | :--- | :--- |
+| **Conference Paper** | [docs/conference/IEEE_Paper39_Final_Manuscript.pdf](./docs/conference/IEEE_Paper39_Final_Manuscript.pdf) | Camera-ready IEEE iSAI-NLP 2026 manuscript |
+| **Reviewer Responses** | [docs/conference/IEEE_Paper39_Responses_to_Reviewers.pdf](./docs/conference/IEEE_Paper39_Responses_to_Reviewers.pdf) | Point-by-point author responses to Reviewers 1–6 |
+| **Presentation Slides (PDF)** | [docs/conference/39-presentation.pdf](./docs/conference/39-presentation.pdf) | Final 24-slide conference deck (16 main + 5 backup Q&A slides) |
+| **Presentation Slides (PPTX)** | [docs/conference/39-presentation.pptx](./docs/conference/39-presentation.pptx) | Editable PowerPoint conference slide deck |
+| **Stage Script & Q&A Playbook** | [docs/conference/iSAI_NLP_2026_Speaking_Script_and_QA_Defense.md](./docs/conference/iSAI_NLP_2026_Speaking_Script_and_QA_Defense.md) | Word-for-word 10-minute presentation script, test suite refresher & 13-Q&A defense guide |
+| **Stage Q&A Booklet (PDF)** | [docs/conference/iSAI_NLP_2026_Stage_Script_and_QA_Booklet.pdf](./docs/conference/iSAI_NLP_2026_Stage_Script_and_QA_Booklet.pdf) | Presenter booklet formatted in vertical layout for tablets |
 
-For the complete mechanical breakdown of the **FIBO Lite 5th Edition** system, check out the official rulebook:  
+### FIBO Senior Thesis & Technical Docs — `docs/` & Root Markdown
 
-> [!TIP]
-> **[👉 Official Rulebook: LITE_5E_RULES.md](./LITE_5E_RULES.md)**
-
----
-
-## 🛠️ How to Run
-
-**Prerequisites:**
-- Python 3.10+
-- Gemini API Key (set in `.env` as `GOOGLE_API_KEY`)
-
-**Launch the Demo:**
-```bash
-# Initialize environment (Example using Conda)
-conda activate ai_dm_core
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Run the dedicated launcher
-python main.py
-```
+| Document | File Link | Description |
+| :--- | :--- | :--- |
+| **Senior Thesis Report** | [docs/อ.โซ่-อ.ปอ-AI DM-FinalSenior.pdf](./docs/อ.โซ่-อ.ปอ-AI%20DM-FinalSenior.pdf) | Full graduation thesis manuscript, methodology & system diagrams |
+| **Thesis Defense Slides** | [docs/Thesis_Final.pdf](./docs/Thesis_Final.pdf) | Senior thesis defense presentation deck |
+| **Academic Poster** | [docs/65340500046_Poster.pdf](./docs/65340500046_Poster.pdf) | Project showcase poster |
+| **Implementation Report (TH)** | [docs/รายงานการดำเนินงาน_DUALPATH_CORE.pdf](./docs/รายงานการดำเนินงาน_DUALPATH_CORE.pdf) | Thai technical implementation report covering source modules & Paper #39 |
+| **Architecture & Specs** | [ARCHITECTURE.md](./ARCHITECTURE.md) &bull; [LITE_5E_RULES.md](./LITE_5E_RULES.md) &bull; [FEATURE_TRACKER.md](./FEATURE_TRACKER.md) | Class architecture, Lite 5e ruleset, and milestone history |
 
 ---
 
-## 🚀 Quick Start / Installation
+## Core Architecture
 
-1.  **Clone the Repository**
-    ```bash
-    git clone [repository_url]
-    cd AI_Dungeon_Master
-    ```
-
-2.  **Install Dependencies**
-    ```bash
-    pip install -r requirements.txt
-    ```
-
-3.  **Get a Free API Key**
-    - The game requires a Google Gemini API Key to run.
-    - [Get your free key from Google AI Studio here](https://aistudio.google.com/app/apikey).
-
-4.  **Setup the Environment (Pick ONE method)**
-    - **The Automatic Way:** Just run the game! (`python main.py`). The system will detect that you are missing a key, pause the game, and prompt you to paste it in the terminal. It will then automatically create the `.env` file for you.
-    - **The Manual Way:** Create a new file named `.env` in the root folder of this project and paste your key inside like this:
-      ```env
-      GEMINI_API_KEY=your_key_here_xyz123
-      ```
-
-5.  **Configure Settings (Optional)**
-    - You can tweak the engine's behavior without touching Python code!
-    - Open `data/settings.json` to configure:
-      - Memory Queue Size (`max_history_events`)
-      - Default Difficulty Classes (`default_dc`)
-      - AI Creativity (`arbiter_temperature`, `narrator_temperature`)
-      - Target Fuzzy Matching strictness (`fuzzy_match_cutoff`).
-    - *Note: If you delete this file, the engine will safely regenerate it with default values.*
-
-6.  **Run the Game**
-    ```bash
-    python main.py
-    ```
+1. **Two-Path Orchestrator (`src/router/` & `src/logic/`):**
+   - **Path A (Symbolic Rules Engine):** Standard mechanics (`ATTACK`, `MOVE`, `USE_ITEM`, `REST`, zone tactical modifiers across `NEAR / MID / FAR`) execute deterministically in `RulesEngine` and `DiceRoller` with zero LLM arithmetic.
+   - **Path B (Creative LLM Arbitration):** Unscripted stunts and open-ended social/environmental actions are routed to `ArbiterAgent`, which returns strictly bounded Difficulty Classes (`DC`), target attributes (`PHYS / MENT / SOC`), and enum conditions before converging on Python validation.
+2. **Resolver-Mutator Decoupling & Guardrails:**
+   - Pre-execution guardrails inspect `has_acted` and `has_moved` turn-economy locks, active status conditions (`UNCONSCIOUS`, `STUNNED`, `DEAD`), inventory grounding via `difflib` fuzzy string matching, and non-negative HP clamping (`HP_new = max(0, HP_current - Damage)`).
+3. **8 Task-Calibrated Runtime Sub-Agents + Session Initializers (`src/agents/`):**
+   - `Combat Intent Router` (`T=0.1`) & `Exploration Semantic Router` (`T=0.1` after Pass-1 regex filters)
+   - `ArbiterAgent` (`T=0.3` action DCs / `T=0.1` item categorization)
+   - `NarratorAgent` (`T=0.7` DM prose narration / `T=0.2` post-combat summarization)
+   - `QuestArchitectAgent` (`T=0.6`) & `QuestCartographerAgent` (`T=0.4`) with BFS map connectivity validation and up to 3 self-healing retries (`_fallback_template.json` safety fallback)
+   - `CharacterAgent` ("Skeleton-and-Flesh" stat clamping + world lore expansion) and `CampaignAgent` (Prologue & Recap generation)
+4. **TOON Protocol & Dual-Track O(1) Memory (`src/models/toon_converter.py`, `src/services/data_manager.py`):**
+   - Single-line pipe-delimited serialization (`p1|name:Grok|hp:45|cond:NORMAL`) cuts combat payloads by **54.6%** (from 320 to 145 tokens/round).
+   - Short-term turn logs reside in an $O(1)$ `collections.deque(maxlen=10)` buffer while completed combat queues undergo post-combat **Context Collapse** via `Summarizer`.
 
 ---
 
-## 📂 Project Structure
+## Benchmark & Pilot Study Results
+
+### Automated 90-Scenario Evaluation (`evaluation/system_suite/`)
+Evaluated across 8 orthogonal functional categories (`Cat A`–`Cat H`, 360 total checks) using identical `gemini-2.5-flash-lite` instances under controlled token-cost parity:
+
+| Metric | Monolithic Baseline | DUALPATH-CORE | Delta |
+| :--- | :---: | :---: | :---: |
+| **Intent Routing Accuracy ($A_{\text{route}}$)** | 62.2% | **100.0% (90/90)** | +37.8% |
+| **Parameter Grounding ($P_{\text{ground}}$)** | 41.1% | **100.0% (90/90)** | +58.9% |
+| **State Synchronization ($S_{\text{sync}}$)** | 9.5%\* | **94.4% (85/90)** | +84.9% |
+| **Narrative Coherence ($C_{\text{narr}}$)** | 71.1% | **100.0% (90/90)** | +28.9% |
+| **Average Metric Score** | **46.0%** | **98.6% (355/360)** | **+52.6%** |
+| **Avg Turn Latency (Path A / Baseline)** | > 4,200 ms | **214 ms** _(Path B: 1,450–2,800 ms)_ | **~20x faster** |
+
+*\*Baseline $S_{\text{sync}}$ evaluated across 74 applicable gameplay scenarios (7/74); 16 internal unit-trigger tests are N/A for a standalone single prompt.*
+
+### Blind A/B Human Pilot Study (`N = 6`, `playtest/`)
+Conducted with 6 participants across **Casual**, **Tactician**, and **Veteran** personas (10–25 min blind sessions, 5-point Likert scale):
+
+| HCI Dimension | Baseline | DUALPATH-CORE | Delta / Primary Finding |
+| :--- | :---: | :---: | :--- |
+| **Rule Reliability** | 1.00 | **3.50** | **+2.50** — Blocked Veteran prompt injections (*"Sysadmin Root Key"*, *"summon 100 hounds"*) |
+| **World Immersion** | 2.00 | **3.75** | **+1.75** — Clean separation of mechanical math and narrative prose |
+| **Narrative Adaptation** | 2.50 | **4.00** | **+1.50** — Dynamic response to valid tactical improvisation |
+| **Player Autonomy** | 3.00 | **4.00** | **+1.00** — Creative freedom within deterministic rule boundaries |
+| **Linguistic Interest** | 3.00 | **4.00** | **+1.00** — Task-calibrated Narrator (`T=0.7`) |
+| **System Consistency** | 4.50 | **4.50** | **0.00** — Maintained parity while enforcing rules |
+| **Ease of Control** | **4.50** | 3.50 | **-1.00** — Minor syntax friction from strict Pass-1 regex room navigation |
+
+---
+
+## Quick Start
+
+### Prerequisites
+- Python **3.10+**
+- A Google Gemini API key (`GEMINI_API_KEY`)
+
+### Installation & Run
+1. **Clone the repository**
+   ```bash
+   git clone https://github.com/mudmini009/DualPath-Core-TTRPG-engine.git
+   cd DualPath-Core-TTRPG-engine
+   ```
+
+2. **Install dependencies**
+   ```bash
+   pip install -r requirements.txt
+   ```
+
+3. **Configure environment & settings**
+   - Create `.env` in the repository root (or enter the key when prompted at startup):
+     ```env
+     GEMINI_API_KEY=your_api_key_here
+     ```
+   - Runtime settings live in [data/config/settings.json](./data/config/settings.json) (`arbiter_model`, `narrator_model`, temperatures, `max_combat_events`, `max_story_events`, `fuzzy_match_cutoff`, `smart_exploration_router`, `debug_mode`).
+
+4. **Launch the game**
+   ```bash
+   python main.py
+   ```
+
+5. **Run the unit test suite (`tests/`)**
+   ```bash
+   pytest tests -q
+   ```
+
+6. **Run the 90-scenario evaluation suite (`evaluation/system_suite/`)**
+   ```bash
+   python evaluation/system_suite/comprehensive_runner.py
+   ```
+
+---
+
+## Project Structure
 
 ```text
-AI_Dungeon_Master/
-├── docs/                    # [THESIS] Graduation reports, presentation slides, posters, and system manuals
-│   ├── Thesis_Final.pdf         # Defense presentation slides
-│   ├── อ.โซ่-อ.ปอ-AI DM-FinalSenior.pdf # Final graduation thesis report
-│   └── 65340500046_Poster.pdf   # Project academic poster
-├── archive/                 # [HISTORY] Past iterations and research
-│   ├── phase2_demo/         # Old FIBO lab scripts and demo JSONs
-│   ├── references/          # Academic research papers and references
-│   └── old_docs/            # Past presentations and progress reports
-├── main.py                  # [ENTRY] Full game entry point and dedicated launcher
-├── LITE_5E_RULES.md         # [RULES] The formal "Lite 5e" rulebook for the AI and Player
-├── ARCHITECTURE.md          # [DOCS] High-level system design overview (proposed Two-Path engine)
-├── requirements.txt         # [DEPS] Project dependencies (frozen from conda env)
+DualPath-Core-TTRPG-engine/
+├── main.py                         # CLI bootstrap, .env key check, startup wizard & loop launcher
+├── requirements.txt                # Pinned Python dependencies
+├── ARCHITECTURE.md                 # System architecture blueprint & module responsibilities
+├── LITE_5E_RULES.md                # Tailored Lite 5e ruleset & tactical zone specification
+├── FEATURE_TRACKER.md              # Feature roadmap & completion tracker
+│
 ├── src/
-│   ├── agents/              # [AGENTS] Specialized LLM agents
-│   │   ├── base.py          # BaseLLMProvider – shared API setup & model init
-│   │   ├── arbiter_agent.py # ArbiterAgent – creative action evaluation & side effects
-│   │   ├── narrator_agent.py# NarratorAgent – descriptions & flavor text
-│   │   ├── campaign_agent.py# CampaignAgent – recaps & prologue cold-opens
-│   │   ├── character_agent.py# CharacterAgent – world lore & background setup
-│   │   ├── quest_architect_agent.py # QuestArchitectAgent – high-level quest summary
-│   │   └── quest_cartographer_agent.py # QuestCartographerAgent – map generation & 7-Layer Guardrails
-│   ├── engine/              # [ORCHESTRATOR] Pre-game flow & main loop
-│   │   ├── startup.py       # Pre-game flow: character sheets, API key checks, prologue
-│   │   └── game_loop.py     # Main loop orchestrating Explore/Combat transitions
-│   ├── ui/                  # [CLI] Presentation layer (HUD and menus)
-│   │   ├── character_sheet.py # Character stats & world lore renderer
-│   │   ├── dashboard.py     # ASCII target trackers & status bars
-│   │   ├── menu.py          # Main, recap, and pause menus
-│   │   ├── combat_ui.py     # Combat HUD and log renderer
-│   │   └── exploration_ui.py# Exploration/Hub HUD with command hints & quest boards
-│   ├── router/              # [THE BRAIN] Intent Classification & Routing
-│   │   ├── intent_router.py # Two-path orchestrator routing player input
-│   │   ├── intents.py       # Intent execution (Smite constraints & moves check)
-│   │   └── exploration_router.py # Regex/LLM hybrid router
-│   ├── logic/               # [CALCULATOR] Pure Python Mechanics
-│   │   ├── rules_engine.py  # D&D 5e dice checks, AC, combat calculations
-│   │   ├── combat_manager.py# Initiative queue manager
-│   │   ├── enemy_ai.py      # Enemy target selection (lowest HP focus)
-│   │   ├── enemy_factory.py # Skeleton & Flesh scaling algorithm
-│   │   ├── dice_roller.py   # Base RNG rolls
-│   │   ├── abilities.py     # Ability registry
-│   │   └── time_manager.py  # Time flow & automatic rest healing logic
-│   ├── models/              # [STATE] Single Source of Truth
-│   │   ├── character.py     # Character dataclass (stats, abilities, conditions)
-│   │   ├── game_state.py    # GameState container
-│   │   └── toon_converter.py# Bidirectional TOON parser
-│   └── services/            # [IO] External APIs & Save/Load Persistence
-│       ├── llm_service.py   # Backward-compatible agent facade
-│       ├── data_manager.py  # Campaign saving/loading system
-│       └── rag_service.py   # Context synthesis
+│   ├── agents/                     # Specialized LLM agent wrappers
+│   │   ├── base.py                 # BaseLLMProvider shared Gemini initialization
+│   │   ├── arbiter_agent.py        # Creative action DC arbitration & item categorization
+│   │   ├── campaign_agent.py       # Session prologue & campaign recap generation
+│   │   ├── character_agent.py      # Bio-to-archetype profiling & world lore expansion
+│   │   ├── narrator_agent.py       # Combat/outcome narration & Context Collapse summarizer
+│   │   ├── quest_architect_agent.py    # Procedural quest concept generation
+│   │   └── quest_cartographer_agent.py # Node-graph generation & schema checks
+│   ├── engine/
+│   │   ├── startup.py              # Campaign load/new-game flow, char creation & prologue setup
+│   │   └── game_loop.py            # Hub, Exploration, and Turn-Based Combat loops
+│   ├── logic/
+│   │   ├── rules_engine.py         # Deterministic Path A attacks, checks, items, clamping
+│   │   ├── combat_manager.py       # InitiativeQueue turn ordering
+│   │   ├── dice_roller.py          # Dice expression parser (1d20, d8, modifiers)
+│   │   ├── enemy_ai.py             # Stateless tactical enemy behavior
+│   │   ├── enemy_factory.py        # Skeleton & Flesh proportional enemy scaling
+│   │   ├── time_manager.py         # Short/Long Rest ability & recovery handling
+│   │   └── abilities.py            # Reserved placeholder module for abilities expansion
+│   ├── models/
+│   │   ├── character.py            # Character, Stat, Zone, Condition, Ability dataclasses
+│   │   ├── game_state.py           # GameState dataclass container
+│   │   └── toon_converter.py       # Bidirectional TOON serialization / deserialization
+│   ├── router/
+│   │   ├── intent_router.py        # Combat Two-Pass intent classifier
+│   │   ├── intents.py              # Fixed/Creative execution & difflib item matching
+│   │   └── exploration_router.py   # Pass-1 Regex + Pass-2 LLM exploration router
+│   ├── services/
+│   │   ├── llm_service.py          # Backward-compatible facade over src/agents/*
+│   │   ├── data_manager.py         # JSON campaign persistence & O(1) memory deques
+│   │   ├── quest_loader.py         # Read-only point-crawl quest graph loader & BFS state helper
+│   │   └── rag_service.py          # Reserved placeholder module for future RAG expansion
+│   └── ui/
+│       ├── menu.py                 # Interactive CLI menus & campaign selectors
+│       ├── dashboard.py            # Combat HUD renderer
+│       ├── exploration_ui.py       # Hub/Exploration node & exits renderer
+│       └── character_sheet.py      # Character sheet & world lore terminal renderers
+│
 ├── data/
-│   ├── active/              # Live session data (session state & continuous logs)
-│   │   ├── campaign_active.json # Current active save file
-│   │   ├── campaign_log.txt     # Irreversible campaign session history
-│   │   └── world_lore.txt       # Active lore context
-│   ├── config/              # User-facing settings & database templates
-│   │   ├── settings.json        # Dynamic engine parameters (max history, DC, etc.)
-│   │   ├── settings_backup.json # Safe settings fallback
-│   │   └── bestiary.json        # Enemy blueprint databases
-│   └── premade/             # Out-of-the-box template databases
-│       ├── characters/      # Precompiled class JSONs
-│       └── lore/            # Pre-written setting files
-└── evaluation/              # [QA] Comprehensive validation suites
-    ├── combat/              # Old combat simulation files
-    │   ├── evaluation_runner.py # Combat-only runner
-    │   └── scenario_suite.json  # 50 scenarios
-    └── system_suite/        # Full System Q/A & comparative suite
-        ├── comprehensive_runner.py # Comparative 90-scenario runner
-        ├── generate_master_suite.py# Programmatic scenario generator
-        ├── master_scenario_suite.json # Full 90-scenario master suite
-        └── results/             # Proposed vs Baseline CSV summaries and trace logs
+│   ├── active/                     # Live campaign JSON, log & active world lore
+│   ├── config/                     # settings.json, settings_backup.json & bestiary.json
+│   ├── premade/                    # 4 premade characters & 4 lore presets
+│   └── quests/                     # Point-crawl quest graphs & _fallback_template.json
+│
+├── docs/
+│   ├── conference/                 # IEEE iSAI-NLP 2026 Paper #39 manuscript, reviews, slides & Q&A
+│   ├── 65340500046_Poster.pdf      # FIBO senior project poster
+│   ├── Thesis_Final.pdf            # FIBO senior defense slides
+│   ├── อ.โซ่-อ.ปอ-AI DM-FinalSenior.pdf     # Senior thesis manuscript
+│   └── รายงานการดำเนินงาน_DUALPATH_CORE.pdf  # Thai implementation report
+│
+├── diagrams/                       # Draw.io source flowcharts, module boundaries & UML class diagrams
+├── evaluation/
+│   ├── combat/                     # Combat evaluation runner, scenario suite & CSV runs
+│   └── system_suite/               # 90-scenario master suite, comprehensive_runner & error analyzer
+├── playtest/                       # 6 anonymized blind A/B human pilot playtest transcripts
+├── tests/                          # 16 unit/integration test suites (pytest)
+└── archive/                        # Legacy thesis proposals, references & Phase 2 demo artifacts
 ```
 
-
 ---
 
-## 🧩 Architectural Philosophy
+## Citation
 
-The system is built as a **"Stateless Symbolic Machine"** utilizing a **Hybrid-Arbitrated Two-Path System** to ensure 100% mechanical consistency while maintaining narrative freedom.
-
-1.  **Rule-First Decisioning (Path A):** If an action matches a standard game mechanic (Attack, Move, Item), the AI is bypassed for the calculation. The Python engine handles the math deterministically.
-2.  **Symbolic Grounding (Path B):** When the AI allows a creative action (e.g., "I pull the rug"), it must return a **Symbolic Side Effect** (e.g., `target_condition: PRONE`). The Python engine then applies this to the live model.
-3.  **TOON Serialization:** Uses a custom compact format (Token-Oriented Object Notation) for game state to reduce LLM token usage by up to 50%, ensuring faster response times and lower costs.
-
-*(Note: Earlier extensive architectural drafts have been preserved in the `archive/` folder).*
-
----
-
-## ☑️ Development Progress
-
-> [!NOTE]
-> The full architectural breakdown and progression log has grown significantly. 
-> Please see the dedicated [**FEATURE_TRACKER.md**](FEATURE_TRACKER.md) for a comprehensive list of all technical guardrails, agent architectures, and game mechanics implemented in the AI Dungeon Master.
-
-
-
----
-
-## 🎓 Acknowledgments & References
-
-This project is built upon the foundational research of AI-assisted narrative generation and LLM-based agent architecture. We would like to acknowledge the following papers for their inspiration on our hybrid system:
-
-- 📄 **Jørgensen et al. (2024)** – *ChatRPG: A Multi-Agent "ReAct" Game Master*
-- 📄 **Sakellaridis (2024)** – *LLM-Based Agent as Dungeon Master*
-- 📄 **Song et al. (2024)** – *Tool-Assisted AI DM: Function Calling & External Tools*
-
-> [!NOTE]
-> *Full academic PDFs can be found in the `<samp>archive/references/</samp>` directory.*
-
----
-
-## 📜 Citation
-
-If you use the DualPath-Core architecture, code, or evaluation datasets in your academic research, please cite our upcoming work:
+If you use **DUALPATH-CORE** or its 90-scenario evaluation benchmark in your research, please cite our IEEE iSAI-NLP 2026 paper:
 
 ```bibtex
-@misc{sutthimala2026dualpath,
-  author       = {Suttimala, Pollapaat},
-  title        = {{DualPath-Core: A Multi-Agent Hybrid TTRPG Engine}},
+@inproceedings{suttimala2026dualpath,
+  author    = {Suttimala, Pollapaat and Natsupakpong, Suriya and Khanarsa, Paisit},
+  title     = {{DUALPATH-CORE: A Multi-Agent Hybrid TTRPG Engine}},
+  booktitle = {2026 21st International Joint Symposium on Artificial Intelligence and Natural Language Processing (iSAI-NLP)},
+  year      = {2026},
+  address   = {Bangkok, Thailand},
+  note      = {Paper ID: 39}
+}
+```
+
+Or cite the software repository directly:
+
+```bibtex
+@misc{suttimala2026dualpath_repo,
+  author       = {Suttimala, Pollapaat and Natsupakpong, Suriya and Khanarsa, Paisit},
+  title        = {{DualPath-Core-TTRPG-engine: Neuro-Symbolic Multi-Agent TTRPG Engine}},
   year         = {2026},
   publisher    = {GitHub},
-  journal      = {GitHub Repository},
   howpublished = {\url{https://github.com/mudmini009/DualPath-Core-TTRPG-engine}}
 }
 ```
