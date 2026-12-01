@@ -119,7 +119,9 @@ class RulesEngine:
             return {
                 'success': True,
                 'message': "No active enemies to flee from!",
-                'player_total': 0, 'enemy_total': 0, 'distance': 0
+                'player_total': 0, 'player_roll': 0, 'player_bonus': 0,
+                'enemy_total': 0, 'enemy_roll': 0, 'enemy_bonus': 0,
+                'proximity_modifier': 0, 'distance': 0, 'closest_enemy_name': 'None',
             }
 
         zones = [Zone.NEAR, Zone.MID, Zone.FAR]
@@ -144,12 +146,12 @@ class RulesEngine:
 
         # Roll for Player
         player_bonus = player.stats.get(Stat.PHYS, 0)
-        player_result = roll(f"1d20+{player_bonus}")
+        player_result = roll(f"1d20{player_bonus:+}")
         player_total = player_result['total']
 
         # Roll for Enemy
         enemy_hit_bonus = enemy_bonus + proximity_modifier
-        enemy_result = roll(f"1d20+{enemy_hit_bonus}")
+        enemy_result = roll(f"1d20{enemy_hit_bonus:+}")
         enemy_total = enemy_result['total']
 
         success = player_total > enemy_total
@@ -278,8 +280,8 @@ class RulesEngine:
             final_dice_count = damage_dice_count * 2 if is_crit else damage_dice_count
             total_bonus = stat_bonus + weapon_bonus
             
-            # Construct damage string: e.g. "1d8+5"
-            dmg_expression = f"{final_dice_count}d{damage_dice_sides}+{total_bonus}"
+            # Construct damage string: e.g. "1d8+5" or "1d6-1"
+            dmg_expression = f"{final_dice_count}d{damage_dice_sides}{total_bonus:+}"
             damage_result = roll(dmg_expression)
             
             damage = damage_result['total']
@@ -327,7 +329,10 @@ class RulesEngine:
             user.hp = min(user.hp + heal, user.max_hp)
             actual_heal = user.hp - old_hp
             return {'is_hit': True, 'message': f"Second Wind restores {actual_heal} HP!"}
-            
+
+        if target is None:
+            return {'is_hit': False, 'message': f"No valid target found for {ability_name}."}
+
         elif ability_name == "lay on hands":
             # Heals HP 1d8 + MENT
             heal = roll("1d8")['total'] + user.stats.get(Stat.MENT, 0)
@@ -340,14 +345,13 @@ class RulesEngine:
         elif ability_name == "pray":
             # Roll MENT vs DC 13
             ment_mod = user.stats.get(Stat.MENT, 0)
-            pray_roll = roll(f"1d20+{ment_mod}")['total']
+            pray_roll = roll(f"1d20{ment_mod:+}")['total']
             if pray_roll >= 13:
-                # Success -> Does target feel like friendly or enemy?
-                # Check if target is in the same party. For now, assume player targets enemy means damage.
-                # If target == user, heal.
                 amount = roll("1d8")['total'] + ment_mod
                 amount = max(1, amount)
-                if getattr(target, 'role', '') in ["Fighter", "Paladin", "Cleric", "Mage"] or target == user:
+                enemy_roles = {"monster", "villain", "enemy", "minion", "skirmisher", "brute", "boss", "robotics engineer"}
+                is_ally = (target == user) or (getattr(target, 'role', '').lower() not in enemy_roles)
+                if is_ally:
                     # Ally -> Heal
                     old_hp = target.hp
                     target.hp = min(target.hp + amount, target.max_hp)
@@ -404,7 +408,7 @@ class RulesEngine:
         
         if is_hit:
             dice_count = 2 if is_crit else 1
-            dmg_expression = f"{dice_count}d10+{stat_bonus}"
+            dmg_expression = f"{dice_count}d10{stat_bonus:+}"
             damage_result = roll(dmg_expression)
             
             damage = damage_result['total']
@@ -430,7 +434,7 @@ class RulesEngine:
     def resolve_check(actor: Character, stat: Stat, dc: int) -> dict:
         bonus = actor.stats.get(stat, 0)
         # Roll 1d20 + bonus
-        result = roll(f"1d20+{bonus}")
+        result = roll(f"1d20{bonus:+}")
         return {
             'success': result['total'] >= dc,
             'total': result['total'],

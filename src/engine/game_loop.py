@@ -82,6 +82,14 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
             
             # --- TURN LOGIC ---
             if current_actor in party:
+                if current_actor.condition == Condition.STUNNED:
+                    print(f"   ⚡ {current_actor.name} is STUNNED and loses their turn!")
+                    DataManager.append_to_log(f"[SYSTEM] {current_actor.name} is STUNNED and skipped turn.")
+                    queue.advance_turn()
+                    from src.logic.time_manager import TimeManager
+                    TimeManager.advance_turn(global_state)
+                    continue
+
                 print(f"Action > ", end="", flush=True)
                 user_input = input()
             
@@ -118,14 +126,15 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                             print(f"   {msg}")
                             combat_memory.append(f"{current_actor.name} successfully fled from combat.")
                             DataManager.append_to_log(f"   [SYSTEM] {current_actor.name} successfully fled from combat.")
-                            debug_print(f"      [Math] Escaped: Player ({result['player_roll']} + {result['player_bonus']} = {result['player_total']}) vs {result.get('closest_enemy_name', 'None')} ({result['enemy_roll']} + {result['enemy_bonus']} + {result['proximity_modifier']}(Dist) = {result['enemy_total']})")
+                            debug_print(f"      [Math] Escaped: Player ({result.get('player_roll', 0)} + {result.get('player_bonus', 0)} = {result.get('player_total', 0)}) vs {result.get('closest_enemy_name', 'None')} ({result.get('enemy_roll', 0)} + {result.get('enemy_bonus', 0)} + {result.get('proximity_modifier', 0)}(Dist) = {result.get('enemy_total', 0)})")
                             escaped = True
                         else:
+                            current_actor.has_acted = True
                             msg = f"🛑 [SYSTEM] The enemy cuts off your escape!"
                             print(f"   {msg}")
                             combat_memory.append(f"{current_actor.name} failed to flee from combat.")
                             DataManager.append_to_log(f"   [SYSTEM] {current_actor.name} failed to flee from combat.")
-                            debug_print(f"      [Math] Failed Escape: Player ({result['player_roll']} + {result['player_bonus']} = {result['player_total']}) vs {result.get('closest_enemy_name', 'None')} ({result['enemy_roll']} + {result['enemy_bonus']} + {result['proximity_modifier']}(Dist) = {result['enemy_total']})")
+                            debug_print(f"      [Math] Failed Escape: Player ({result.get('player_roll', 0)} + {result.get('player_bonus', 0)} = {result.get('player_total', 0)}) vs {result.get('closest_enemy_name', 'None')} ({result.get('enemy_roll', 0)} + {result.get('enemy_bonus', 0)} + {result.get('proximity_modifier', 0)}(Dist) = {result.get('enemy_total', 0)})")
                     elif decision.get('command') == 'REST':
                         if global_state.get('is_in_combat', False):
                             msg = f"🛑 [SYSTEM] You cannot rest while in active combat!"
@@ -146,19 +155,23 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                     action_order = decision.get('action_order', ['MOVE', 'ATTACK'])
                     for action in action_order:
                         if action == 'FLEE':
+                            if current_actor.has_acted:
+                                print(f"   ⚠️ {current_actor.name} has already taken an action this turn and cannot flee too!")
+                                break
                             result = RulesEngine.resolve_escape(current_actor, enemies)
                             if result['success']:
                                 print("   💨 [SYSTEM] You successfully outran the enemies!")
                                 combat_memory.append(f"{current_actor.name} successfully fled from combat.")
                                 DataManager.append_to_log(f"   [SYSTEM] {current_actor.name} successfully fled from combat.")
-                                debug_print(f"      [Math] Escaped: Player ({result['player_roll']} + {result['player_bonus']} = {result['player_total']}) vs {result.get('closest_enemy_name', 'None')} ({result['enemy_roll']} + {result['enemy_bonus']} + {result['proximity_modifier']}(Dist) = {result['enemy_total']})")
+                                debug_print(f"      [Math] Escaped: Player ({result.get('player_roll', 0)} + {result.get('player_bonus', 0)} = {result.get('player_total', 0)}) vs {result.get('closest_enemy_name', 'None')} ({result.get('enemy_roll', 0)} + {result.get('enemy_bonus', 0)} + {result.get('proximity_modifier', 0)}(Dist) = {result.get('enemy_total', 0)})")
                                 escaped = True
                                 break
                             else:
+                                current_actor.has_acted = True
                                 print("   🛑 [SYSTEM] The enemy cuts off your escape!")
                                 combat_memory.append(f"{current_actor.name} failed to flee from combat.")
                                 DataManager.append_to_log(f"   [SYSTEM] {current_actor.name} failed to flee from combat.")
-                                debug_print(f"      [Math] Failed Escape: Player ({result['player_roll']} + {result['player_bonus']} = {result['player_total']}) vs {result.get('closest_enemy_name', 'None')} ({result['enemy_roll']} + {result['enemy_bonus']} + {result['proximity_modifier']}(Dist) = {result['enemy_total']})")
+                                debug_print(f"      [Math] Failed Escape: Player ({result.get('player_roll', 0)} + {result.get('player_bonus', 0)} = {result.get('player_total', 0)}) vs {result.get('closest_enemy_name', 'None')} ({result.get('enemy_roll', 0)} + {result.get('enemy_bonus', 0)} + {result.get('proximity_modifier', 0)}(Dist) = {result.get('enemy_total', 0)})")
                         else:
                             success, log_msg = execute_fixed_action(action, decision, current_actor, enemies, debug_print, settings=settings)
                             if log_msg:
@@ -185,6 +198,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                 elif decision.get('type') == 'CREATIVE':
                     # --- CREATIVE ABILITY GUARD ---
                     consume_name = decision.get('consume_ability')
+                    ability_blocked = False
                     if consume_name:
                         ability_found = False
                         for ability in current_actor.abilities:
@@ -193,17 +207,20 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                                 if ability.current_uses <= 0:
                                     msg = f"⚠️ You have no uses of {ability.name} left! You need a {ability.recharge_type.value.replace('_', ' ')}."
                                     print(f"   {msg}")
-                                    continue # Skip enemy turn, restart prompt loop
+                                    ability_blocked = True
+                                    break
                                 # Decrement charge natively
                                 ability.current_uses -= 1
                                 debug_print(f"   🎟️ Consumed 1 charge of {ability.name}. ({ability.current_uses}/{ability.max_uses} left)")
                                 break
-                        
+
                         if not ability_found:
-                             # The LLM hallucinated an ability they don't have, OR the user typed an invalid ability
-                             msg = f"⚠️ {current_actor.name} does not have the ability: {consume_name}."
-                             print(f"   {msg}")
-                             continue # Skip enemy turn, restart prompt loop
+                            msg = f"⚠️ {current_actor.name} does not have the ability: {consume_name}."
+                            print(f"   {msg}")
+                            ability_blocked = True
+
+                    if ability_blocked:
+                        continue  # Skip enemy turn, restart outer prompt loop
                     # ------------------------------
                     success, log_msg = handle_creative_intent(decision, user_input, current_actor, party, enemies, llm_service, debug_print, combat_memory=combat_memory, story_memory=story_memory, settings=settings, global_state=global_state, world_lore=world_lore, active_clues=active_clues)
                     if not success:
@@ -219,41 +236,44 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
             
             else:
                 # --- 4. ENEMY TURN ---
-                print(f"   🔻 Enemy Turn:")
-                enemy_logs = EnemyAI.take_single_turn(current_actor, party)
-                
-                if not enemy_logs:
-                    debug_print("   (No active targets)")
+                if current_actor.condition in [Condition.DEAD, Condition.UNCONSCIOUS, Condition.PACIFIED]:
+                    debug_print(f"   [SYSTEM] Skipping non-active enemy {current_actor.name} ({current_actor.condition.name}).")
                 else:
-                    # Collect event log for narration
-                    full_event_log = ""
-                    for log in enemy_logs:
-                        debug_print(f"   [SYSTEM] {log}")
-                        full_event_log += log + " "
-                        DataManager.append_to_log(f"   [SYSTEM] {log}")
+                    print(f"   🔻 Enemy Turn:")
+                    enemy_logs = EnemyAI.take_single_turn(current_actor, party)
                     
-                    # Generate Narration
-                    print(f"   thinking...", end="\r")
-                    
-                    # Context for Narrator (Health Status and short-term memory)
-                    toon_context = TOONConverter.convert(party, enemies, global_state)
-                    # Build persistent player lore context so the Narrator remembers who the player IS
-                    player_context = ""
-                    if party:
-                        p = party[0]
-                        if p.title:
-                            player_context += f"\nPLAYER TITLE: {p.title}"
-                        if p.lore:
-                            player_context += f"\nPLAYER BACKSTORY: {p.lore}"
-                    combined_lore = (world_lore + player_context).strip()
-                    narration = llm_service.narrate_combat_round(full_event_log, toon_context, combat_memory=combat_memory, story_memory=story_memory, world_lore=combined_lore, active_clues=active_clues, global_state=global_state)
-                    
-                    print(f"   🗣️  DM: \"{narration}\"")
-                    
-                    # NEW: Write the generated narrative to the campaign log
-                    DataManager.append_to_log(f"[DM] ({current_actor.name}'s Turn) {narration}\n")
-                    
-                    combat_memory.append(f"Enemy phase: {full_event_log.strip()}")
+                    if not enemy_logs:
+                        debug_print("   (No active targets)")
+                    else:
+                        # Collect event log for narration
+                        full_event_log = ""
+                        for log in enemy_logs:
+                            debug_print(f"   [SYSTEM] {log}")
+                            full_event_log += log + " "
+                            DataManager.append_to_log(f"   [SYSTEM] {log}")
+                        
+                        # Generate Narration
+                        print(f"   thinking...", end="\r")
+                        
+                        # Context for Narrator (Health Status and short-term memory)
+                        toon_context = TOONConverter.convert(party, enemies, global_state)
+                        # Build persistent player lore context so the Narrator remembers who the player IS
+                        player_context = ""
+                        if party:
+                            p = party[0]
+                            if p.title:
+                                player_context += f"\nPLAYER TITLE: {p.title}"
+                            if p.lore:
+                                player_context += f"\nPLAYER BACKSTORY: {p.lore}"
+                        combined_lore = (world_lore + player_context).strip()
+                        narration = llm_service.narrate_combat_round(full_event_log, toon_context, combat_memory=combat_memory, story_memory=story_memory, world_lore=combined_lore, active_clues=active_clues, global_state=global_state)
+                        
+                        print(f"   🗣️  DM: \"{narration}\"")
+                        
+                        # NEW: Write the generated narrative to the campaign log
+                        DataManager.append_to_log(f"[DM] ({current_actor.name}'s Turn) {narration}\n")
+                        
+                        combat_memory.append(f"Enemy phase: {full_event_log.strip()}")
 
             queue.advance_turn()
             from src.logic.time_manager import TimeManager
@@ -303,6 +323,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                 for p in party:
                     p.reset_turn()
                 enemies.clear()
+                global_state["is_in_combat"] = False
                 data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 
                 return "VICTORY"
@@ -450,10 +471,30 @@ def start_exploration_loop(
     def _apply_combat_resolution(combat_res: str, active_node_id: str, prev_node_id: str):
         nonlocal party, enemies, combat_memory, story_memory, global_state, world_lore
         party, enemies, combat_memory, story_memory, global_state = data_manager.load_game(settings=settings)
-        global_state["current_phase"] = "EXPLORATION"
-        global_state["is_in_combat"] = False
         global_state["current_node_id"] = active_node_id
         global_state["current_quest_id"] = quest_id
+
+        if combat_res == "EXIT":
+            # Keep COMBAT phase + active enemies intact so Continue resumes mid-fight
+            global_state["current_phase"] = "COMBAT"
+            global_state["is_in_combat"] = bool(enemies)
+            data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+            return "EXIT"
+        if combat_res == "DEFEAT":
+            global_state["current_phase"] = "COMBAT"
+            global_state["is_in_combat"] = False
+            data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+            return "DEFEAT"
+        if combat_res == "RESTART":
+            global_state["current_phase"] = "EXPLORATION"
+            global_state["is_in_combat"] = False
+            for p in party:
+                p.zone = Zone.NEAR
+                p.reset_turn()
+            return None
+
+        global_state["current_phase"] = "EXPLORATION"
+        global_state["is_in_combat"] = False
         for p in party:
             p.zone = Zone.NEAR
             p.reset_turn()
@@ -490,18 +531,6 @@ def start_exploration_loop(
             retreat_name = retreat_node.get("name", retreat_id) if retreat_node else retreat_id
             print(f"   💨 [SYSTEM] You escaped back to {retreat_name}. Catch your breath or choose another route.")
             data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
-        elif combat_res == "DEFEAT":
-            data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
-            return "DEFEAT"
-        elif combat_res == "EXIT":
-            data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
-            return "EXIT"
-        elif combat_res == "RESTART":
-            party, enemies, combat_memory, story_memory, global_state = data_manager.load_game(settings=settings)
-            global_state["current_phase"] = "EXPLORATION"
-            global_state["is_in_combat"] = False
-            global_state["current_node_id"] = active_node_id
-            global_state["current_quest_id"] = quest_id
         return None
 
     print(f"\n{'='*52}")
@@ -677,8 +706,17 @@ def start_exploration_loop(
                     DataManager.append_to_log(f"[SYSTEM] Invalid MOVE blocked: '{raw_target}'")
                     continue
 
-                # ── Item Gating: required_item check ─────────────────
+                # ── Puzzle Gate: uncleared puzzle blocks advancing to unvisited rooms ──
                 target_node_data = QuestLoader.get_node(quest_data, target_node_id)
+                is_current_puzzle = current_node.get("event_type") == "puzzle" and not current_node.get("cleared", True)
+                is_backtrack = (target_node_id == previous_node_id) or bool((target_node_data or {}).get("visited", False))
+                if is_current_puzzle and not is_backtrack:
+                    obs = current_node.get("puzzle_obstacle", "The obstacle")
+                    print(f"   🧩 [SYSTEM] You can't push forward yet — overcome '{obs}' first (or retreat back).")
+                    DataManager.append_to_log(f"[SYSTEM] MOVE forward blocked by uncleared puzzle: {obs}")
+                    continue
+
+                # ── Item Gating: required_item check ─────────────────
                 required_item = (target_node_data or {}).get("required_item")
                 if required_item and required_item not in (player.inventory or []):
                     print(f"   🔒 [SYSTEM] This path requires '{required_item}'. Check your inventory.")
@@ -821,9 +859,13 @@ def start_exploration_loop(
                 print(" " * 50, end="\r")
 
                 allowed = str(judgment.get("allowed", "true")).lower() in ("true", "1", "yes")
-                reason = judgment.get("reason", "")
-                check_stat = judgment.get("check_stat", "PHYS").upper()
-                modified_dc = int(judgment.get("modified_dc", base_dc))
+                reason = str(judgment.get("reason") or "")
+                check_stat = str(judgment.get("check_stat") or "PHYS").strip().upper()
+                try:
+                    raw_mod_dc = judgment.get("modified_dc", base_dc)
+                    modified_dc = max(5, min(20, int(raw_mod_dc if raw_mod_dc is not None else base_dc)))
+                except (ValueError, TypeError):
+                    modified_dc = base_dc
 
                 if not allowed:
                     print(f"   ❌ [ARBITER] {reason}")
@@ -996,6 +1038,7 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
             if not user_input:
                 continue
 
+            lower = user_input.lower()
             print("   Thinking...", end="\r", flush=True)
             hub_intent = classify_exploration_intent_smart(
                 user_input,
@@ -1044,6 +1087,14 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                     global_state=global_state,
                 )
 
+            # ── Look Around Guild ─────────────────────────────
+            elif hub_type == "LOOK":
+                print(
+                    f"\n   🗣️  DM: \"You glance around the Adventurer's Guildhall. "
+                    f"Warm torchlight flickers over scarred oak tables, a crackling hearth, "
+                    f"and the parchment-covered Quest Board ({len(available_quests)} posted quest(s)).\"\n"
+                )
+
             # ── Quest Board ───────────────────────────────────────
             elif hub_type == "QUEST_BOARD":
                 if not available_quests:
@@ -1060,9 +1111,13 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
 
                 choice = input("\n   Choose quest (number): ").strip()
                 if not choice.isdigit():
+                    print("   ⚠️ Invalid quest selection — returning to the Guildhall.")
                     continue
                 choice_int = int(choice)
-                if choice_int == 0 or choice_int > len(available_quests):
+                if choice_int == 0:
+                    continue
+                if choice_int > len(available_quests):
+                    print(f"   ⚠️ No quest #{choice_int} on the board (choose 1–{len(available_quests)} or 0).")
                     continue
 
                 chosen = available_quests[choice_int - 1]

@@ -6,8 +6,8 @@ def roll(expression: str) -> dict:
     Parses a dice string (e.g., '1d20+5', '2d6', 'd8') and rolls it.
     Returns a deterministic Dictionary Object (Stateless).
     """
-    # 1. Clean up input (remove spaces, lower case) -> "1d20+5"
-    expression = expression.lower().replace(" ", "")
+    # 1. Clean up input and normalize double signs (e.g. "1d20+-2" -> "1d20-2")
+    expression = expression.lower().replace(" ", "").replace("+-", "-").replace("-+", "-").replace("--", "+").replace("++", "+")
     
     # 2. Regex Magic: Finds 'Count', 'Sides', and 'Modifier'
     # Pattern explanation:

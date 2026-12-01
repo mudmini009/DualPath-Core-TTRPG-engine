@@ -58,7 +58,7 @@ Linked Suites: [evaluation/](../../evaluation) &bull; [tests/](../../tests) &bul
 
 ---
 
-## 3. Automated Test Suite (`tests/`, 119 `pytest` Cases)
+## 3. Automated Test Suite (`tests/`, 124 `pytest` Cases)
 
 Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 
@@ -74,6 +74,7 @@ Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 | [test_memory_and_lore.py](../../tests/test_memory_and_lore.py) | Expanded `25/30` memory limits, pinned prologue, scoped clues, `JOURNAL` routing, `PUZZLE_ATTEMPT` Pass-2 context, condition persistence |
 | [test_multi_enemy.py](../../tests/test_multi_enemy.py) | Multi-enemy boss+minions spawning, TOON `valid_enemy_ids` anti-hallucination routing, zone melee/AoE bomb (`A-19`) math, `InitiativeQueue` & Path B ID targeting |
 | [test_flee.py](../../tests/test_flee.py) | Contested `Flee` roll & zone proximity bonuses |
+| [test_interactive_loops.py](../../tests/test_interactive_loops.py) | End-to-end Hub/Exploration/Combat loop execution (`journal`, multi-enemy victory, puzzle gates, mid-combat `Continue`) + adversarial QA regression guards |
 | [test_pacified.py](../../tests/test_pacified.py) | `PACIFIED` condition handling in `EnemyAI` and victory loop |
 | [test_persistence.py](../../tests/test_persistence.py) | `DataManager` JSON save/load roundtrip and state migration |
 | [test_prologue.py](../../tests/test_prologue.py) | `LLMService.generate_prologue()` beat output |

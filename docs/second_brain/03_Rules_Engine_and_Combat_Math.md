@@ -80,19 +80,18 @@ flowchart TD
 
 `execute_fixed_action()` + `handle_creative_intent()` enforce Python authority before touching game state:
 
-1. **Ability Pre-Execution Guard (`lines 40–66`):**
+1. **Ability Pre-Execution Guard (`lines 76–105` & `ABILITY` target check):**
    - Verifies named ability exists on `player.abilities` and `current_uses > 0`.
-   - Non-Smite abilities spend `1` charge immediately; `Smite` spends `1` charge only when `resolve_attack()` returns `is_hit == True` (`lines 138–143`).
-2. **Action Economy Locks (`has_moved` & `has_acted`):**
+   - `ABILITY` validates its target BEFORE deducting `1` charge (`Smite` deducts `1` charge only when `resolve_attack()` returns `is_hit == True`); `Pray` treats all non-enemy hero roles (including `Rogue`, `Ranger`, etc.) as allies.
+2. **Action Economy Locks (`has_moved`, `has_acted`, `STUNNED`):**
+   - `STUNNED` party members lose their combat turn cleanly in `start_combat_loop` instead of issuing `MOVE`/`FLEE`/`CREATIVE`.
    - `MOVE`: Allowed once per turn (`has_moved`), clamps jump distance cleanly to at most **1 adjacent zone** (`NEAR <-> MID <-> FAR`).
-   - `ATTACK`, `ABILITY`, `CAST`, `USE`: Require `not player.has_acted`.
-   - **`FIXED_COMBO`** (`game_loop.py`): Iterates `decision["action_order"]` (e.g. `["MOVE", "ATTACK"]`) in order and **breaks early** if any step returns `False`.
+   - `ATTACK`, `ABILITY`, `CAST`, `USE`, and `FLEE`: Set `player.has_acted = True` on execution (even on a miss/failed roll) so `FIXED_COMBO` cannot double-attack on misses or follow an attack with `FLEE`.
 3. **5-Tier Enemy Target Resolution (`_find_target`, [intents.py](../../src/router/intents.py)):**
-   - Exact ID match (`e1`, `e2`), exact name match, numbered/ordinal match (`"goblin 2"`, `"second goblin"`), `difflib` fuzzy match, and substring match. Unmatched explicit targets return `False` with the valid target list instead of hitting a random enemy (`"dragon"` when only goblins exist -> denied).
-4. **Inventory Self/Enemy-Target & `difflib` Grounding (`USE`):**
-   - Separates `item_name` from `target` (`eN` or `player1`), defaulting item fallback to explosives when targeting an enemy or potions when targeting self.
-   - Verifies existence in `player.inventory` via `difflib.get_close_matches(..., cutoff=0.4)`, then delegates item type classification to `LLMService.categorize_item(found_item)`.
-   - Blocks non-existent / phantom items (`"Sysadmin Root Key"`) deterministically.
+   - Exact ID match (`e1`, `e2`), exact name match, numbered/ordinal match (`"goblin 2"`, `"second goblin"`), substring match, and strict `difflib` typo fallback (`cutoff >= 0.65`). Unmatched explicit targets (`"dragon"`, `"e99"`) return `False` without harming unrelated enemies.
+4. **Inventory Grounding (`_match_inventory_item` + `USE`):**
+   - Separates `item_name` from `target` (`eN` or `player1`) and rejects invalid explicit enemy targets (`e99`) instead of defaulting to `e1`.
+   - Matches inventory via exact -> substring -> strict token-guarded `difflib` (`>= 0.72`) so phantom items (`"Elixir of Immortality"`) cannot match `"Elixir of Healing"`.
 5. **Path B (`handle_creative_intent`, `lines 314–392`):**
    - Calls `llm_service.get_creative_judgment(...)`.
    - If `allowed == True`: resolves `1d20 + Stat` vs LLM-supplied `dc` (default `10`), optionally applies valid `Condition[condition_str]` enum to target character, removes fuzzy-matched `consumed_item` if lost, and calls `llm_service.narrate_result(...)`.

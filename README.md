@@ -62,16 +62,18 @@ Across our **90-scenario automated benchmark (360 metric evaluations)**, DUALPAT
    - **Path A (Symbolic Rules Engine):** Standard mechanics (`ATTACK`, `MOVE`, `USE_ITEM`, `REST`, zone tactical modifiers across `NEAR / MID / FAR`) execute deterministically in `RulesEngine` and `DiceRoller` with zero LLM arithmetic.
    - **Path B (Creative LLM Arbitration):** Unscripted stunts and open-ended social/environmental actions are routed to `ArbiterAgent`, which returns strictly bounded Difficulty Classes (`DC`), target attributes (`PHYS / MENT / SOC`), and enum conditions before converging on Python validation.
 2. **Resolver-Mutator Decoupling & Guardrails:**
-   - Pre-execution guardrails inspect `has_acted` and `has_moved` turn-economy locks, active status conditions (`UNCONSCIOUS`, `STUNNED`, `DEAD`), inventory grounding via `difflib` fuzzy string matching, and non-negative HP clamping (`HP_new = max(0, HP_current - Damage)`).
-3. **8 Task-Calibrated Runtime Sub-Agents + Session Initializers (`src/agents/`):**
-   - `Combat Intent Router` (`T=0.1`) & `Exploration Semantic Router` (`T=0.1` after Pass-1 regex filters)
-   - `ArbiterAgent` (`T=0.3` action DCs / `T=0.1` item categorization)
+   - Pre-execution guardrails enforce `has_acted` and `has_moved` turn-economy locks (including misses and `FIXED_COMBO` `FLEE`), status blocks (`UNCONSCIOUS`, `STUNNED`, `DEAD`), strict `valid_enemy_ids` short-ID targeting (`e1`, `e2`), inventory grounding via `_match_inventory_item()`, uncleared puzzle forward-movement gates, and non-negative HP clamping (`HP_new = max(0, HP_current - Damage)`).
+3. **Task-Calibrated Runtime Sub-Agents & Session Initializers (`src/agents/`, `src/router/`):**
+   - `Combat Intent Router` (`T=0.1`) & Natural-Language-First `Exploration & Hub Router` (`T=0.1` over `TOONConverter.convert_room()` with exact single-word shortcut fast-paths)
+   - `ArbiterAgent` (`T=0.3` action/puzzle DCs on TOON state / `T=0.1` item categorization)
    - `NarratorAgent` (`T=0.7` DM prose narration / `T=0.2` post-combat summarization)
-   - `QuestArchitectAgent` (`T=0.6`) & `QuestCartographerAgent` (`T=0.4`) with BFS map connectivity validation and up to 3 self-healing retries (`_fallback_template.json` safety fallback)
-   - `CharacterAgent` ("Skeleton-and-Flesh" stat clamping + world lore expansion) and `CampaignAgent` (Prologue & Recap generation)
+   - **Full Python-Skeleton + LLM-Flesh Procedural Dungeons (`DungeonGenerator` + `QuestCartographerAgent` + `QuestArchitectAgent`):** Difficulty-scaled graphs (`easy`/`normal`/`hard`/`deadly`), multi-enemy packs (`Boss + Minions`, `Brute + Minions`), bidirectional & key-lock solvability verification, and narrative-only LLM skinning
+   - `CharacterAgent` ("Skeleton-and-Flesh" stat clamping + world lore expansion) and `CampaignAgent` (Prologue & compact `story_memory` Recap generation)
 4. **TOON Protocol & Dual-Track O(1) Memory (`src/models/toon_converter.py`, `src/services/data_manager.py`):**
-   - Single-line pipe-delimited serialization (`p1|name:Grok|hp:45|cond:NORMAL`) cuts combat payloads by **54.6%** (from 320 to 145 tokens/round).
-   - Short-term turn logs reside in an $O(1)$ `collections.deque(maxlen=10)` buffer while completed combat queues undergo post-combat **Context Collapse** via `Summarizer`.
+   - Bidirectional TOON (`convert`, `convert_room`, `decode`) cuts combat payloads by **54.6%** (from 320 to 145 tokens/round) and prevents target hallucinations via `valid_enemy_ids`.
+   - Active encounters reside in an $O(1)$ `collections.deque(maxlen=25)` combat buffer folded via post-combat **Context Collapse** into a `deque(maxlen=30)` `story_memory` alongside pinned prologue lore and quest-scoped `JOURNAL` clues.
+5. **Phase-Aware Save & Continue (`main.py`, `src/engine/game_loop.py`):**
+   - `resume_from_save()` restores exact saved state across `HUB`, `EXPLORATION` (preserving node position, visited clues, and quest progress), and mid-fight `COMBAT`.
 
 ---
 
@@ -221,7 +223,7 @@ DualPath-Core-TTRPG-engine/
 │   ├── combat/                     # Combat evaluation runner, scenario suite & CSV runs
 │   └── system_suite/               # 90-scenario master suite, comprehensive_runner & error analyzer
 ├── playtest/                       # 6 anonymized blind A/B human pilot playtest transcripts
-├── tests/                          # 16 unit/integration test suites (pytest)
+├── tests/                          # Unit, adversarial, loop & procedural generation tests (pytest)
 └── archive/                        # Legacy thesis proposals, references & Phase 2 demo artifacts
 ```
 

@@ -114,6 +114,8 @@ def _resolve_enemy_id_strict(
                     matched_ids = [eid for eid, nm in valid_map.items() if base in nm.lower()]
                     if 1 <= idx <= len(matched_ids):
                         return matched_ids[idx - 1]
+                    # Mismatched base creature name (e.g. "dragon 1") — do not rewrite to unrelated enemy
+                    return cleaned
                 ordered_ids = list(valid_map.keys())
                 if 1 <= idx <= len(ordered_ids):
                     return ordered_ids[idx - 1]

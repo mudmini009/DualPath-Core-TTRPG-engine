@@ -523,17 +523,21 @@ def run_continue_flow(llm_service: LLMService) -> bool:
         time.sleep(2)
         return False
 
+    dm = DataManager(ACTIVE_FILE)
+    party, _, _, story_memory, global_state = dm.load_game()
+    if not party:
+        print("Save file is missing or corrupted — cannot continue. Please start a New Game.")
+        time.sleep(2)
+        return False
+
     do_recap = recap_menu()
     if do_recap:
         logs = []
         try:
-            with open(LOG_FILE, "r", encoding="utf-8") as f:
+            with open(LOG_FILE, "r", encoding="utf-8", errors="replace") as f:
                 logs = f.readlines()
         except FileNotFoundError:
             pass
-
-        dm = DataManager(ACTIVE_FILE)
-        _, _, _, story_memory, global_state = dm.load_game()
         has_story = bool(story_memory or global_state.get("prologue_summary"))
 
         if has_story or logs:

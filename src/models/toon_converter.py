@@ -146,8 +146,8 @@ class TOONConverter:
                 result[key] = False
                 continue
                 
-            # Handle Integers (e.g. dc: 15)
-            if val.isdigit():
+            # Handle Integers including negative values (e.g. dc: 15, bonus: -2)
+            if val.isdigit() or (val.startswith("-") and len(val) > 1 and val[1:].isdigit()):
                 result[key] = int(val)
                 continue
                 

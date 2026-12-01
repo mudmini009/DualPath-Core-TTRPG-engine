@@ -42,6 +42,7 @@ def _find_target(target_name_or_id: str, enemies: List[Character], settings: Opt
             matching = [e for e in active_enemies if base in e.name.lower()]
             if 1 <= idx <= len(matching):
                 return matching[idx - 1]
+            return None
         if 1 <= idx <= len(active_enemies):
             return active_enemies[idx - 1]
 
@@ -52,21 +53,52 @@ def _find_target(target_name_or_id: str, enemies: List[Character], settings: Opt
         matching = [e for e in active_enemies if base in e.name.lower()]
         if 1 <= idx <= len(matching):
             return matching[idx - 1]
-            
-    # 4. Fuzzy String Match (Fallback for Typos)
-    fuzzy_cutoff = 0.4
+        return None
+
+    # 4. Unique Substring Match (e.g. "goblin" -> "Goblin Scout")
+    for e in active_enemies:
+        if len(target_name_or_id) >= 3 and target_name_or_id in e.name.lower():
+            return e
+
+    # 5. Strict Fuzzy String Match (Fallback for typos only; blocks phantom nouns like "dragon" vs "Goblin")
+    base_cutoff = 0.65
     if settings is not None:
-        fuzzy_cutoff = settings.get("engine", {}).get("fuzzy_match_cutoff", 0.4)
+        base_cutoff = max(0.65, settings.get("engine", {}).get("fuzzy_match_cutoff", 0.4))
     active_names = {e.name.lower(): e for e in active_enemies}
-    matches = difflib.get_close_matches(target_name_or_id, list(active_names.keys()), n=1, cutoff=fuzzy_cutoff)
+    matches = difflib.get_close_matches(target_name_or_id, list(active_names.keys()), n=1, cutoff=base_cutoff)
     if matches:
         return active_names[matches[0]]
-        
-    # 5. Substring Match (Last Resort)
-    for e in active_enemies:
-        if target_name_or_id in e.name.lower():
-            return e
-            
+
+    return None
+
+
+def _match_inventory_item(query: str, inventory: List[str], settings: Optional[Dict[str, Any]] = None) -> Optional[str]:
+    """Matches an item query against inventory using exact, substring, and strict typo checks."""
+    if not query or not inventory:
+        return None
+    q_low = query.strip().lower()
+    for item in inventory:
+        if item.lower() == q_low:
+            return item
+    if len(q_low) >= 3:
+        for item in inventory:
+            if q_low in item.lower():
+                return item
+    cutoff = 0.72
+    if settings is not None:
+        cutoff = max(0.72, settings.get("engine", {}).get("fuzzy_match_cutoff", 0.4))
+    if len(q_low) <= 5:
+        cutoff = max(cutoff, 0.8)
+    lower_map = {item.lower(): item for item in inventory}
+    matches = difflib.get_close_matches(q_low, list(lower_map.keys()), n=1, cutoff=cutoff)
+    if matches:
+        chosen = lower_map[matches[0]]
+        # Prevent shared-prefix false matches like "Elixir of Immortality" -> "Elixir of Healing"
+        q_tokens = set(q_low.split()) - {"of", "the", "a", "an"}
+        c_tokens = set(chosen.lower().split()) - {"of", "the", "a", "an"}
+        if len(q_tokens) >= 2 and not any(t in c_tokens for t in q_tokens if t != "elixir" and t != "potion"):
+            return None
+        return chosen
     return None
 
 def execute_fixed_action(action_type: str, decision: dict, player: Character, enemies: List[Character], debug_print, settings: Optional[Dict[str, Any]] = None) -> Tuple[bool, Optional[str]]:
@@ -80,26 +112,20 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
         is_applicable_ability = (action_type == 'ABILITY' or (action_type == 'ATTACK' and ability_name.lower() == 'smite'))
 
     if is_applicable_ability:
-        ability_found = False
+        ability_found = None
         for ability in player.abilities:
             if ability.name.lower() == ability_name.lower():
-                ability_found = True
+                ability_found = ability
                 if ability.current_uses <= 0:
                     msg = f"⚠️ You have no uses of {ability.name} left! You need a {ability.recharge_type.value.replace('_', ' ')}."
                     print(f"   {msg}")
                     return False, msg
-                # Decrement charge natively ONLY for standalone ABILITY or non-Smite attacks.
-                # For Smite, we only decrement it if the attack successfully hits.
-                if ability_name.lower() != 'smite':
-                    ability.current_uses -= 1
-                    debug_print(f"   🎟️ Consumed 1 charge of {ability.name}. ({ability.current_uses}/{ability.max_uses} left)")
                 break
-        
+
         if not ability_found:
-             # The LLM hallucinated an ability they don't have, OR the user typed an invalid ability
-             msg = f"⚠️ {player.name} does not have the ability: {ability_name}."
-             print(f"   {msg}")
-             return False, msg
+            msg = f"⚠️ {player.name} does not have the ability: {ability_name}."
+            print(f"   {msg}")
+            return False, msg
     # -----------------------------------
     if action_type == 'MOVE':
         if player.has_moved:
@@ -189,6 +215,9 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             print(f"   📉 {target.name} is now {target.get_health_status()} ({target.condition.name})")
             log_msg = f"{player.name} attacked {target.name}: {outcome} for {result.get('damage', 0)} damage."
         else:
+            # Attempting an attack still spends the player's turn action (unless blocked by status like STUNNED)
+            if player.condition not in [Condition.STUNNED, Condition.UNCONSCIOUS, Condition.DEAD]:
+                player.has_acted = True
             if result.get('message'):
                 print(f"   ⚠️ {result['message']}")
                 log_msg = f"{player.name} attacked {target.name}: FAILED ({result['message']})"
@@ -205,19 +234,33 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             return False, f"{player.name} has already taken an action this turn."
             
         target_name = decision.get('target', player.name) # Self by default
-        # The ability_name was previously verified in the pre-guard above
-        
-        target = _find_target(target_name, enemies, settings=settings) if target_name else player
-        if not target and target_name:
-            self_aliases = {"self", "me", "myself", "player1", "player", player.name.lower(), player.id.lower()}
-            if target_name.lower().strip() in self_aliases or target_name.lower() in player.name.lower():
-                target = player
+        generic_self = {"self", "me", "myself", "player1", "player", player.name.lower(), player.id.lower()}
+        target = None
+        if not target_name or str(target_name).lower().strip() in generic_self or str(target_name).lower().strip() in player.name.lower():
+            target = player
+        else:
+            target = _find_target(str(target_name), enemies, settings=settings)
+
+        if not target:
+            active_enemies = [e for e in enemies if e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]]
+            valid_list = ", ".join([player.name] + [f"{e.id} ({e.name})" for e in active_enemies])
+            msg = f"⚠️ Target '{target_name}' does not exist! Valid targets: {valid_list}"
+            print(f"   {msg}")
+            return False, msg
+
+        # Spend standalone ability charge ONLY after validating target
+        for ability in player.abilities:
+            if ability.name.lower() == (ability_name or "").lower():
+                ability.current_uses -= 1
+                debug_print(f"   🎟️ Consumed 1 charge of {ability.name}. ({ability.current_uses}/{ability.max_uses} left)")
+                break
             
-        debug_print(f"   ✨ Using {ability_name} on {target.name if target else 'No target'}...")
+        debug_print(f"   ✨ Using {ability_name} on {target.name}...")
         result = RulesEngine.resolve_ability(player, target, ability_name=ability_name)
         
-        if result.get('is_hit'):
+        if player.condition not in [Condition.STUNNED, Condition.UNCONSCIOUS, Condition.DEAD]:
             player.has_acted = True
+        if result.get('is_hit'):
             print(f"   ✨ {result.get('message', 'Ability used!')}")
             log_msg = f"{player.name} used {ability_name}: {result.get('message')}"
         else:
@@ -267,6 +310,8 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             print(f"   📉 {target.name} is now {target.get_health_status()} ({target.condition.name})")
             log_msg = f"{player.name} cast {spell_name} on {target.name}: {outcome} for {result.get('damage', 0)} damage."
         else:
+            if player.condition not in [Condition.STUNNED, Condition.UNCONSCIOUS, Condition.DEAD]:
+                player.has_acted = True
             if result.get('message'):
                 print(f"   ⚠️ {result['message']}")
                 log_msg = f"{player.name} cast {spell_name} on {target.name}: FAILED ({result['message']})"
@@ -300,10 +345,16 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             if rt_low in self_aliases:
                 use_target_char = player
             else:
-                # Only treat raw_target as an enemy target if it actually matches an enemy ID/name
                 candidate_enemy = _find_target(str(raw_target), enemies, settings=settings)
                 if candidate_enemy and (raw_item or rt_low == getattr(candidate_enemy, "id", "").lower()):
                     use_target_char = candidate_enemy
+                elif raw_item or re.fullmatch(r"e\d+", rt_low):
+                    # Explicit target (e.g. e99) when using an item does not match any living enemy
+                    active_enemies = [e for e in enemies if e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]]
+                    valid_list = ", ".join(f"{e.id} ({e.name})" for e in active_enemies) or "None"
+                    msg = f"⚠️ Target '{raw_target}' does not exist! Valid targets: {valid_list}"
+                    print(f"   {msg}")
+                    return False, msg
 
         # ── Self-Target / Enemy-ID Item Fallback Guard ─────────────
         if target_item.lower().strip() in self_aliases or (use_target_char is not None and not raw_item):
@@ -322,16 +373,10 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             print(f"   🔍 Using '{target_item}'...")
         # ──────────────────────────────────────────────────────────
             
-        # Try to find the item in inventory
-        fuzzy_cutoff = 0.4
-        if settings is not None:
-            fuzzy_cutoff = settings.get("engine", {}).get("fuzzy_match_cutoff", 0.4)
-        matches = difflib.get_close_matches(target_item, player.inventory, n=1, cutoff=fuzzy_cutoff)
-        if not matches:
+        found_item = _match_inventory_item(target_item, player.inventory, settings=settings)
+        if not found_item:
             print(f"   ⚠️ You don't seem to have a '{target_item}' in your inventory.")
             return False, None
-            
-        found_item = matches[0]
         
         print(f"   🔍 Analyzing '{found_item}'...")
         
@@ -381,9 +426,12 @@ def handle_creative_intent(decision: dict, user_input: str, player: Character, p
         default_dc = 10
         if settings is not None:
             default_dc = settings.get("engine", {}).get("default_dc", 10)
-        stat_str = judgment.get('check_stat', 'PHYS')
-        dc = judgment.get('dc', default_dc)
-        if dc is None: dc = default_dc 
+        stat_str = str(judgment.get('check_stat') or 'PHYS').strip().upper()
+        raw_dc = judgment.get('dc', default_dc)
+        try:
+            dc = int(raw_dc) if raw_dc is not None else default_dc
+        except (ValueError, TypeError):
+            dc = default_dc
         
         try:
             target_stat = Stat[stat_str]
@@ -423,13 +471,8 @@ def handle_creative_intent(decision: dict, user_input: str, player: Character, p
         # Handle Item Consumption (Path B)
         consumed_item = judgment.get('consumed_item')
         if consumed_item and player.inventory:
-            # Fuzzy match to ensure we remove the correct item string from the list
-            fuzzy_cutoff = 0.4
-            if settings is not None:
-                fuzzy_cutoff = settings.get("engine", {}).get("fuzzy_match_cutoff", 0.4)
-            matches = difflib.get_close_matches(consumed_item, player.inventory, n=1, cutoff=fuzzy_cutoff)
-            if matches:
-                item_to_remove = matches[0]
+            item_to_remove = _match_inventory_item(consumed_item, player.inventory, settings=settings)
+            if item_to_remove:
                 player.inventory.remove(item_to_remove)
                 consume_msg = f"'{item_to_remove}' was consumed/lost."
                 print(f"   🔥 [SYSTEM] {consume_msg}")

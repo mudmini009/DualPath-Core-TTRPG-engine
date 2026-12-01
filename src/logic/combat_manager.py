@@ -28,13 +28,14 @@ class InitiativeQueue:
         # Sort descending by roll
         initiatives.sort(key=lambda x: x[1], reverse=True)
         
-        # Build pure queue
+        # Build pure queue and position on first conscious / non-pacified actor
         self.queue = [char for char, _ in initiatives]
         self.current_index = 0
-        
-        # Reset turn for the first actor
-        if self.queue:
-            self.queue[0].reset_turn()
+        for idx, char in enumerate(self.queue):
+            if char.condition not in [Condition.DEAD, Condition.UNCONSCIOUS, Condition.PACIFIED]:
+                self.current_index = idx
+                char.reset_turn()
+                break
         
         print("\n🎲 --- INITIATIVE ORDER --- 🎲")
         for i, (char, roll) in enumerate(initiatives):
@@ -61,7 +62,7 @@ class InitiativeQueue:
                 print(f"\n🔄 --- ROUND {self.round_number} --- 🔄\n")
 
             next_actor = self.get_current_actor()
-            if next_actor and next_actor.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]:
+            if next_actor and next_actor.condition not in [Condition.DEAD, Condition.UNCONSCIOUS, Condition.PACIFIED]:
                 next_actor.reset_turn()
                 return
 

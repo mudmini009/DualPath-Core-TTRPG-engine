@@ -28,7 +28,16 @@ class DataManager:
 
         if not os.path.exists(self.data_path):
             print(f"❌ Error: Data file not found at {self.data_path}")
-            return [], [], deque(maxlen=max_combat), deque(maxlen=max_story)
+            safe_global = {
+                "time": {"day": 1, "hour": 8, "phase": "Morning"},
+                "turn_counter": 0,
+                "is_in_combat": True,
+                "current_phase": "HUB",
+                "current_quest_id": None,
+                "current_node_id": None,
+                "prologue_summary": "",
+            }
+            return [], [], deque(maxlen=max_combat), deque(maxlen=max_story), safe_global
 
         try:
             with open(self.data_path, 'r') as f:

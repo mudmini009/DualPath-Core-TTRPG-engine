@@ -50,7 +50,7 @@ _REST_KEYWORDS = re.compile(
     re.IGNORECASE
 )
 _QUEST_BOARD_KEYWORDS = re.compile(
-    r"\b(quest|board|job|work|bounty|contract|mission|assignment|task)\b",
+    r"\b(quests?|boards?|jobs?|work|bounties|bounty|contracts?|missions?|assignment|task)\b",
     re.IGNORECASE
 )
 _STATUS_KEYWORDS = re.compile(
@@ -87,8 +87,9 @@ def classify_exploration_intent(user_input: str) -> dict:
     if lower in _QUIT_WORDS:
         return {"type": "QUIT", "raw_target": ""}
 
-    # MOVE — extract the target after the verb
-    move_match = _MOVE_KEYWORDS.search(text)
+    # MOVE — extract the target after the verb (skip questions like "can i move...?")
+    is_question = "?" in text
+    move_match = None if is_question else _MOVE_KEYWORDS.search(text)
     if move_match:
         # Grab everything after the verb as the raw target
         verb_end = move_match.end()
@@ -97,7 +98,7 @@ def classify_exploration_intent(user_input: str) -> dict:
         raw_target = re.sub(r"^(to|into|through|towards|toward|down|up|the|a|an|)\s+", "", raw_target, flags=re.IGNORECASE).strip()
         return {"type": "MOVE", "raw_target": raw_target}
 
-    if _REST_KEYWORDS.search(text):
+    if _REST_KEYWORDS.search(text) and not re.search(r"\b(don't|do not|never)\s+(rest|sleep|camp)\b", lower):
         return {"type": "REST", "raw_target": ""}
 
     if _QUEST_BOARD_KEYWORDS.search(text):
@@ -172,6 +173,7 @@ VALID INTENT TYPES:
 RULES:
 1. Read the FULL meaning of the sentence — do NOT get tricked by a single keyword if the player is actually asking a question ("what am I looking at first?", "where are the exits?") or negating an action ("I don't want to rest"). Questions about what is in the room or where exits lead are LOOK, NOT MOVE!
 2. For MOVE: match `target` ONLY to one of the AVAILABLE EXITS listed (exact exit name).
+   - If the player says only a bare generic verb ("move", "go", "walk") WITHOUT naming a room/direction when MULTIPLE exits exist, output `type:MOVE|target:` (empty target) so the game asks which exit they want!
    - If the player says "go to the next room / connected room / the exit / move forward" and there is clearly ONLY ONE non-previous exit (or only ONE available exit total), pick that exact exit name.
    - If the player says "go back / return / backtrack" and `previous_room` is provided, set `target` to `previous_room`.
    - If they name a location NOT in AVAILABLE EXITS, output the named place verbatim so Python can reject it.
@@ -311,6 +313,8 @@ def classify_exploration_intent_smart(
     if lower in _EXACT_SHORTCUTS:
         itype, target = _EXACT_SHORTCUTS[lower]
         return {"type": itype, "raw_target": target}
+    if lower in ("move", "go", "walk", "travel"):
+        return {"type": "MOVE", "raw_target": ""}
 
     # ── Pass 2: Natural-Language LLM Classification ─────────────
     smart_enabled = True

@@ -102,8 +102,10 @@ class Character:
         """
         Returns a narrative description of health for the LLM.
         """
+        if self.max_hp <= 0 or self.hp <= 0:
+            return "Dead"
         percent = self.hp / self.max_hp
-        if percent == 1.0: return "Unscathed"
+        if percent >= 1.0: return "Unscathed"
         if percent > 0.75: return "Scratched"
         if percent > 0.50: return "Injured"
         if percent > 0.25: return "Wounded"
