@@ -452,7 +452,7 @@ def initialize_new_game(llm_service: LLMService) -> bool:
     )
     print()
     print("   ✦ Your character is ready.")
-    input("   [Press Enter to choose your world...")
+    input("   [Press Enter to choose your world...]")
 
     # ── STEP 5: WORLD LORE ────────────────────────────────────
     world_lore = _select_world_lore(llm_service)
@@ -484,6 +484,9 @@ def initialize_new_game(llm_service: LLMService) -> bool:
 
     # ── STEP 7: SAVE STATE (no enemy — enemies are injected by quest nodes) ──
     from collections import deque
+    dm = DataManager(ACTIVE_FILE)
+    loaded_settings = dm.load_settings()
+    max_story = loaded_settings.get("memory", {}).get("max_story_events", 30)
     hub_global_state = {
         "time": {"day": 1, "hour": 8, "phase": "Morning"},
         "turn_counter": 0,
@@ -491,15 +494,14 @@ def initialize_new_game(llm_service: LLMService) -> bool:
         "current_phase": "HUB",
         "current_quest_id": "hub",
         "current_node_id": "hub_main",
+        "prologue_summary": prologue_text,
     }
-    # Store prologue as first story_memory entry so start_hub_loop() can
-    # pass it directly to narrate_hub_welcome() as grounding context.
-    bootstrap_memory = deque([f"[PROLOGUE] {prologue_text}"], maxlen=20)
-    dm = DataManager(ACTIVE_FILE)
+    # Store prologue in global_state (pinned permanently) AND initial story_memory entry.
+    bootstrap_memory = deque([f"[PROLOGUE] {prologue_text}"], maxlen=max_story)
     DataManager.append_to_log("[PROLOGUE]")
     DataManager.append_to_log(prologue_text.replace('\\n', '\n'))
     DataManager.append_to_log("[END PROLOGUE]\n")
-    dm.save_game(party=[player], enemies=[], combat_memory=None, story_memory=bootstrap_memory, global_state=hub_global_state)
+    dm.save_game(party=[player], enemies=[], combat_memory=None, story_memory=bootstrap_memory, global_state=hub_global_state, clear_quest_states=True)
 
     # ── STEP 8: NARRATE THE PROLOGUE ─────────────────────────
     cinematic = _load_cinematic_setting()

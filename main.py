@@ -82,6 +82,9 @@ def main():
         elif result == "VICTORY":
             print("\n🎉 Congratulations! You have conquered the dungeon!")
             time.sleep(5)
+        elif result == "FLED":
+            print("\n💨 You escaped combat safely.")
+            time.sleep(2)
         elif result == "DEFEAT":
             print("\n💀 Your journey ends here. Better luck next time, hero.")
             time.sleep(5)

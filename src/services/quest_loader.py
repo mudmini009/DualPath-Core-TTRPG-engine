@@ -195,6 +195,26 @@ class QuestLoader:
         except Exception as e:
             print(f"   ⚠️ Warning: Could not append lore fragment: {e}")
 
+    @staticmethod
+    def get_discovered_lore(quest_data: Optional[dict], limit: int = 6) -> list:
+        """
+        Collects lore fragments from visited nodes in the active quest.
+        Keeps room discoveries scoped to the current dungeon rather than polluting
+        world_lore.txt across unrelated quests.
+        """
+        if not quest_data or not isinstance(quest_data, dict):
+            return []
+        clues = []
+        nodes = quest_data.get("nodes", {})
+        for node in nodes.values():
+            if not isinstance(node, dict):
+                continue
+            if node.get("visited") and node.get("lore_fragment"):
+                room_name = node.get("name", node.get("node_id", "Unknown Room"))
+                snippet = str(node["lore_fragment"]).strip().replace("\n", " ")
+                clues.append(f"{room_name}: {snippet}")
+        return clues[-limit:] if limit > 0 else clues
+
     # ─── Connectivity Helpers ─────────────────────────────────
 
     @staticmethod

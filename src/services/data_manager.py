@@ -61,6 +61,14 @@ class DataManager:
                 global_state["current_quest_id"] = None
             if "current_node_id" not in global_state:
                 global_state["current_node_id"] = None
+            if "prologue_summary" not in global_state:
+                pinned = ""
+                for entry in story_memory:
+                    text = str(entry)
+                    if text.startswith("[PROLOGUE] "):
+                        pinned = text[len("[PROLOGUE] "):].strip()
+                        break
+                global_state["prologue_summary"] = pinned
             
             return party, enemies, combat_memory, story_memory, global_state
             
@@ -69,21 +77,21 @@ class DataManager:
             safe_global = {"time": {"day": 1, "hour": 8, "phase": "Morning"}, "turn_counter": 0, "is_in_combat": True}
             return [], [], deque(maxlen=max_combat), deque(maxlen=max_story), safe_global
             
-    def save_game(self, party: List[Character], enemies: List[Character], combat_memory: Optional[Deque[str]] = None, story_memory: Optional[Deque[str]] = None, global_state: Optional[Dict[str, Any]] = None):
+    def save_game(self, party: List[Character], enemies: List[Character], combat_memory: Optional[Deque[str]] = None, story_memory: Optional[Deque[str]] = None, global_state: Optional[Dict[str, Any]] = None, clear_quest_states: bool = False):
         """
         Saves the current game state to the JSON file.
         Overwrites existing data. Global state is written atomically.
-        NOTE: Does NOT touch quest_states — use save_quest_state() for that.
+        NOTE: Preserves quest_states unless clear_quest_states=True (e.g. New Game).
         """
-        # Preserve any existing quest_states so they aren't wiped on every save
         existing_quest_states = {}
-        try:
-            if os.path.exists(self.data_path):
-                with open(self.data_path, 'r') as f:
-                    existing = json.load(f)
-                existing_quest_states = existing.get("quest_states", {})
-        except Exception:
-            pass
+        if not clear_quest_states:
+            try:
+                if os.path.exists(self.data_path):
+                    with open(self.data_path, 'r') as f:
+                        existing = json.load(f)
+                    existing_quest_states = existing.get("quest_states", {})
+            except Exception:
+                pass
 
         data = {
             "party": [p.to_dict() for p in party],
@@ -211,7 +219,7 @@ class DataManager:
         """Loads configuration from JSON. If missing, clones from backup or uses defaults."""
         backup_path = "data/config/settings_backup.json"
         defaults = {
-            "memory": {"max_combat_events": 10, "max_story_events": 5},
+            "memory": {"max_combat_events": 25, "max_story_events": 30},
             "engine": {"debug_mode": False, "default_dc": 10, "fuzzy_match_cutoff": 0.4},
             "llm": {"arbiter_model": "gemini-2.5-flash-lite", "narrator_model": "gemini-2.5-flash-lite", "arbiter_temperature": 0.3, "narrator_temperature": 0.7}
         }
@@ -253,6 +261,60 @@ class DataManager:
         return settings
 
     @staticmethod
+    def build_story_context(
+        story_memory: Optional[Deque[str]] = None,
+        global_state: Optional[Dict[str, Any]] = None,
+        recent_limit: int = 15,
+    ) -> str:
+        """
+        Formats pinned campaign origin + recent non-duplicate episodic beats
+        into a compact, clean string for LLM prompts.
+        """
+        sections = []
+        pinned = ""
+        if isinstance(global_state, dict):
+            pinned = str(global_state.get("prologue_summary", "") or "").strip()
+
+        beats = []
+        if story_memory:
+            for item in list(story_memory):
+                text = str(item).strip()
+                if not text:
+                    continue
+                if text.startswith("[PROLOGUE] "):
+                    if not pinned:
+                        pinned = text[len("[PROLOGUE] "):].strip()
+                    continue
+                beats.append(text)
+
+        if pinned:
+            sections.append(f"CAMPAIGN ORIGIN (PROLOGUE):\n{pinned}")
+        if beats:
+            trimmed = beats[-recent_limit:] if recent_limit > 0 else beats
+            sections.append("RECENT STORY HISTORY:\n" + "\n".join(f"- {b}" for b in trimmed))
+        return "\n\n".join(sections)
+
+    @staticmethod
+    def format_lore_and_clues(
+        world_lore: str = "",
+        active_clues: Optional[List[str]] = None,
+        lore_char_limit: int = 1500,
+    ) -> str:
+        """
+        Formats static world lore (with generous limit so settings aren't truncated)
+        alongside active dungeon clues discovered by the player.
+        """
+        sections = []
+        clean_lore = (world_lore or "").strip()
+        if clean_lore:
+            trimmed_lore = clean_lore[:lore_char_limit] if lore_char_limit > 0 else clean_lore
+            sections.append(f"WORLD LORE:\n{trimmed_lore}")
+        if active_clues:
+            clues_text = "\n".join(f"- {c}" for c in active_clues)
+            sections.append(f"DISCOVERED DUNGEON CLUES (Current Quest):\n{clues_text}")
+        return "\n\n".join(sections)
+
+    @staticmethod
     def load_lore(filepath: str = "data/active/world_lore.txt") -> str:
         """Loads world building text for the LLM narrator."""
         try:
@@ -291,7 +353,14 @@ class DataManager:
         except KeyError:
             zone_enum = Zone.NEAR # Default fallback
 
-        # 3. Handle Abilities Migration securely
+        # 3. Parse Condition safely
+        raw_condition = str(data.get("condition", "NORMAL")).upper().strip()
+        try:
+            condition_enum = Condition[raw_condition]
+        except KeyError:
+            condition_enum = Condition.NORMAL
+
+        # 4. Handle Abilities Migration securely
         raw_abilities = data.get("abilities", [])
         parsed_abilities = []
         for a_data in raw_abilities:
@@ -317,7 +386,7 @@ class DataManager:
             stats=converted_stats,
             zone=zone_enum,
             inventory=data.get("inventory", []),
-            condition=Condition.NORMAL, # Default to normal on load
+            condition=condition_enum,
             abilities=parsed_abilities,
             lore=data.get("lore", ""),
             title=data.get("title", ""),

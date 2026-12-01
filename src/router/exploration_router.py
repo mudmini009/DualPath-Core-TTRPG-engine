@@ -57,6 +57,10 @@ _STATUS_KEYWORDS = re.compile(
     r"\b(status|sheet|character|stats|abilities|health|hp)\b",
     re.IGNORECASE
 )
+_JOURNAL_KEYWORDS = re.compile(
+    r"\b(journal|codex|lore|chronicle|story log|recap|clues|discoveries)\b",
+    re.IGNORECASE
+)
 _INVENTORY_KEYWORDS = re.compile(
     r"\b(inventory|items|bag|pack|carry|equipment|gear|pouch)\b",
     re.IGNORECASE
@@ -109,6 +113,9 @@ def classify_exploration_intent(user_input: str) -> dict:
     if _INVENTORY_KEYWORDS.search(text):
         return {"type": "INVENTORY", "raw_target": ""}
 
+    if _JOURNAL_KEYWORDS.search(text):
+        return {"type": "JOURNAL", "raw_target": ""}
+
     if _STATUS_KEYWORDS.search(text):
         return {"type": "STATUS", "raw_target": ""}
 
@@ -154,20 +161,25 @@ VALID INTENT TYPES:
   LOOK           — player wants to examine, inspect, or observe something
   REST           — player wants to rest, sleep, camp, or take a break
   STATUS         — player wants to see their character stats or health
+  JOURNAL        — player wants to check their journal, world lore, story recap, or clues
   INVENTORY      — player wants to check their items / bag / gear
   EXIT_HUB       — player wants to leave the dungeon / return to the guild
   QUIT           — player wants to exit the game entirely
+  PUZZLE_ATTEMPT — player is trying to solve, pry, open, or bypass an active puzzle obstacle
   UNKNOWN        — input is truly unrecognizable or nonsensical
 
 RULES:
-1. If the player mentions ANY movement verb (go, walk, climb, descend, head, sneak, crawl, push, run, advance, proceed, enter, step) AND references a location, classify as MOVE.
+1. If the player mentions ANY movement verb (go, walk, climb, descend, head, sneak, crawl, push, run, advance, proceed, enter, step) AND clearly asks to travel to one of the AVAILABLE EXITS, classify as MOVE.
 2. For MOVE, extract the destination name as the "target" value. Match it to the closest AVAILABLE EXIT listed below.
-3. If the player just wants to look/examine/inspect, classify as LOOK.
-4. If the input is clearly conversational or creative problem-solving (not movement), classify as UNKNOWN so the game can route it elsewhere.
+3. If the player just wants to look/examine/inspect the room, classify as LOOK.
+4. CRITICAL: If an ACTIVE PUZZLE OBSTACLE is listed and the player describes overcoming, forcing open, prying, disabling, or interacting with that obstacle (rather than explicitly traveling to a named AVAILABLE EXIT), classify as PUZZLE_ATTEMPT (or UNKNOWN), NEVER as MOVE!
+5. If the input is conversational or creative problem-solving, classify as UNKNOWN (or PUZZLE_ATTEMPT if tackling an active obstacle).
 
 OUTPUT FORMAT (STRICT — 1 line, pipe-separated TOON):
   type:MOVE|target:The Grinding Chamber
   type:LOOK|target:the strange runes
+  type:PUZZLE_ATTEMPT|target:
+  type:JOURNAL|target:
   type:REST|target:
   type:STATUS|target:
   type:UNKNOWN|target:
@@ -175,7 +187,8 @@ OUTPUT FORMAT (STRICT — 1 line, pipe-separated TOON):
 
 
 def _llm_classify_exploration(user_input: str, available_exits: List[str],
-                               settings: Optional[Dict[str, Any]] = None) -> Optional[dict]:
+                               settings: Optional[Dict[str, Any]] = None,
+                               active_puzzle: str = "") -> Optional[dict]:
     """
     Sends the player's natural-language input to Flash Lite for intent classification.
     Returns a parsed dict {"type": ..., "raw_target": ...} or None on failure.
@@ -205,8 +218,9 @@ def _llm_classify_exploration(user_input: str, available_exits: List[str],
         )
 
         exits_str = ", ".join(available_exits) if available_exits else "none"
+        puzzle_block = f"\nACTIVE PUZZLE OBSTACLE IN THIS ROOM: \"{active_puzzle}\"\n" if active_puzzle else ""
         prompt = (
-            f"AVAILABLE EXITS FROM THIS ROOM: [{exits_str}]\n\n"
+            f"AVAILABLE EXITS FROM THIS ROOM: [{exits_str}]{puzzle_block}\n\n"
             f"PLAYER INPUT:\n{user_input}"
         )
 
@@ -218,11 +232,16 @@ def _llm_classify_exploration(user_input: str, available_exits: List[str],
         intent_type = parsed.get("type", "UNKNOWN").upper()
 
         # Validate: only accept known types
-        valid_types = {"MOVE", "LOOK", "REST", "STATUS", "INVENTORY", "EXIT_HUB", "QUIT", "UNKNOWN"}
+        valid_types = {
+            "MOVE", "LOOK", "REST", "STATUS", "JOURNAL",
+            "INVENTORY", "EXIT_HUB", "QUIT", "PUZZLE_ATTEMPT", "UNKNOWN",
+        }
         if intent_type not in valid_types:
             return None
 
         raw_target = parsed.get("target", "")
+        if intent_type == "PUZZLE_ATTEMPT":
+            raw_target = user_input.strip()
         return {"type": intent_type, "raw_target": raw_target}
 
     except Exception:
@@ -266,6 +285,10 @@ def classify_exploration_intent_smart(
     if settings:
         smart_enabled = settings.get("exploration", {}).get("smart_exploration_router", True)
 
+    is_puzzle = current_node.get("event_type", "safe") == "puzzle"
+    is_uncleared_puzzle = is_puzzle and not current_node.get("cleared", True)
+    active_puzzle = current_node.get("puzzle_obstacle", "") if is_uncleared_puzzle else ""
+
     if smart_enabled and quest_data:
         # Build available exit names for the LLM prompt
         from src.services.quest_loader import QuestLoader
@@ -276,7 +299,7 @@ def classify_exploration_intent_smart(
             if node:
                 available_exits.append(node.get("name", nid))
 
-        llm_result = _llm_classify_exploration(user_input, available_exits, settings)
+        llm_result = _llm_classify_exploration(user_input, available_exits, settings, active_puzzle=active_puzzle)
         if llm_result and llm_result["type"] != "UNKNOWN":
             return llm_result
 

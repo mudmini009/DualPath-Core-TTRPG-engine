@@ -21,7 +21,7 @@ from src.router.exploration_router import (
     get_rest_rejection_message,
     get_move_rejection_message,
 )
-from src.ui.exploration_ui import render_exploration_dashboard, render_hub_dashboard
+from src.ui.exploration_ui import render_exploration_dashboard, render_hub_dashboard, render_journal
 
 DEBUG_MODE = False
 
@@ -46,6 +46,10 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
     party, enemies, combat_memory, story_memory, global_state = data_manager.load_game(settings=settings)
 
     DEBUG_MODE = settings.get("engine", {}).get("debug_mode", False)
+
+    active_qid = global_state.get("current_quest_id")
+    active_qdata = data_manager.load_quest_state(active_qid) if active_qid and active_qid != "hub" else None
+    active_clues = QuestLoader.get_discovered_lore(active_qdata) if active_qdata else []
 
     # --- 0. INITIALIZE SERVICES ---
     try:
@@ -165,6 +169,8 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
 
                 if escaped:
                     print(f"   🔄 Extricating from combat...")
+                    for p in party:
+                        p.reset_turn()
                     if combat_memory:
                         print(f"   [System] Summarizing combat for Story Memory...")
                         summary = llm_service.summarize_combat(combat_memory)
@@ -172,8 +178,8 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                         DataManager.append_to_log(f"[STORY SUMMARY] {summary}\n")
                         story_memory.append(summary)
                         combat_memory.clear()
-                        data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
-                    break
+                    data_manager.save_game(party, [], combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+                    return "FLED"
 
                 # 3. PATH B: CREATIVE (The AI Arbiter)
                 elif decision.get('type') == 'CREATIVE':
@@ -199,7 +205,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                              print(f"   {msg}")
                              continue # Skip enemy turn, restart prompt loop
                     # ------------------------------
-                    success, log_msg = handle_creative_intent(decision, user_input, current_actor, party, enemies, llm_service, debug_print, combat_memory=combat_memory, story_memory=story_memory, settings=settings, global_state=global_state)
+                    success, log_msg = handle_creative_intent(decision, user_input, current_actor, party, enemies, llm_service, debug_print, combat_memory=combat_memory, story_memory=story_memory, settings=settings, global_state=global_state, world_lore=world_lore, active_clues=active_clues)
                     if not success:
                         continue # Skip enemy turn if action is denied
                     elif log_msg:
@@ -240,7 +246,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                         if p.lore:
                             player_context += f"\nPLAYER BACKSTORY: {p.lore}"
                     combined_lore = (world_lore + player_context).strip()
-                    narration = llm_service.narrate_combat_round(full_event_log, toon_context, combat_memory=combat_memory, story_memory=story_memory, world_lore=combined_lore)
+                    narration = llm_service.narrate_combat_round(full_event_log, toon_context, combat_memory=combat_memory, story_memory=story_memory, world_lore=combined_lore, active_clues=active_clues, global_state=global_state)
                     
                     print(f"   🗣️  DM: \"{narration}\"")
                     
@@ -293,7 +299,11 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                     DataManager.append_to_log(f"\n[STORY SUMMARY] {summary}\n")
                     story_memory.append(summary)
                     combat_memory.clear()
-                    data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+
+                for p in party:
+                    p.reset_turn()
+                enemies.clear()
+                data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 
                 return "VICTORY"
         
@@ -429,19 +439,24 @@ def start_exploration_loop(
     # Narrate initial room entry on load
     current_node = QuestLoader.get_node(quest_data, current_node_id)
     if current_node and not current_node.get("visited", False):
-        # First ever entry — lore reveal
-        QuestLoader.append_lore(current_node.get("lore_fragment"))
+        # First ever entry — mark visited and keep fragment scoped to quest_data
         QuestLoader.mark_visited(quest_data, current_node_id)
         data_manager.save_quest_state(quest_id, quest_data)  # Instance save, not template
-        world_lore = data_manager.load_lore()  # Reload after appending
+        if current_node.get("lore_fragment"):
+            print(f"   📜 [CODEX] Discovered lore clue in {current_node.get('name', current_node_id)}! (Type 'journal' to review.)")
 
+    active_clues = QuestLoader.get_discovered_lore(quest_data)
     if current_node:
         print("   Generating room description...")
-        narration = llm_service.narrate_room_entry(current_node, world_lore, story_memory, quest_data=quest_data)
+        narration = llm_service.narrate_room_entry(
+            current_node, world_lore, story_memory, quest_data=quest_data,
+            active_clues=active_clues, global_state=global_state,
+        )
         print(f"\n   🗣️  DM: \"{narration}\"\n")
         DataManager.append_to_log(f"[EXPLORATION] Entered: {current_node.get('name')}\n[DM] {narration}\n")
 
     data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+    previous_node_id = None
 
     # ── Main Exploration Loop ───────────────────────────────────
     while True:
@@ -498,9 +513,12 @@ def start_exploration_loop(
             # ─── LOOK / INSPECT ──────────────────────────────────
             elif intent_type == "LOOK":
                 print("   Describing the room...", end="\r")
-                # Reload world lore in case lore was appended since last look
                 world_lore = data_manager.load_lore()
-                narration = llm_service.narrate_exploration_look(current_node, world_lore, quest_data=quest_data)
+                active_clues = QuestLoader.get_discovered_lore(quest_data)
+                narration = llm_service.narrate_exploration_look(
+                    current_node, world_lore, quest_data=quest_data,
+                    story_memory=story_memory, active_clues=active_clues, global_state=global_state,
+                )
                 print(" " * 30, end="\r")
                 print(f"\n   🗣️  DM: \"{narration}\"\n")
                 DataManager.append_to_log(f"[LOOK] {narration}")
@@ -535,6 +553,17 @@ def start_exploration_loop(
                 else:
                     print(f"   🎒 Your inventory is empty.")
 
+            # ─── JOURNAL / CODEX ─────────────────────────────────
+            elif intent_type == "JOURNAL":
+                world_lore = data_manager.load_lore()
+                clues = QuestLoader.get_discovered_lore(quest_data, limit=0)
+                render_journal(
+                    world_lore=world_lore,
+                    story_memory=story_memory,
+                    global_state=global_state,
+                    discovered_clues=clues,
+                )
+
             # ─── MOVE ────────────────────────────────────────────
             elif intent_type == "MOVE":
                 raw_target = intent.get("raw_target", "").strip()
@@ -566,15 +595,16 @@ def start_exploration_loop(
                     print(f"   ❌ [SYSTEM] Node data missing for '{target_node_id}'.")
                     continue
 
+                previous_node_id = current_node.get("node_id", global_state["current_node_id"])
                 global_state["current_node_id"] = target_node_id
                 print(f"   🚶 [SYSTEM] Moving to: {new_node['name']}...")
 
                 # ── Step 1: Lore reveal + item pickup (FIRST, before anything else) ──
                 if not new_node.get("visited", False):
-                    QuestLoader.append_lore(new_node.get("lore_fragment"))
                     QuestLoader.mark_visited(quest_data, target_node_id)
                     data_manager.save_quest_state(quest_id, quest_data)  # Instance save, not template
-                    world_lore = data_manager.load_lore()  # Reload enriched lore
+                    if new_node.get("lore_fragment"):
+                        print(f"   📜 [CODEX] Discovered lore clue in {new_node['name']}! (Type 'journal' to review.)")
 
                     # grants_item: auto-pickup on first visit
                     granted = new_node.get("grants_item")
@@ -583,10 +613,15 @@ def start_exploration_loop(
                         player.inventory.append(granted)
                         print(f"   🎁 [SYSTEM] You found: {granted}")
                         DataManager.append_to_log(f"[ITEM] Found: {granted}")
+                        story_memory.append(f"[ITEM] Found '{granted}' in {new_node['name']}.")
 
                 # ── Step 2: Room narration ──────────────────────────
                 print("   Narrating...", end="\r")
-                room_narration = llm_service.narrate_room_entry(new_node, world_lore, story_memory, quest_data=quest_data)
+                active_clues = QuestLoader.get_discovered_lore(quest_data)
+                room_narration = llm_service.narrate_room_entry(
+                    new_node, world_lore, story_memory, quest_data=quest_data,
+                    active_clues=active_clues, global_state=global_state,
+                )
                 print(" " * 20, end="\r")
                 print(f"\n   🗣️  DM: \"{room_narration}\"\n")
                 DataManager.append_to_log(f"[MOVE] -> {new_node['name']}\n[DM] {room_narration}\n")
@@ -597,7 +632,7 @@ def start_exploration_loop(
                 is_puzzle_node = event_type == "puzzle"
                 is_uncleared = not new_node.get("cleared", True)
 
-                # ── Puzzle node: show obstacle, DON'T auto-resolve ───
+                # ── Puzzle node: show obstacle, save node position, wait for input ───
                 if is_puzzle_node and is_uncleared:
                     obstacle = new_node.get("puzzle_obstacle", "An obstacle blocks your path.")
                     default_puzzle_dc = settings.get("exploration", {}).get("default_puzzle_dc", 14)
@@ -605,6 +640,7 @@ def start_exploration_loop(
                     print(f"\n   🧩 PUZZLE — \"{obstacle}\"")
                     print(f"   💡 Describe how you solve it. (DC {base_dc})")
                     DataManager.append_to_log(f"[PUZZLE] Encountered: {obstacle}")
+                    data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 
                 elif is_combat_node and is_uncleared:
                     # ── Dynamic enemy via EnemyFactory (new path) ─────
@@ -629,7 +665,10 @@ def start_exploration_loop(
 
                     # Generate Initiative / Cold Open narration
                     print("   Generating encounter...", end="\r")
-                    encounter_narration = llm_service.narrate_encounter_start(new_node, display_name, world_lore)
+                    encounter_narration = llm_service.narrate_encounter_start(
+                        new_node, display_name, world_lore,
+                        story_memory=story_memory, active_clues=active_clues, global_state=global_state,
+                    )
                     print(" " * 30, end="\r")
                     print(f"   ⚔️  DM: \"{encounter_narration}\"\n")
                     DataManager.append_to_log(f"[ENCOUNTER] {display_name} in {new_node['name']}\n[DM] {encounter_narration}\n")
@@ -641,7 +680,10 @@ def start_exploration_loop(
                         print("   ⚠️  No valid enemy found — skipping combat.")
                         continue
 
-                    # Shift phase to COMBAT
+                    # Shift phase to COMBAT and start party at default NEAR zone
+                    for p in party:
+                        p.zone = Zone.NEAR
+                        p.reset_turn()
                     global_state["current_phase"] = "COMBAT"
                     global_state["is_in_combat"] = True
                     DataManager.append_phase_header("COMBAT", display_name)
@@ -661,17 +703,25 @@ def start_exploration_loop(
                     global_state["is_in_combat"] = False
                     global_state["current_node_id"] = target_node_id
                     global_state["current_quest_id"] = quest_id
+                    for p in party:
+                        p.zone = Zone.NEAR
+                        p.reset_turn()
 
                     # ── Handle Combat Resolution ────────────────────
                     if combat_result == "VICTORY":
+                        enemies = []
                         # cleared is ONLY set here, exclusively after combat victory
                         QuestLoader.mark_cleared(quest_data, target_node_id)
                         data_manager.save_quest_state(quest_id, quest_data)  # Instance save, not template
 
                         # Post-combat narration
                         world_lore = data_manager.load_lore()
+                        active_clues = QuestLoader.get_discovered_lore(quest_data)
                         print("   Narrating aftermath...", end="\r")
-                        cleared_narration = llm_service.narrate_node_cleared(new_node, world_lore)
+                        cleared_narration = llm_service.narrate_node_cleared(
+                            new_node, world_lore,
+                            story_memory=story_memory, active_clues=active_clues, global_state=global_state,
+                        )
                         print(" " * 30, end="\r")
                         print(f"\n   🗣️  DM: \"{cleared_narration}\"\n")
                         DataManager.append_to_log(f"[CLEARED] {new_node['name']}\n[DM] {cleared_narration}\n")
@@ -685,6 +735,15 @@ def start_exploration_loop(
                             print(f"{'🏆'*26}")
                             data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
                             return "VICTORY"
+
+                    elif combat_result == "FLED":
+                        enemies = []
+                        retreat_id = previous_node_id or target_node_id
+                        global_state["current_node_id"] = retreat_id
+                        retreat_node = QuestLoader.get_node(quest_data, retreat_id)
+                        retreat_name = retreat_node.get("name", retreat_id) if retreat_node else retreat_id
+                        print(f"   💨 [SYSTEM] You escaped back to {retreat_name}. Catch your breath or choose another route.")
+                        data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 
                     elif combat_result == "DEFEAT":
                         data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
@@ -716,9 +775,10 @@ def start_exploration_loop(
 
                 print("   🎲 [SYSTEM] The Arbiter evaluates your approach...", end="\r")
                 world_lore = data_manager.load_lore()
+                active_clues = QuestLoader.get_discovered_lore(quest_data)
                 judgment = llm_service.judge_puzzle_attempt(
                     player, puzzle_obstacle, base_dc, action_desc,
-                    world_lore, story_memory
+                    world_lore, story_memory, active_clues=active_clues, global_state=global_state,
                 )
                 print(" " * 50, end="\r")
 
@@ -751,8 +811,16 @@ def start_exploration_loop(
                         QuestLoader.mark_cleared(quest_data, current_node.get("node_id", global_state["current_node_id"]))
                         data_manager.save_quest_state(quest_id, quest_data)
 
+                        puzzle_short = puzzle_obstacle if len(puzzle_obstacle) <= 75 else puzzle_obstacle[:72].rsplit(" ", 1)[0] + "..."
+                        story_memory.append(
+                            f"[PUZZLE] Solved '{puzzle_short}' in {current_node.get('name', 'room')}."
+                        )
                         # Narrate success
-                        narration = llm_service.narrate_node_cleared(current_node, world_lore, cleared_by="puzzle")
+                        active_clues = QuestLoader.get_discovered_lore(quest_data)
+                        narration = llm_service.narrate_node_cleared(
+                            current_node, world_lore, cleared_by="puzzle",
+                            story_memory=story_memory, active_clues=active_clues, global_state=global_state,
+                        )
                         print(f"\n   🗣️  DM: \"{narration}\"\n")
                         DataManager.append_to_log(f"[PUZZLE SOLVED] {action_desc} (Roll:{total} vs DC:{modified_dc})\n[DM] {narration}")
 
@@ -771,7 +839,7 @@ def start_exploration_loop(
 
             # ─── UNKNOWN ─────────────────────────────────────────
             else:
-                print("   🤔 [SYSTEM] That's not something you can do here. Try: LOOK, MOVE [destination], REST, STATUS, INVENTORY, or QUIT.")
+                print("   🤔 [SYSTEM] That's not something you can do here. Try: LOOK, MOVE [destination], REST, STATUS, INVENTORY, JOURNAL, or QUIT.")
 
         except KeyboardInterrupt:
             print("\n   Saving and shutting down...")
@@ -815,16 +883,18 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
     global_state["is_in_combat"] = False
 
     print("   Generating Guild welcome...", end="\r")
-    # Extract prologue from story_memory if this is a fresh arrival from character creation.
-    # The prologue is stored as the first entry prefixed with '[PROLOGUE] '.
-    prologue_text = ""
-    if story_memory:
+    # Extract prologue from pinned global_state first, fallback to story_memory.
+    prologue_text = str(global_state.get("prologue_summary", "") or "").strip()
+    if not prologue_text and story_memory:
         for entry in list(story_memory):
             if str(entry).startswith("[PROLOGUE] "):
                 prologue_text = str(entry)[len("[PROLOGUE] "):].strip()
+                global_state["prologue_summary"] = prologue_text
                 break
 
-    welcome = llm_service.narrate_hub_welcome(player.name, world_lore, story_memory, prologue_text)
+    welcome = llm_service.narrate_hub_welcome(
+        player.name, world_lore, story_memory, prologue_text, global_state=global_state
+    )
     print(" " * 35, end="\r")
     print(f"\n   🗣️  DM: \"{welcome}\"\n")
     DataManager.append_phase_header("HUB")
@@ -855,6 +925,7 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                     new_quests = llm_service.generate_quest_board(
                         character_toon, world_lore, bestiary_tags,
                         num_quests=needed, existing_quest_ids=existing_ids,
+                        story_memory=story_memory, global_state=global_state,
                     )
                     for nq in new_quests:
                         # Save a stub quest file so it appears on the board.
@@ -918,6 +989,14 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                 else:
                     print("   🎒 Your inventory is empty.")
 
+            # ── Journal / Codex ───────────────────────────────
+            elif any(kw in lower for kw in ["journal", "codex", "lore", "chronicle", "clues", "recap"]):
+                render_journal(
+                    world_lore=world_lore,
+                    story_memory=story_memory,
+                    global_state=global_state,
+                )
+
             # ── Quest Board ───────────────────────────────────────
             elif any(kw in lower for kw in ["quest", "board", "job", "mission", "bounty"]):
                 if not available_quests:
@@ -941,6 +1020,8 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                 chosen_id = chosen["id"]
                 print(f"\n   ✦ Accepting quest: {chosen['name']}")
                 DataManager.append_to_log(f"[QUEST ACCEPTED] {chosen['name']}")
+                story_memory.append(f"[QUEST] Accepted: {chosen['name']}")
+                data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 
                 # Reset any existing progress/save state for this quest so it plays fresh
                 data_manager.delete_quest_state(chosen_id)
@@ -985,13 +1066,25 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                     return "DEFEAT"
                 elif result == "VICTORY":
                     print("\n   🎉 Quest complete! Welcome back to the Guild.")
+                    # Reload fresh state produced inside exploration/combat before appending completion
+                    party, enemies, combat_memory, story_memory, global_state = data_manager.load_game(settings=settings)
+                    global_state["current_phase"] = "HUB"
+                    global_state["current_quest_id"] = "hub"
+                    global_state["current_node_id"] = "hub_main"
+                    global_state["is_in_combat"] = False
+                    enemies = []
+                    for p in party:
+                        p.zone = Zone.NEAR
+                        p.reset_turn()
+                    story_memory.append(f"[QUEST COMPLETE] Conquered {chosen['name']}.")
+                    data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
                     # Remove completed quest (protected quests are guarded internally)
                     QuestLoader.delete_quest(chosen_id)
                     DataManager.append_to_log(f"[QUEST COMPLETE] {chosen['name']}")
                 # else HUB: just fall back to hub loop naturally
 
             else:
-                print("   🤔 [HUB] Try: QUEST BOARD | REST | STATUS | INVENTORY | QUIT")
+                print("   🤔 [HUB] Try: QUEST BOARD | REST | STATUS | INVENTORY | JOURNAL | QUIT")
 
         except KeyboardInterrupt:
             print("\n   Saving and shutting down...")

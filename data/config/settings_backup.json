@@ -1,7 +1,7 @@
 {
     "memory": {
-        "max_combat_events": 10,
-        "max_story_events": 5
+        "max_combat_events": 25,
+        "max_story_events": 30
     },
     "engine": {
         "debug_mode": false,

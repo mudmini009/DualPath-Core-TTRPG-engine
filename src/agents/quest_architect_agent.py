@@ -9,6 +9,7 @@ import json
 from typing import List, Dict, Any, Optional
 from src.agents.base import BaseLLMProvider
 from src.models.toon_converter import TOONConverter
+from src.services.data_manager import DataManager
 
 
 # Hardcoded fallback board entries for when LLM fails
@@ -43,9 +44,11 @@ class QuestArchitectAgent(BaseLLMProvider):
         bestiary_tags: List[str],
         num_quests: int = 3,
         existing_quest_ids: List[str] = None,
+        story_memory=None,
+        global_state: Optional[Dict[str, Any]] = None,
     ) -> List[Dict[str, Any]]:
         """
-        Generates quest board summaries that match the world lore and character.
+        Generates quest board summaries that match the world lore, character, and story beats.
 
         Returns a list of dicts, each with:
           quest_id, name, description, theme, enemy_tags, num_nodes
@@ -59,6 +62,9 @@ class QuestArchitectAgent(BaseLLMProvider):
                 f"\nALREADY ON THE BOARD (do NOT duplicate these): {', '.join(existing_ids)}\n"
             )
 
+        story_block = DataManager.build_story_context(story_memory, global_state, recent_limit=10)
+        story_clause = f"\nCAMPAIGN HISTORY:\n{story_block}\n" if story_block else ""
+
         tags_str = json.dumps(bestiary_tags)
 
         prompt = f"""You are a quest designer for a dark-fantasy TTRPG.
@@ -68,8 +74,8 @@ CHARACTER CONTEXT:
 {character_toon}
 
 WORLD LORE:
-{world_lore}
-{existing_clause}
+{world_lore[:1500]}
+{story_clause}{existing_clause}
 AVAILABLE ENEMY TYPES (you MUST only use tags from this list):
 {tags_str}
 

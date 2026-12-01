@@ -6,11 +6,33 @@ Methods:
   - narrate_combat_round() : translates a mechanical combat log into DM narration
   - summarize_combat()     : collapses an entire combat into one recap sentence
 """
-from typing import Optional, Deque
+from typing import Optional, Deque, List, Dict, Any
 from src.agents.base import BaseLLMProvider
+from src.services.data_manager import DataManager
 
 
 class NarratorAgent(BaseLLMProvider):
+
+    @staticmethod
+    def _build_context_block(
+        world_lore: str = "",
+        story_memory: Optional[Deque[str]] = None,
+        combat_memory: Optional[Deque[str]] = None,
+        active_clues: Optional[List[str]] = None,
+        global_state: Optional[Dict[str, Any]] = None,
+        story_limit: int = 12,
+    ) -> str:
+        """Assembles clean, bounded lore, story beats, combat logs, and dungeon clues."""
+        parts = []
+        lore_block = DataManager.format_lore_and_clues(world_lore, active_clues, lore_char_limit=1500)
+        if lore_block:
+            parts.append(lore_block)
+        story_block = DataManager.build_story_context(story_memory, global_state, recent_limit=story_limit)
+        if story_block:
+            parts.append(story_block)
+        if combat_memory:
+            parts.append("RECENT COMBAT HISTORY (Last few turns):\n" + "\n".join(f"- {event}" for event in list(combat_memory)))
+        return ("\n" + "\n\n".join(parts) + "\n") if parts else ""
 
     def narrate_result(self, action_text: str, roll_result: int, dc: int, is_success: bool) -> str:
         """
@@ -40,23 +62,24 @@ class NarratorAgent(BaseLLMProvider):
         combat_memory: Optional[Deque[str]] = None,
         story_memory: Optional[Deque[str]] = None,
         world_lore: str = "",
+        active_clues: Optional[List[str]] = None,
+        global_state: Optional[Dict[str, Any]] = None,
     ) -> str:
         """Generates immersive DM narration based on mechanically resolved actions."""
-        memory_context = ""
-        if story_memory:
-            memory_context += f"\nSTORY HISTORY:\n" + "\n".join(f"- {event}" for event in list(story_memory)) + "\n"
-        if combat_memory:
-            memory_context += f"\nRECENT COMBAT HISTORY (Last few turns):\n" + "\n".join(f"- {event}" for event in list(combat_memory)) + "\n"
-
-        lore_context = f"\nWORLD LORE:\n{world_lore}\n" if world_lore else ""
+        ctx_block = self._build_context_block(
+            world_lore=world_lore,
+            story_memory=story_memory,
+            combat_memory=combat_memory,
+            active_clues=active_clues,
+            global_state=global_state,
+        )
 
         system_instruction = f"""
         You are an expert Dungeon Master in an immersive text-based RPG.
         Your job is to translate raw, mechanical combat logs into exciting, second-person narrative.
-        {lore_context}
+        {ctx_block}
         Current Combat State (TOON Format):
         {combat_context}
-        {memory_context}
         Instructions:
         1. Keep the narration brief (2-3 sentences max).
         2. Describe the physical action dynamically.
@@ -102,7 +125,15 @@ class NarratorAgent(BaseLLMProvider):
     # ─── Exploration Narrator Methods ─────────────────────────────────────────
     # These four methods are NEW. They do not alter any existing method above.
 
-    def narrate_room_entry(self, node: dict, world_lore: str = "", story_memory=None, quest_data: dict = None) -> str:
+    def narrate_room_entry(
+        self,
+        node: dict,
+        world_lore: str = "",
+        story_memory=None,
+        quest_data: dict = None,
+        active_clues: Optional[List[str]] = None,
+        global_state: Optional[Dict[str, Any]] = None,
+    ) -> str:
         """
         Narrates moving into a new node.
         Critically grounded: the system prompt lists ONLY the exits from
@@ -119,17 +150,25 @@ class NarratorAgent(BaseLLMProvider):
             else:
                 exit_names.append(nid)
         exits_str = ", ".join(exit_names) if exit_names else "none — you are trapped here"
-        lore_context = f"\nWORLD LORE:\n{world_lore}\n" if world_lore else ""
-        memory_context = ""
-        if story_memory:
-            memory_context = "\nSTORY SO FAR:\n" + "\n".join(f"- {e}" for e in list(story_memory)) + "\n"
+        ctx_block = self._build_context_block(
+            world_lore=world_lore,
+            story_memory=story_memory,
+            active_clues=active_clues,
+            global_state=global_state,
+        )
+
+        event_type = node.get("event_type", "safe")
+        is_cleared = bool(node.get("cleared", False))
+        cleared_note = ""
+        if is_cleared and event_type in ("combat", "boss", "puzzle"):
+            cleared_note = "\n        STATUS NOTE: This room has ALREADY BEEN CLEARED — describe the quiet aftermath; do NOT describe active enemies attacking or an unbroken obstacle blocking the room."
 
         prompt = f"""
         You are the Dungeon Master narrating a player's arrival into a new room.
-        {lore_context}{memory_context}
+        {ctx_block}
         ROOM DATA:
         Name: {node.get('name', 'Unknown Room')}
-        Type: {node.get('event_type', 'safe')}
+        Type: {event_type}{cleared_note}
         Description: {node.get('base_description', '')}
         VALID EXITS: {exits_str}
 
@@ -148,7 +187,15 @@ class NarratorAgent(BaseLLMProvider):
         except Exception as e:
             return f"You enter {node.get('name', 'the room')}. The air is heavy with tension."
 
-    def narrate_exploration_look(self, node: dict, world_lore: str = "", quest_data: dict = None) -> str:
+    def narrate_exploration_look(
+        self,
+        node: dict,
+        world_lore: str = "",
+        quest_data: dict = None,
+        story_memory=None,
+        active_clues: Optional[List[str]] = None,
+        global_state: Optional[Dict[str, Any]] = None,
+    ) -> str:
         """
         Describes the current room in rich detail for a LOOK/INSPECT command.
         Explicitly lists only the valid exits drawn from connected_to —
@@ -165,11 +212,16 @@ class NarratorAgent(BaseLLMProvider):
             else:
                 exit_names.append(nid)
         exits_str = ", ".join(exit_names) if exit_names else "none"
-        lore_context = f"\nWORLD LORE:\n{world_lore}\n" if world_lore else ""
+        ctx_block = self._build_context_block(
+            world_lore=world_lore,
+            story_memory=story_memory,
+            active_clues=active_clues,
+            global_state=global_state,
+        )
 
         prompt = f"""
         You are the Dungeon Master. The player has asked to look around.
-        {lore_context}
+        {ctx_block}
         ROOM DATA:
         Name: {node.get('name', 'Unknown Room')}
         Type: {node.get('event_type', 'safe')}
@@ -192,7 +244,15 @@ class NarratorAgent(BaseLLMProvider):
         except Exception as e:
             return f"{node.get('base_description', 'You look around carefully.')}"
 
-    def narrate_encounter_start(self, node: dict, enemy_name: str, world_lore: str = "") -> str:
+    def narrate_encounter_start(
+        self,
+        node: dict,
+        enemy_name: str,
+        world_lore: str = "",
+        story_memory=None,
+        active_clues: Optional[List[str]] = None,
+        global_state: Optional[Dict[str, Any]] = None,
+    ) -> str:
         """
         Cold open / Initiative phase narration.
 
@@ -204,11 +264,16 @@ class NarratorAgent(BaseLLMProvider):
 
         System prompt enforces: end with a clear 'Initiative' call-to-action.
         """
-        lore_context = f"\nWORLD LORE:\n{world_lore}\n" if world_lore else ""
+        ctx_block = self._build_context_block(
+            world_lore=world_lore,
+            story_memory=story_memory,
+            active_clues=active_clues,
+            global_state=global_state,
+        )
 
         prompt = f"""
         You are the Dungeon Master. The player has just walked into an ambush.
-        {lore_context}
+        {ctx_block}
         ROOM: {node.get('name', 'Unknown')}
         SCENE: {node.get('base_description', '')}
         ENEMY: {enemy_name}
@@ -229,13 +294,26 @@ class NarratorAgent(BaseLLMProvider):
         except Exception as e:
             return f"An enemy emerges! {enemy_name} stands before you. Roll for Initiative — what is your first move?"
 
-    def narrate_node_cleared(self, node: dict, world_lore: str = "", cleared_by: str = "combat") -> str:
+    def narrate_node_cleared(
+        self,
+        node: dict,
+        world_lore: str = "",
+        cleared_by: str = "combat",
+        story_memory=None,
+        active_clues: Optional[List[str]] = None,
+        global_state: Optional[Dict[str, Any]] = None,
+    ) -> str:
         """
         Post-resolution narration when the node is marked cleared.
         Called after combat VICTORY or puzzle SUCCESS.
         cleared_by: 'combat' or 'puzzle' — changes the tone and content.
         """
-        lore_context = f"\nWORLD LORE:\n{world_lore}\n" if world_lore else ""
+        lore_context = self._build_context_block(
+            world_lore=world_lore,
+            story_memory=story_memory,
+            active_clues=active_clues,
+            global_state=global_state,
+        )
 
         if cleared_by == "puzzle":
             puzzle_obstacle = node.get("puzzle_obstacle", "an obstacle")
@@ -272,7 +350,14 @@ class NarratorAgent(BaseLLMProvider):
         except Exception as e:
             return f"The last enemy falls. The room is yours now. Silence returns to {node.get('name', 'the chamber')}."
 
-    def narrate_hub_welcome(self, player_name: str, world_lore: str = "", story_memory=None, prologue_text: str = "") -> str:
+    def narrate_hub_welcome(
+        self,
+        player_name: str,
+        world_lore: str = "",
+        story_memory=None,
+        prologue_text: str = "",
+        global_state: Optional[Dict[str, Any]] = None,
+    ) -> str:
         """
         Generates a welcome/re-entry narration for the Hub.
         Used both for new arrivals and returning adventurers.
@@ -280,9 +365,11 @@ class NarratorAgent(BaseLLMProvider):
         prologue_text: If provided (new game), it is injected as grounding context so the
         narrator references the actual journey just described, preventing hallucination.
         """
-        lore_context = f"\nWORLD LORE:\n{world_lore}\n" if world_lore else ""
+        lore_context = DataManager.format_lore_and_clues(world_lore, None, lore_char_limit=1500)
+        lore_context = f"\n{lore_context}\n" if lore_context else ""
 
         # Build context block based on what we know about this character's history
+        story_block = DataManager.build_story_context(story_memory, global_state, recent_limit=12)
         if prologue_text:
             # New arrival: we have the exact prologue — use it as grounding truth
             history_context = f"\nTHE JOURNEY THAT LED HERE (from the opening prologue):\n{prologue_text}\n"
@@ -291,8 +378,8 @@ class NarratorAgent(BaseLLMProvider):
                 " Your welcome MUST reference specific details from that journey — do NOT invent new events."
                 " The tone is relief mixed with guarded optimism. They made it."
             )
-        elif story_memory and len(story_memory) > 0:
-            history_context = "\nADVENTURER'S RECENT HISTORY:\n" + "\n".join(f"- {e}" for e in list(story_memory)) + "\n"
+        elif story_block:
+            history_context = f"\nADVENTURER'S RECENT HISTORY:\n{story_block}\n"
             context_note = "They are RETURNING to the guild after recent adventures. Reference what they've been through."
         else:
             history_context = ""

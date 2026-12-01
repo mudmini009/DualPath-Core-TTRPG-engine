@@ -82,18 +82,19 @@ Located at [game_loop.py](../../src/engine/game_loop.py#L358-L782):
 
 - **Template-vs-Instance Isolation:** Loads master graph from `data/quests/{quest_id}.json` via `QuestLoader.load_quest`, then overlays `data_manager.load_quest_state(quest_id)` if saved in `campaign_active.json["quest_states"]`. Master quest templates remain read-only.
 - **Visited vs. Cleared Decoupling:**
-  - `visited`: Flips `True` on first entry to a room, triggers `QuestLoader.append_lore(lore_fragment)` once (preventing infinite lore duplication on revisits), and grants `grants_item` into `player.inventory` once.
-  - `cleared`: Flips `True` *exclusively* after winning a combat node or passing a puzzle DC check. Safe rooms default to `cleared: true`.
-- **Two-Layer Navigation Guardrails:**
+  - `visited`: Flips `True` on first entry to a room, unlocks `QuestLoader.get_discovered_lore(quest_data)` active-dungeon clues without polluting `world_lore.txt`, displays `[CODEX]` notification, and grants `grants_item` into `player.inventory` once (`[ITEM]` beat in `story_memory`).
+  - `cleared`: Flips `True` *exclusively* after winning a combat node or passing a puzzle DC check. Safe rooms default to `cleared: true`. Cleared rooms show a `✅ CLEARED` badge.
+- **Two-Layer Navigation Guardrails & Commands (`LOOK`, `MOVE`, `REST`, `STATUS`, `INVENTORY`, `JOURNAL`, `QUIT`):**
   1. **Adjacency:** `QuestLoader.resolve_move_target()` strictly resolves only against `current_node["connected_to"]` (cannot teleport across non-adjacent rooms).
   2. **Key/Item Gating:** Before moving, checks `target_node["required_item"]`; blocks movement at 0 LLM tokens if the player doesn't carry that item.
   3. **Exit Hub Guard:** `EXIT_HUB` is permitted **only** when `current_node_id == entrance_node`.
   4. **Rest Guard:** `get_rest_rejection_message(current_node)` blocks `REST` in uncleared `combat`, `boss`, or `puzzle` rooms; permitted rooms execute `TimeManager.apply_short_rest` (+1 hour, full HP, short-rest ability recharge).
-- **Puzzle Nodes (`PUZZLE_ATTEMPT`):** Calls `llm_service.judge_puzzle_attempt(...)` -> Python rolls `1d20 + Stat` vs `modified_dc`. On success, marks node cleared (`cleared_by="puzzle"`) and checks `QuestLoader.is_quest_complete(quest_data)`.
+- **Puzzle Nodes (`PUZZLE_ATTEMPT`):** Saves node position immediately on move; Pass-2 Smart Router explicitly distinguishes puzzle attempts from exit travel. Calls `llm_service.judge_puzzle_attempt(...)` with active clues + full lore -> Python rolls `1d20 + Stat` vs `modified_dc`. On success, appends `[PUZZLE]` to `story_memory`, marks node cleared (`cleared_by="puzzle"`), and checks `QuestLoader.is_quest_complete(quest_data)`.
 - **Combat Bridge:** When moving into an uncleared `combat` or `boss` node:
-  - Uses `EnemyFactory.create(...)` if `enemy_name` + `enemy_archetype` exist on the node, or falls back to `_inject_enemy_from_bestiary(enemy_tag)` for legacy quests like [sample_dungeon.json](../../data/quests/sample_dungeon.json).
-  - Narrates cold-open via `narrate_encounter_start`, sets `is_in_combat=True`, saves game state, and calls `start_combat_loop(data_path=data_path)`.
-  - If `combat_result == "VICTORY"`, marks the node cleared, saves instance state, narrates aftermath, and checks `QuestLoader.is_quest_complete(quest_data)` (all `combat` & `boss` nodes cleared).
+  - Resets party to `Zone.NEAR` and refreshes turn locks before spawning enemies (`EnemyFactory.create(...)` or `_inject_enemy_from_bestiary`).
+  - Narrates cold-open via `narrate_encounter_start` (with `story_memory` + `active_clues`), sets `is_in_combat=True`, saves game state, and calls `start_combat_loop(data_path=data_path)`.
+  - If `combat_result == "VICTORY"`, resets `enemies = []`, marks the node cleared, saves instance state, narrates aftermath, and checks `QuestLoader.is_quest_complete(quest_data)`. On returning to Hub with `"VICTORY"`, resets Hub phase, records `[QUEST COMPLETE]`, and deletes non-protected generated quests.
+  - If `combat_result == "FLED"`, clears temporary encounter state and retreats cleanly to `previous_node_id` in Exploration without terminating the session.
 
 ---
 

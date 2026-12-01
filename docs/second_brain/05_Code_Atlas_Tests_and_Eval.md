@@ -70,6 +70,7 @@ Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 | [test_debug_mode.py](../../tests/test_debug_mode.py) | Verbose math trace & `DEBUG_MODE` toggle |
 | [test_dynamic_items.py](../../tests/test_dynamic_items.py) | Path B item consumption via `consumed_item` |
 | [test_exploration_router.py](../../tests/test_exploration_router.py) | Regex intent router, `QuestLoader`, `visited` vs `cleared`, REST/MOVE guardrails |
+| [test_memory_and_lore.py](../../tests/test_memory_and_lore.py) | Expanded `25/30` memory limits, pinned prologue, scoped clues, `JOURNAL` routing, `PUZZLE_ATTEMPT` Pass-2 context, condition persistence |
 | [test_flee.py](../../tests/test_flee.py) | Contested `Flee` roll & zone proximity bonuses |
 | [test_pacified.py](../../tests/test_pacified.py) | `PACIFIED` condition handling in `EnemyAI` and victory loop |
 | [test_persistence.py](../../tests/test_persistence.py) | `DataManager` JSON save/load roundtrip and state migration |

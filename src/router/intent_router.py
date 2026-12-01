@@ -58,6 +58,7 @@ def classify_intent(user_input: str, toon_context: str) -> dict:
         - Attack (hitting, shooting, slashing, unarmed strike)
         - Cast Spell (magic, cantrips, scrolls)
         - Class Ability (e.g., using Second Wind, Praying)
+        - Use Item / Consumable (drinking potions/elixirs, using bandages, bombs, or rations — ALWAYS route drink/use consumable commands to USE so Python validates inventory!)
         - Move (running, walking, tactical movement, disengaging)
         - Flee / Escape (running away from combat)
         - Rest / Sleep (taking a short rest, long rest, sleeping)

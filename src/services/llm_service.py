@@ -46,11 +46,15 @@ class LLMService:
         combat_memory: Optional[Deque[str]] = None,
         story_memory: Optional[Deque[str]] = None,
         global_state: Optional[Dict[str, Any]] = None,
+        world_lore: str = "",
+        active_clues: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         return self._arbiter.get_creative_judgment(
             party_state, enemies_state, active_player,
             action_description, combat_memory, story_memory,
-            global_state=global_state
+            global_state=global_state,
+            world_lore=world_lore,
+            active_clues=active_clues,
         )
 
     def categorize_item(self, item_name: str) -> Dict[str, Any]:
@@ -67,9 +71,12 @@ class LLMService:
         combat_memory: Optional[Deque[str]] = None,
         story_memory: Optional[Deque[str]] = None,
         world_lore: str = "",
+        active_clues: Optional[List[str]] = None,
+        global_state: Optional[Dict[str, Any]] = None,
     ) -> str:
         return self._narrator.narrate_combat_round(
-            action_log, combat_context, combat_memory, story_memory, world_lore
+            action_log, combat_context, combat_memory, story_memory, world_lore,
+            active_clues=active_clues, global_state=global_state
         )
 
     def summarize_combat(self, combat_memory: Deque[str]) -> str:
@@ -90,26 +97,63 @@ class LLMService:
         return self._character.expand_world_lore(concept, edit_instructions)
 
     # ─── Exploration Narrator ────────────────────────────────────
-    def narrate_room_entry(self, node: dict, world_lore: str = "", story_memory=None, quest_data: dict = None) -> str:
-        return self._narrator.narrate_room_entry(node, world_lore, story_memory, quest_data=quest_data)
+    def narrate_room_entry(
+        self, node: dict, world_lore: str = "", story_memory=None,
+        quest_data: dict = None, active_clues: Optional[List[str]] = None,
+        global_state: Optional[Dict[str, Any]] = None,
+    ) -> str:
+        return self._narrator.narrate_room_entry(
+            node, world_lore, story_memory, quest_data=quest_data,
+            active_clues=active_clues, global_state=global_state,
+        )
 
-    def narrate_exploration_look(self, node: dict, world_lore: str = "", quest_data: dict = None) -> str:
-        return self._narrator.narrate_exploration_look(node, world_lore, quest_data=quest_data)
+    def narrate_exploration_look(
+        self, node: dict, world_lore: str = "", quest_data: dict = None,
+        story_memory=None, active_clues: Optional[List[str]] = None,
+        global_state: Optional[Dict[str, Any]] = None,
+    ) -> str:
+        return self._narrator.narrate_exploration_look(
+            node, world_lore, quest_data=quest_data,
+            story_memory=story_memory, active_clues=active_clues, global_state=global_state,
+        )
 
-    def narrate_encounter_start(self, node: dict, enemy_name: str, world_lore: str = "") -> str:
-        return self._narrator.narrate_encounter_start(node, enemy_name, world_lore)
+    def narrate_encounter_start(
+        self, node: dict, enemy_name: str, world_lore: str = "",
+        story_memory=None, active_clues: Optional[List[str]] = None,
+        global_state: Optional[Dict[str, Any]] = None,
+    ) -> str:
+        return self._narrator.narrate_encounter_start(
+            node, enemy_name, world_lore,
+            story_memory=story_memory, active_clues=active_clues, global_state=global_state,
+        )
 
-    def narrate_node_cleared(self, node: dict, world_lore: str = "", cleared_by: str = "combat") -> str:
-        return self._narrator.narrate_node_cleared(node, world_lore, cleared_by=cleared_by)
+    def narrate_node_cleared(
+        self, node: dict, world_lore: str = "", cleared_by: str = "combat",
+        story_memory=None, active_clues: Optional[List[str]] = None,
+        global_state: Optional[Dict[str, Any]] = None,
+    ) -> str:
+        return self._narrator.narrate_node_cleared(
+            node, world_lore, cleared_by=cleared_by,
+            story_memory=story_memory, active_clues=active_clues, global_state=global_state,
+        )
 
-    def narrate_hub_welcome(self, player_name: str, world_lore: str = "", story_memory=None, prologue_text: str = "") -> str:
-        return self._narrator.narrate_hub_welcome(player_name, world_lore, story_memory, prologue_text)
+    def narrate_hub_welcome(
+        self, player_name: str, world_lore: str = "", story_memory=None,
+        prologue_text: str = "", global_state: Optional[Dict[str, Any]] = None,
+    ) -> str:
+        return self._narrator.narrate_hub_welcome(
+            player_name, world_lore, story_memory, prologue_text, global_state=global_state
+        )
 
     # ─── Quest Generation ───────────────────────────────────
-    def generate_quest_board(self, character_toon: str, world_lore: str, bestiary_tags: List[str],
-                             num_quests: int = 3, existing_quest_ids: List[str] = None) -> List[Dict[str, Any]]:
+    def generate_quest_board(
+        self, character_toon: str, world_lore: str, bestiary_tags: List[str],
+        num_quests: int = 3, existing_quest_ids: List[str] = None,
+        story_memory=None, global_state: Optional[Dict[str, Any]] = None,
+    ) -> List[Dict[str, Any]]:
         return self._quest_architect.generate_quest_board(
-            character_toon, world_lore, bestiary_tags, num_quests, existing_quest_ids
+            character_toon, world_lore, bestiary_tags, num_quests, existing_quest_ids,
+            story_memory=story_memory, global_state=global_state,
         )
 
     def generate_quest_map(self, quest_summary: Dict[str, Any], world_lore: str,
@@ -119,10 +163,13 @@ class LLMService:
         )
 
     # ─── Puzzle Judgment ────────────────────────────────────
-    def judge_puzzle_attempt(self, player, puzzle_obstacle: str, base_dc: int,
-                             action_description: str, world_lore: str = "",
-                             story_memory=None) -> Dict[str, Any]:
+    def judge_puzzle_attempt(
+        self, player, puzzle_obstacle: str, base_dc: int,
+        action_description: str, world_lore: str = "",
+        story_memory=None, active_clues: Optional[List[str]] = None,
+        global_state: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         return self._arbiter.judge_puzzle_attempt(
             player, puzzle_obstacle, base_dc, action_description,
-            world_lore, story_memory
+            world_lore, story_memory, active_clues=active_clues, global_state=global_state
         )

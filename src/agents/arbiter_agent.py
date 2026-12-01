@@ -9,6 +9,7 @@ from typing import List, Dict, Any, Deque, Optional
 from src.agents.base import BaseLLMProvider
 from src.models.character import Character, Stat
 from src.models.toon_converter import TOONConverter
+from src.services.data_manager import DataManager
 
 
 class ArbiterAgent(BaseLLMProvider):
@@ -22,18 +23,25 @@ class ArbiterAgent(BaseLLMProvider):
         combat_memory: Optional[Deque[str]] = None,
         story_memory: Optional[Deque[str]] = None,
         global_state: Optional[Dict[str, Any]] = None,
+        world_lore: str = "",
+        active_clues: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """
         Acts as the Arbiter/Referee.
-        Decides if an action is possible based on Party Inventory and Logic.
+        Decides if an action is possible based on Party Inventory, World Lore, and Logic.
         """
         toon_context = TOONConverter.convert(party_state, enemies_state, global_state)
 
-        memory_context = ""
-        if story_memory:
-            memory_context += "\nSTORY HISTORY (The larger narrative):\n" + "\n".join([f"- {m}" for m in story_memory])
+        context_parts = []
+        lore_block = DataManager.format_lore_and_clues(world_lore, active_clues, lore_char_limit=1200)
+        if lore_block:
+            context_parts.append(lore_block)
+        story_block = DataManager.build_story_context(story_memory, global_state)
+        if story_block:
+            context_parts.append(story_block)
         if combat_memory:
-            memory_context += "\nRECENT COMBAT EVENTS (Immediate Context):\n" + "\n".join([f"- {m}" for m in combat_memory])
+            context_parts.append("RECENT COMBAT EVENTS (Immediate Context):\n" + "\n".join(f"- {m}" for m in combat_memory))
+        memory_context = ("\n" + "\n\n".join(context_parts)) if context_parts else ""
 
         prompt = f"""
         You are the ARBITER (Game Referee) for a TTRPG.
@@ -54,7 +62,7 @@ class ArbiterAgent(BaseLLMProvider):
         RULES:
         1. Check PHYS/LOGIC: Is this action possible?
         2. LORE SYNERGY (CRITICAL): Read the active player's "Title" and "Lore". If their narrative background gives them a logical advantage for this specific action (e.g., a "Blind Monk" using hearing to track, or a "Thief" picking a lock), you MUST lower the DC significantly (e.g., lower by 3 to 5 points) or grant an automatic success. Briefly mention this synergy in your "reason".
-        3. Check INVENTORY: If they use an item, DOES SOMEONE in the party have it?
+        3. Check INVENTORY (STRICT ANTI-EXPLOIT): If the player drinks, equips, or uses ANY potion, elixir, key, weapon, tool, or consumable device, that exact item (or a direct equivalent) MUST appear in the player's `items` list in TOON. NEVER assume a character carries un-listed potions or supplies! If absent, set allowed:false.
         4. Determine Side Effects: If the action succeeds, does the target suffer a Condition? (RESTRAINED, PRONE, BLINDED, STUNNED, PACIFIED).
         5. Check Consumption: If the player uses an item in a way that destroys, consumes, or loses it (e.g., throwing a weapon away, burning a rope, eating a mushroom), add "consumed_item": "Item Name". Otherwise, return "consumed_item": null.
         6. ACTION ECONOMY: A turn is only 6 seconds. A player can do at most ONE Move and ONE Major Action. If they attempt multiple major actions, set allowed:false.
@@ -129,6 +137,8 @@ class ArbiterAgent(BaseLLMProvider):
         action_description: str,
         world_lore: str = "",
         story_memory=None,
+        active_clues: Optional[List[str]] = None,
+        global_state: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
         Evaluates a creative puzzle solution using the same Arbiter logic
@@ -136,7 +146,7 @@ class ArbiterAgent(BaseLLMProvider):
 
         The Arbiter judges:
           - Is the solution physically/logically possible?
-          - Does the player's class/lore give them a synergy advantage?
+          - Does the player's class/lore/discovered clues give them a synergy advantage?
           - What stat should be checked? What's the modified DC?
 
         Returns:
@@ -147,11 +157,9 @@ class ArbiterAgent(BaseLLMProvider):
                 "reason": str,
             }
         """
-        memory_context = ""
-        if story_memory:
-            memory_context = "\nSTORY CONTEXT:\n" + "\n".join(
-                [f"- {m}" for m in list(story_memory)[-5:]]
-            )
+        lore_and_clues = DataManager.format_lore_and_clues(world_lore, active_clues, lore_char_limit=1500)
+        story_block = DataManager.build_story_context(story_memory, global_state, recent_limit=10)
+        memory_context = f"\n{story_block}\n" if story_block else ""
 
         prompt = f"""You are the ARBITER (Game Referee) for a TTRPG exploration puzzle.
 A player has encountered an OBSTACLE and is proposing a creative solution.
@@ -165,10 +173,8 @@ PLAYER INFO:
 - Stats: PHYS={player.stats.get(Stat.PHYS, 0)}, MENT={player.stats.get(Stat.MENT, 0)}, SOC={player.stats.get(Stat.SOC, 0)}
 - Inventory: {', '.join(player.inventory) if player.inventory else 'Empty'}
 
-WORLD LORE:
-{world_lore[:500]}
+{lore_and_clues}
 {memory_context}
-
 PUZZLE OBSTACLE: "{puzzle_obstacle}"
 BASE DIFFICULTY (DC): {base_dc}
 PLAYER'S PROPOSED SOLUTION: "{action_description}"

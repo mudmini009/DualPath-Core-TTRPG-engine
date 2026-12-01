@@ -47,7 +47,8 @@
         "is_in_combat": false,
         "current_phase": "EXPLORATION",
         "current_quest_id": "forgotten_shrine",
-        "current_node_id": "node_01"
+        "current_node_id": "node_01",
+        "prologue_summary": "The emerald canopy of Himmapan dripped with the scent of ancient magic and the whispers of forgotten gods, a realm where the very air thrummed with the eternal shadow war between divine and demonic.\\n\\nA sudden, guttural roar echoed through the shadowed alleyways of the city, and Porche instinctively threw up a shimmering shield of pure mentation as a hulking Yaksha, its fangs bared in a terrifying snarl, swung a colossal golden club where she had stood moments before.\\n\\nWith a final, desperate surge of arcane energy, Porche stumbled through the heavy, carved wooden doors of the Adventurer's Guild, the scent of stale ale and desperation a welcome change from the jungle's peril."
     },
     "quest_states": {
         "whispering_woods_scout": {

@@ -110,10 +110,11 @@ Parses `1`-line LLM outputs from Routers, Arbiter, Character, Campaign, and Ques
 
 ## 3. Persistence, Atomic Saves & Dual-Track Memory ([data_manager.py](../../src/services/data_manager.py))
 
-### Dual-Track $O(1)$ Memory + Static RAG
-1. **`combat_memory` (`collections.deque(maxlen=10)`):** Holds raw recent combat events during an encounter. Flushed upon `VICTORY` via **Context Collapse** (`NarratorAgent.summarize_combat`).
-2. **`story_memory` (`collections.deque(maxlen=5)`):** Holds high-level campaign beats (`[PROLOGUE]` + one-sentence combat summaries).
-3. **Static Lore (`data/active/world_lore.txt`):** Read via `DataManager.load_lore()` and appended incrementally on first visit to quest nodes by `QuestLoader.append_lore()`.
+### Dual-Track $O(1)$ Memory + Scoped Static RAG
+1. **`combat_memory` (`collections.deque(maxlen=25)`):** Holds raw recent combat events during an encounter. Flushed upon `VICTORY` or `FLED` via **Context Collapse** (`NarratorAgent.summarize_combat`).
+2. **`story_memory` (`collections.deque(maxlen=30)`):** Stores episodic milestones across all phases (`[QUEST]`, `[ITEM]`, `[PUZZLE]`, `[STORY SUMMARY]`, `[QUEST COMPLETE]`), while **`global_state["prologue_summary"]`** permanently pins the opening prologue even after 30+ beats wrap.
+3. **Static World Bible + Scoped Quest Clues:** [world_lore.txt](../../data/active/world_lore.txt) remains clean as the base setting bible, while [QuestLoader.get_discovered_lore()](../../src/services/quest_loader.py) supplies room `lore_fragment` clues strictly from **visited nodes of the active quest** (avoiding cross-dungeon bloat and removing the old `world_lore[:500]` puzzle cliff).
+4. **Condition Persistence:** `DataManager._create_char()` restores `Condition` from JSON (`NORMAL`, `UNCONSCIOUS`, `DEAD`, tactical states) and `save_game(..., clear_quest_states=True)` resets stale `quest_states` on New Game.
 
 ### Atomic Parity (`save_game` + `flush_log`)
 - `DataManager.append_to_log()` and `append_phase_header()` buffer log lines in `DataManager._log_buffer`.
@@ -131,7 +132,7 @@ Parses `1`-line LLM outputs from Routers, Arbiter, Character, Campaign, and Ques
 
 ### Runtime Config ([data/config/settings.json](../../data/config/settings.json))
 Self-heals automatically in `DataManager.load_settings()` from [settings_backup.json](../../data/config/settings_backup.json) or Python defaults:
-- `memory`: `max_combat_events` (`10`), `max_story_events` (`5`)
+- `memory`: `max_combat_events` (`25`), `max_story_events` (`30`)
 - `engine`: `debug_mode` (`true`), `default_dc` (`10`), `fuzzy_match_cutoff` (`0.4`), `cinematic_print` (`true`)
 - `exploration`: `quest_board_size` (`3`), `default_puzzle_dc` (`14`), `auto_generate_quests` (`true`), `max_quest_gen_retries` (`2`), `smart_exploration_router` (`true`)
 - `llm`: `arbiter_model` (`"gemini-2.5-flash-lite"`), `narrator_model` (`"gemini-2.5-flash-lite"`), `arbiter_temperature` (`0.3`), `narrator_temperature` (`0.7`)

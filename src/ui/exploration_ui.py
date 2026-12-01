@@ -44,7 +44,10 @@ def render_exploration_dashboard(
 
     # ── Quest / Node Header ────────────────────────────────
     event_type = node.get("event_type", "safe")
-    badge = _EVENT_TYPE_BADGES.get(event_type, f"[{event_type.upper()}]")
+    if event_type in ("combat", "boss", "puzzle") and node.get("cleared", False):
+        badge = "✅ CLEARED"
+    else:
+        badge = _EVENT_TYPE_BADGES.get(event_type, f"[{event_type.upper()}]")
     node_name = node.get("name", "Unknown Location")
     if quest_name:
         print(f"  📍 {quest_name}")
@@ -108,7 +111,7 @@ def render_exploration_dashboard(
         print("─" * 52)
 
     # ── Command Hints ──────────────────────────────────────
-    print("  Commands: LOOK | MOVE [exit] | REST | STATUS | INVENTORY | QUIT")
+    print("  Commands: LOOK | MOVE [exit] | REST | STATUS | INVENTORY | JOURNAL | QUIT")
     print("  💬 Natural language/free speech works too! Just describe what you do.")
     print("─" * 52)
 
@@ -153,8 +156,53 @@ def render_hub_dashboard(
     print("  📋 QUEST BOARD: Available! (Type 'QUEST' to view and select quests)")
 
     print("─" * 52)
-    print("  Commands: QUEST BOARD | REST | STATUS | INVENTORY | QUIT")
+    print("  Commands: QUEST BOARD | REST | STATUS | INVENTORY | JOURNAL | QUIT")
     print("─" * 52)
+
+
+def render_journal(
+    world_lore: str = "",
+    story_memory=None,
+    global_state: Optional[Dict[str, Any]] = None,
+    discovered_clues: Optional[list] = None,
+):
+    """Renders the player's Codex & Story Journal (0 LLM calls)."""
+    print("\n" + "═" * 56)
+    print("  📖 ADVENTURER'S JOURNAL & WORLD CODEX")
+    print("═" * 56)
+
+    if world_lore:
+        print("\n  [WORLD LORE]")
+        for line in world_lore.strip().splitlines():
+            print(f"    {line}")
+
+    origin = ""
+    if isinstance(global_state, dict):
+        origin = str(global_state.get("prologue_summary", "") or "").strip()
+    if origin:
+        print("\n  [ORIGIN PROLOGUE]")
+        for p_line in origin.replace("\\n", "\n").splitlines():
+            if p_line.strip():
+                print(f"    {p_line.strip()}")
+
+    beats = [
+        str(e).strip() for e in (list(story_memory) if story_memory else [])
+        if str(e).strip() and not str(e).startswith("[PROLOGUE] ")
+    ]
+    if beats:
+        print(f"\n  [RECENT STORY BEATS ({len(beats)})]")
+        for b in beats[-10:]:
+            print(f"    • {b}")
+    else:
+        print("\n  [RECENT STORY BEATS]")
+        print("    • No major milestones recorded yet.")
+
+    if discovered_clues:
+        print(f"\n  [ACTIVE DUNGEON CLUES ({len(discovered_clues)})]")
+        for c in discovered_clues:
+            print(f"    📜 {c}")
+
+    print("═" * 56)
 
 
 def _make_hp_bar(current: int, maximum: int, width: int = 10) -> str:
