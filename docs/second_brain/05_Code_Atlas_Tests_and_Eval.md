@@ -58,7 +58,7 @@ Linked Suites: [evaluation/](../../evaluation) &bull; [tests/](../../tests) &bul
 
 ---
 
-## 3. Automated Test Suite (`tests/`, 115 `pytest` Cases)
+## 3. Automated Test Suite (`tests/`, 116 `pytest` Cases)
 
 Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 

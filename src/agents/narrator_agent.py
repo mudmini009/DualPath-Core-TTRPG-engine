@@ -8,6 +8,7 @@ Methods:
 """
 from typing import Optional, Deque, List, Dict, Any
 from src.agents.base import BaseLLMProvider
+from src.models.toon_converter import TOONConverter
 from src.services.data_manager import DataManager
 
 
@@ -140,16 +141,7 @@ class NarratorAgent(BaseLLMProvider):
         node['connected_to'] so the LLM cannot hallucinate new paths.
         Exit node IDs are resolved to display names to prevent raw IDs in narration.
         """
-        connected = node.get("connected_to", [])
-        # Resolve node IDs to display names
-        exit_names = []
-        for nid in connected:
-            if quest_data:
-                n = quest_data.get("nodes", {}).get(nid)
-                exit_names.append(n.get("name", nid) if n else nid)
-            else:
-                exit_names.append(nid)
-        exits_str = ", ".join(exit_names) if exit_names else "none — you are trapped here"
+        room_toon = TOONConverter.convert_room(node, quest_data=quest_data, include_exits=True)
         ctx_block = self._build_context_block(
             world_lore=world_lore,
             story_memory=story_memory,
@@ -166,18 +158,14 @@ class NarratorAgent(BaseLLMProvider):
         prompt = f"""
         You are the Dungeon Master narrating a player's arrival into a new room.
         {ctx_block}
-        ROOM DATA:
-        Name: {node.get('name', 'Unknown Room')}
-        Type: {event_type}{cleared_note}
-        Description: {node.get('base_description', '')}
-        VALID EXITS: {exits_str}
+        ROOM DATA (TOON Format — ONLY exits in `exits` exist):
+        {room_toon}{cleared_note}
 
         INSTRUCTIONS:
         1. Write 2-3 sentences in second person ("You enter...", "The room...").
-        2. Describe the atmosphere vividly based on the Description above.
-        3. You MAY hint at the exits by their NAMES, but you MUST NOT mention any exit that
-           is not in the VALID EXITS list above. Do NOT invent new paths.
-        4. Do NOT use internal IDs like 'node_01'. Always use the room NAMES.
+        2. Describe the atmosphere vividly based on `scene` above.
+        3. You MAY hint at paths from `exits` by name, but you MUST NOT invent any unlisted exits.
+        4. Do NOT use internal IDs like 'node_01'. Always use room names.
         5. Do NOT reveal combat specifics — just the atmosphere.
         6. Keep it immersive and tense.
         """
@@ -202,16 +190,7 @@ class NarratorAgent(BaseLLMProvider):
         the LLM cannot hallucinate additional paths.
         Exit node IDs are resolved to display names to prevent raw IDs in narration.
         """
-        connected = node.get("connected_to", [])
-        # Resolve node IDs to display names
-        exit_names = []
-        for nid in connected:
-            if quest_data:
-                n = quest_data.get("nodes", {}).get(nid)
-                exit_names.append(n.get("name", nid) if n else nid)
-            else:
-                exit_names.append(nid)
-        exits_str = ", ".join(exit_names) if exit_names else "none"
+        room_toon = TOONConverter.convert_room(node, quest_data=quest_data, include_exits=True)
         ctx_block = self._build_context_block(
             world_lore=world_lore,
             story_memory=story_memory,
@@ -222,19 +201,16 @@ class NarratorAgent(BaseLLMProvider):
         prompt = f"""
         You are the Dungeon Master. The player has asked to look around.
         {ctx_block}
-        ROOM DATA:
-        Name: {node.get('name', 'Unknown Room')}
-        Type: {node.get('event_type', 'safe')}
-        Description: {node.get('base_description', '')}
-        VALID EXITS (ONLY these — do not invent others): {exits_str}
+        ROOM DATA (TOON Format — ONLY exits in `exits` exist):
+        {room_toon}
 
         INSTRUCTIONS:
         1. Write a rich, evocative description of the room in 3-4 sentences.
         2. Second person ("You see...", "The walls...").
-        3. EXPLICITLY mention the available exits by their NAMES at the end.
-           You may ONLY name exits that are in the VALID EXITS list.
-        4. Do NOT use internal IDs like 'node_01'. Always use the room NAMES.
-        5. If the room has enemies (event_type: combat/boss), describe signs
+        3. EXPLICITLY mention available exits from `exits` by name at the end.
+           You may ONLY name exits that appear in `exits` (or say none exist if `[]`).
+        4. Do NOT use internal IDs like 'node_01'. Always use room names.
+        5. If `type` is combat/boss and `cleared` is False, describe signs
            of danger without inventing specific enemies — leave it ominous.
         6. Do NOT invent rooms, corridors, or exits that are not listed.
         """
@@ -264,6 +240,7 @@ class NarratorAgent(BaseLLMProvider):
 
         System prompt enforces: end with a clear 'Initiative' call-to-action.
         """
+        room_toon = TOONConverter.convert_room(node, include_exits=False)
         ctx_block = self._build_context_block(
             world_lore=world_lore,
             story_memory=story_memory,
@@ -274,9 +251,9 @@ class NarratorAgent(BaseLLMProvider):
         prompt = f"""
         You are the Dungeon Master. The player has just walked into an ambush.
         {ctx_block}
-        ROOM: {node.get('name', 'Unknown')}
-        SCENE: {node.get('base_description', '')}
-        ENEMY: {enemy_name}
+        ENCOUNTER DATA (TOON Format):
+        {room_toon}
+        enemy: {enemy_name}
 
         INSTRUCTIONS:
         1. Write a dramatic, visceral 2-3 sentence ambush/encounter opening.
@@ -308,6 +285,7 @@ class NarratorAgent(BaseLLMProvider):
         Called after combat VICTORY or puzzle SUCCESS.
         cleared_by: 'combat' or 'puzzle' — changes the tone and content.
         """
+        room_toon = TOONConverter.convert_room(node, include_exits=False)
         lore_context = self._build_context_block(
             world_lore=world_lore,
             story_memory=story_memory,
@@ -320,9 +298,9 @@ class NarratorAgent(BaseLLMProvider):
             prompt = f"""
         You are the Dungeon Master. The player has just SOLVED A PUZZLE or overcome an obstacle.
         {lore_context}
-        ROOM: {node.get('name', 'Unknown')}
-        SCENE: {node.get('base_description', '')}
-        OBSTACLE OVERCOME: {puzzle_obstacle}
+        ROOM DATA (TOON Format):
+        {room_toon}
+        obstacle_overcome: {puzzle_obstacle}
 
         INSTRUCTIONS:
         1. Write 2-3 sentences describing the satisfaction of solving the puzzle.
@@ -335,8 +313,8 @@ class NarratorAgent(BaseLLMProvider):
             prompt = f"""
         You are the Dungeon Master. The player has just won a combat encounter.
         {lore_context}
-        ROOM: {node.get('name', 'Unknown')}
-        SCENE: {node.get('base_description', '')}
+        ROOM DATA (TOON Format):
+        {room_toon}
 
         INSTRUCTIONS:
         1. Write 2-3 sentences describing the aftermath of victory.

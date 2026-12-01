@@ -525,25 +525,32 @@ def run_continue_flow(llm_service: LLMService) -> bool:
 
     do_recap = recap_menu()
     if do_recap:
+        logs = []
         try:
             with open(LOG_FILE, "r", encoding="utf-8") as f:
                 logs = f.readlines()
-            if logs:
-                print("\n[System] Generating Recap...")
-                recap_text = llm_service.generate_recap(logs)
-                clear_screen()
-                print("=" * 50)
-                print("PREVIOUSLY ON YOUR ADVENTURE:")
-                cinematic = _load_cinematic_setting()
-                print_slow(recap_text, delay=0.005, cinematic=cinematic)
-                print("=" * 50)
-                print("\n[PRESS ENTER TO RESUME]")
-                input()
-            else:
-                print("Log file is empty. Nothing to recap.")
-                time.sleep(2)
         except FileNotFoundError:
-            print("No log file found to recap.")
+            pass
+
+        dm = DataManager(ACTIVE_FILE)
+        _, _, _, story_memory, global_state = dm.load_game()
+        has_story = bool(story_memory or global_state.get("prologue_summary"))
+
+        if has_story or logs:
+            print("\n[System] Generating Recap...")
+            recap_text = llm_service.generate_recap(
+                logs, story_memory=story_memory, global_state=global_state
+            )
+            clear_screen()
+            print("=" * 50)
+            print("PREVIOUSLY ON YOUR ADVENTURE:")
+            cinematic = _load_cinematic_setting()
+            print_slow(recap_text, delay=0.005, cinematic=cinematic)
+            print("=" * 50)
+            print("\n[PRESS ENTER TO RESUME]")
+            input()
+        else:
+            print("No saved story or log history found to recap.")
             time.sleep(2)
 
     return True

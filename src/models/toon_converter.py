@@ -1,4 +1,4 @@
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 import sys
 import os
 sys.path.append(os.getcwd())
@@ -68,6 +68,45 @@ class TOONConverter:
                 toon_output.append(f"valid_enemy_ids: {'|'.join(active_pairs)}")
 
         return "\n".join(toon_output)
+
+    @staticmethod
+    def convert_room(
+        node: Dict[str, Any],
+        quest_data: Optional[Dict[str, Any]] = None,
+        include_exits: bool = True,
+    ) -> str:
+        """
+        Converts an exploration room node dict into compact TOON format.
+        Resolves exit node IDs to display names so the DM never sees raw node_XX IDs.
+        """
+        if not isinstance(node, dict):
+            return ""
+        clean = lambda s: str(s or "").replace(",", ";").replace("|", "/").replace("\n", " ").strip()
+        name = clean(node.get("name", "Unknown Room"))
+        etype = clean(node.get("event_type", "safe"))
+        cleared = bool(node.get("cleared", False))
+        desc = str(node.get("base_description", "") or "").replace("\n", " ").strip()
+
+        if include_exits:
+            connected = node.get("connected_to", []) or []
+            exit_names = []
+            for nid in connected:
+                if quest_data:
+                    n = quest_data.get("nodes", {}).get(nid)
+                    exit_names.append(clean(n.get("name", nid) if n else nid))
+                else:
+                    exit_names.append(clean(nid))
+            exits_str = f"[{'|'.join(exit_names)}]" if exit_names else "[]"
+            header = "room{name,type,cleared,exits}:"
+            row = f"  {name},{etype},{cleared},{exits_str}"
+        else:
+            header = "room{name,type,cleared}:"
+            row = f"  {name},{etype},{cleared}"
+
+        lines = [header, row]
+        if desc:
+            lines.append(f"scene: {desc}")
+        return "\n".join(lines)
 
     @staticmethod
     def decode(toon_string: str) -> Dict[str, Any]:

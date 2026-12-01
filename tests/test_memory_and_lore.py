@@ -200,3 +200,61 @@ def test_use_item_prefers_item_name_over_self_target():
     assert ok is False
     assert player.hp == 15
     assert player.has_acted is False
+
+
+def test_toon_room_puzzle_and_compact_recap_inputs():
+    from src.models.toon_converter import TOONConverter
+
+    quest_data = {
+        "nodes": {
+            "node_01": {"name": "Entrance", "event_type": "safe", "cleared": True, "connected_to": ["node_02"], "base_description": "Cold air."},
+            "node_02": {"name": "Goblin Armory", "event_type": "combat", "cleared": False, "connected_to": ["node_01"], "base_description": "Rusted blades line the walls."},
+        }
+    }
+    room_toon = TOONConverter.convert_room(quest_data["nodes"]["node_01"], quest_data=quest_data)
+    assert "room{name,type,cleared,exits}:" in room_toon
+    assert "Entrance,safe,True,[Goblin Armory]" in room_toon
+    assert "scene: Cold air." in room_toon
+
+    player = Character(
+        id="p1", name="Kael", role="Mage", hp=16, max_hp=16, ac=13,
+        stats={Stat.PHYS: 0, Stat.MENT: 4, Stat.SOC: 1}, zone=Zone.NEAR,
+        inventory=["Arcane Focus"], lore="Former tower scholar.",
+    )
+    with patch.dict(os.environ, {"GEMINI_API_KEY": "test_dummy_key"}):
+        from src.agents.arbiter_agent import ArbiterAgent
+        from src.agents.narrator_agent import NarratorAgent
+        from src.agents.campaign_agent import CampaignAgent
+
+        arbiter = ArbiterAgent()
+        arbiter.model = MagicMock()
+        arbiter.model.generate_content.return_value = SimpleNamespace(
+            text="allowed:true|check_stat:MENT|modified_dc:10|reason:Scholar synergy"
+        )
+        arbiter.judge_puzzle_attempt(player, "Runic Door", 14, "Decipher runes")
+        p_prompt = arbiter.model.generate_content.call_args[0][0]
+        assert "PLAYER STATE (TOON Format):" in p_prompt
+        assert "players[1]{id,name,role,hp,zone,phys,ment,soc,title,abilities,items}:" in p_prompt
+        assert "player_lore: Former tower scholar." in p_prompt
+
+        narrator = NarratorAgent()
+        narrator.narrator_model = MagicMock()
+        narrator.narrator_model.generate_content.return_value = SimpleNamespace(text="Room text.")
+        narrator.narrate_room_entry(quest_data["nodes"]["node_01"], quest_data=quest_data)
+        n_prompt = narrator.narrator_model.generate_content.call_args[0][0]
+        assert "room{name,type,cleared,exits}:" in n_prompt
+        assert "Entrance,safe,True,[Goblin Armory]" in n_prompt
+
+        campaign = CampaignAgent()
+        campaign.narrator_model = MagicMock()
+        campaign.narrator_model.generate_content.return_value = SimpleNamespace(text="Previously...")
+        campaign.generate_recap(
+            log_lines=["==========", "NOISY RAW LOG LINE"],
+            story_memory=deque(["Cleared Goblin Shrine"], maxlen=30),
+            global_state={"prologue_summary": "Survived the ambush."},
+        )
+        r_prompt = campaign.narrator_model.generate_content.call_args[0][0]
+        assert "Survived the ambush." in r_prompt
+        assert "Cleared Goblin Shrine" in r_prompt
+        assert "NOISY RAW LOG LINE" not in r_prompt
+

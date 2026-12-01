@@ -5,25 +5,42 @@ Methods:
   - generate_recap()    : "Previously on..." summary from campaign log
   - generate_prologue() : Cold Open cinematic intro + enemy tag
 """
-from typing import List, Dict
+from typing import List, Dict, Optional, Any
 from src.agents.base import BaseLLMProvider
 from src.models.toon_converter import TOONConverter
+from src.services.data_manager import DataManager
 
 
 class CampaignAgent(BaseLLMProvider):
 
-    def generate_recap(self, log_lines: List[str]) -> str:
+    def generate_recap(
+        self,
+        log_lines: Optional[List[str]] = None,
+        story_memory=None,
+        global_state: Optional[Dict[str, Any]] = None,
+    ) -> str:
         """
-        Safely slices the last 50 lines of the campaign log to prevent Context Window overflow,
-        then generates a 'Previously on...' narrative recap.
+        Generates a 'Previously on...' recap preferring compact story_memory/prologue
+        over noisy raw log lines (filtering ASCII borders & empty chatter on fallback).
         """
-        recent_log = "\n".join(log_lines[-50:])
+        compact_story = DataManager.build_story_context(story_memory, global_state, recent_limit=20)
+        if compact_story:
+            context_block = compact_story
+        else:
+            cleaned = []
+            for raw in (log_lines or []):
+                line = str(raw).strip()
+                if not line or line.startswith(("===", "---", "───", "⚔️", "🏆", "💀")):
+                    continue
+                cleaned.append(line)
+            context_block = "\n".join(cleaned[-25:]) if cleaned else "A new journey begins."
+
         prompt = f"""
         You are the Narrator of an ongoing TTRPG campaign.
-        Read the following recent events from the campaign log and write a short, dramatic "Previously on..." recap (3-4 sentences max).
-        
-        RECENT LOG:
-        {recent_log}
+        Read the following compact adventure record and write a short, dramatic "Previously on..." recap (3-4 sentences max).
+
+        ADVENTURE RECORD:
+        {context_block}
         """
         try:
             response = self.narrator_model.generate_content(prompt)

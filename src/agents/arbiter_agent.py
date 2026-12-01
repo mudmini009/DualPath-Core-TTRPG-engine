@@ -160,18 +160,16 @@ class ArbiterAgent(BaseLLMProvider):
         lore_and_clues = DataManager.format_lore_and_clues(world_lore, active_clues, lore_char_limit=1500)
         story_block = DataManager.build_story_context(story_memory, global_state, recent_limit=10)
         memory_context = f"\n{story_block}\n" if story_block else ""
+        player_toon = TOONConverter.convert([player], [])
+        player_lore = str(getattr(player, "lore", "") or "").strip()
+        lore_line = f"\nplayer_lore: {player_lore}" if player_lore else ""
 
         prompt = f"""You are the ARBITER (Game Referee) for a TTRPG exploration puzzle.
 A player has encountered an OBSTACLE and is proposing a creative solution.
 Your job is to judge whether the approach is logical and determine the difficulty.
 
-PLAYER INFO:
-- Name: {player.name}
-- Class: {player.role}
-- Title: {getattr(player, 'title', 'Adventurer')}
-- Background: {getattr(player, 'lore', 'A brave adventurer.')}
-- Stats: PHYS={player.stats.get(Stat.PHYS, 0)}, MENT={player.stats.get(Stat.MENT, 0)}, SOC={player.stats.get(Stat.SOC, 0)}
-- Inventory: {', '.join(player.inventory) if player.inventory else 'Empty'}
+PLAYER STATE (TOON Format):
+{player_toon}{lore_line}
 
 {lore_and_clues}
 {memory_context}

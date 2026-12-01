@@ -97,8 +97,9 @@ players[1]{id,name,role,hp,zone,phys,ment,soc,title,abilities,items}:
 
 enemies[1]{id,name,hp,zone,condition}:
   e1,Goblin,8/8(Unscathed),NEAR,NORMAL
+valid_enemy_ids: e1:Goblin
 ```
-*Sanitization rule:* replaces `,` with `;` in `title` and uses `|` inside `[...]` lists so CSV columns never break.
+*Room & sanitization rules:* `TOONConverter.convert_room()` serializes exploration nodes as `room{name,type,cleared,exits}:` with `node_XX` exits resolved to display names. Sanitization replaces `,` with `;` in names/titles and `|` inside `[...]` lists so CSV columns never break.
 
 ### Decoder (`TOONConverter.decode(toon_string)`)
 Parses `1`-line LLM outputs from Routers, Arbiter, Character, Campaign, and Quest Agents:

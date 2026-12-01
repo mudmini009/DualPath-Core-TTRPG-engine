@@ -83,8 +83,13 @@ class LLMService:
         return self._narrator.summarize_combat(combat_memory)
 
     # ─── Campaign ────────────────────────────────────────────
-    def generate_recap(self, log_lines: List[str]) -> str:
-        return self._campaign.generate_recap(log_lines)
+    def generate_recap(
+        self,
+        log_lines: Optional[List[str]] = None,
+        story_memory=None,
+        global_state: Optional[Dict[str, Any]] = None,
+    ) -> str:
+        return self._campaign.generate_recap(log_lines, story_memory=story_memory, global_state=global_state)
 
     def generate_prologue(self, character_toon: str, world_lore: str) -> Dict[str, str]:
         return self._campaign.generate_prologue(character_toon, world_lore)
