@@ -153,47 +153,55 @@ def classify_exploration_intent_in_context(user_input: str, current_node: dict) 
 _EXPLORATION_INTENT_MODEL = "gemini-2.5-flash-lite"
 
 _EXPLORATION_SYSTEM_PROMPT = """\
-You are a command classifier for a dungeon exploration RPG.
-Your ONLY job is to classify the player's input into ONE exploration intent.
+You are a natural-language command classifier for a TTRPG adventure (hub and dungeon exploration).
+Your ONLY job is to understand the player's true intent and output ONE structured TOON line.
 
 VALID INTENT TYPES:
-  MOVE           — player wants to travel / go / walk / climb / descend to a location
-  LOOK           — player wants to examine, inspect, or observe something
-  REST           — player wants to rest, sleep, camp, or take a break
-  STATUS         — player wants to see their character stats or health
+  MOVE           — player wants to travel / walk / climb / proceed / backtrack to an available exit
+  LOOK           — player wants to look around, inspect something, or asks what exits/surroundings exist ("what is this?", "where is the next room?")
+  REST           — player wants to rest, sleep, camp, or recover
+  QUEST_BOARD    — player wants to view or pick quests on the Guild Quest Board (mainly when Type is hub)
+  STATUS         — player wants to check their HP, stats, or abilities
   JOURNAL        — player wants to check their journal, world lore, story recap, or clues
-  INVENTORY      — player wants to check their items / bag / gear
-  EXIT_HUB       — player wants to leave the dungeon / return to the guild
-  QUIT           — player wants to exit the game entirely
-  PUZZLE_ATTEMPT — player is trying to solve, pry, open, or bypass an active puzzle obstacle
-  UNKNOWN        — input is truly unrecognizable or nonsensical
+  INVENTORY      — player wants to check their bag / items / gear
+  EXIT_HUB       — player wants to leave the dungeon and return to the Guild
+  QUIT           — player wants to exit/save-and-quit the game
+  PUZZLE_ATTEMPT — player is trying to solve, pry, open, touch, or bypass an active puzzle obstacle
+  UNKNOWN        — input is truly unrelated/nonsensical
 
 RULES:
-1. If the player mentions ANY movement verb (go, walk, climb, descend, head, sneak, crawl, push, run, advance, proceed, enter, step) AND clearly asks to travel to one of the AVAILABLE EXITS, classify as MOVE.
-2. For MOVE, extract the destination name as the "target" value. Match it to the closest AVAILABLE EXIT listed below.
-3. If the player just wants to look/examine/inspect the room, classify as LOOK.
-4. CRITICAL: If an ACTIVE PUZZLE OBSTACLE is listed and the player describes overcoming, forcing open, prying, disabling, or interacting with that obstacle (rather than explicitly traveling to a named AVAILABLE EXIT), classify as PUZZLE_ATTEMPT (or UNKNOWN), NEVER as MOVE!
-5. If the input is conversational or creative problem-solving, classify as UNKNOWN (or PUZZLE_ATTEMPT if tackling an active obstacle).
+1. Read the FULL meaning of the sentence — do NOT get tricked by a single keyword if the player is actually asking a question ("what am I looking at first?", "where are the exits?") or negating an action ("I don't want to rest"). Questions about what is in the room or where exits lead are LOOK, NOT MOVE!
+2. For MOVE: match `target` ONLY to one of the AVAILABLE EXITS listed (exact exit name).
+   - If the player says "go to the next room / connected room / the exit / move forward" and there is clearly ONLY ONE non-previous exit (or only ONE available exit total), pick that exact exit name.
+   - If the player says "go back / return / backtrack" and `previous_room` is provided, set `target` to `previous_room`.
+   - If they name a location NOT in AVAILABLE EXITS, output the named place verbatim so Python can reject it.
+3. CRITICAL PUZZLE RULE: If an ACTIVE PUZZLE OBSTACLE is listed and the player describes interacting with, forcing, inspecting, or bypassing that obstacle (rather than travelling to a named AVAILABLE EXIT), classify as PUZZLE_ATTEMPT (or LOOK if just observing), NEVER as MOVE!
+4. When the current room `type` is `hub` and the player asks about jobs, bounties, missions, or quests, classify as QUEST_BOARD.
 
-OUTPUT FORMAT (STRICT — 1 line, pipe-separated TOON):
-  type:MOVE|target:The Grinding Chamber
-  type:LOOK|target:the strange runes
+OUTPUT FORMAT (STRICT — 1 line, pipe-separated TOON, NO markdown):
+  type:MOVE|target:Whispering Cotton Fields
+  type:LOOK|target:surroundings
   type:PUZZLE_ATTEMPT|target:
+  type:QUEST_BOARD|target:
   type:JOURNAL|target:
   type:REST|target:
   type:STATUS|target:
+  type:INVENTORY|target:
+  type:EXIT_HUB|target:
+  type:QUIT|target:
   type:UNKNOWN|target:
 """
 
 
 def _llm_classify_exploration(user_input: str, available_exits: List[str],
-                               settings: Optional[Dict[str, Any]] = None,
-                               active_puzzle: str = "") -> Optional[dict]:
+                              settings: Optional[Dict[str, Any]] = None,
+                              active_puzzle: str = "",
+                              current_node: Optional[dict] = None,
+                              quest_data: Optional[dict] = None,
+                              previous_room_name: str = "") -> Optional[dict]:
     """
-    Sends the player's natural-language input to Flash Lite for intent classification.
+    Sends the player's natural-language input + TOON room context to Flash Lite.
     Returns a parsed dict {"type": ..., "raw_target": ...} or None on failure.
-
-    This is the LLM "second pass" — only called when regex returns UNKNOWN.
     """
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
@@ -217,10 +225,17 @@ def _llm_classify_exploration(user_input: str, available_exits: List[str],
             system_instruction=_EXPLORATION_SYSTEM_PROMPT,
         )
 
+        room_toon = (
+            TOONConverter.convert_room(current_node, quest_data=quest_data, include_exits=True)
+            if current_node
+            else ""
+        )
         exits_str = ", ".join(available_exits) if available_exits else "none"
-        puzzle_block = f"\nACTIVE PUZZLE OBSTACLE IN THIS ROOM: \"{active_puzzle}\"\n" if active_puzzle else ""
+        puzzle_block = f"\nACTIVE PUZZLE OBSTACLE: \"{active_puzzle}\"" if active_puzzle else ""
+        prev_block = f"\nPREVIOUS ROOM (for backtrack): {previous_room_name}" if previous_room_name else ""
         prompt = (
-            f"AVAILABLE EXITS FROM THIS ROOM: [{exits_str}]{puzzle_block}\n\n"
+            f"ROOM STATE (TOON):\n{room_toon}\n"
+            f"AVAILABLE EXITS: [{exits_str}]{prev_block}{puzzle_block}\n\n"
             f"PLAYER INPUT:\n{user_input}"
         )
 
@@ -229,24 +244,47 @@ def _llm_classify_exploration(user_input: str, available_exits: List[str],
 
         # Parse TOON response
         parsed = TOONConverter.decode(text)
-        intent_type = parsed.get("type", "UNKNOWN").upper()
+        intent_type = str(parsed.get("type") or "UNKNOWN").upper()
 
         # Validate: only accept known types
         valid_types = {
-            "MOVE", "LOOK", "REST", "STATUS", "JOURNAL",
+            "MOVE", "LOOK", "REST", "QUEST_BOARD", "STATUS", "JOURNAL",
             "INVENTORY", "EXIT_HUB", "QUIT", "PUZZLE_ATTEMPT", "UNKNOWN",
         }
         if intent_type not in valid_types:
             return None
 
-        raw_target = parsed.get("target", "")
+        raw_target = parsed.get("target") or ""
         if intent_type == "PUZZLE_ATTEMPT":
             raw_target = user_input.strip()
-        return {"type": intent_type, "raw_target": raw_target}
+        return {"type": intent_type, "raw_target": str(raw_target).strip()}
 
     except Exception:
-        # LLM failed — return None so caller falls back to regex result
+        # LLM failed — return None so caller falls back gracefully
         return None
+
+
+_EXACT_SHORTCUTS = {
+    "look": ("LOOK", ""),
+    "l": ("LOOK", ""),
+    "rest": ("REST", ""),
+    "status": ("STATUS", ""),
+    "stats": ("STATUS", ""),
+    "inventory": ("INVENTORY", ""),
+    "inv": ("INVENTORY", ""),
+    "bag": ("INVENTORY", ""),
+    "journal": ("JOURNAL", ""),
+    "codex": ("JOURNAL", ""),
+    "quest": ("QUEST_BOARD", ""),
+    "quests": ("QUEST_BOARD", ""),
+    "quest board": ("QUEST_BOARD", ""),
+    "board": ("QUEST_BOARD", ""),
+    "hub": ("EXIT_HUB", ""),
+    "leave": ("EXIT_HUB", ""),
+    "quit": ("QUIT", ""),
+    "exit": ("QUIT", ""),
+    "q": ("QUIT", ""),
+}
 
 
 def classify_exploration_intent_smart(
@@ -254,33 +292,27 @@ def classify_exploration_intent_smart(
     current_node: dict,
     quest_data: Optional[dict] = None,
     settings: Optional[Dict[str, Any]] = None,
+    previous_node_id: Optional[str] = None,
 ) -> dict:
     """
-    Hybrid Smart Exploration Router.
+    Natural-Language-First Exploration Router.
 
-    Architecture:
-      Pass 1 (Regex — Zero Tokens): Try pure Python keyword matching first.
-              If regex confidently identifies the intent, return immediately.
-      Pass 2 (LLM — Smart): If regex returns UNKNOWN, send the input to
-              Flash Lite for semantic classification. The LLM receives the
-              list of available exits so it can resolve natural-language
-              destinations like "the Grinding Chamber" → node name.
-      Pass 3 (Puzzle Context): If still UNKNOWN and we're in a puzzle node,
-              reclassify as PUZZLE_ATTEMPT.
-
-    Falls back gracefully to regex-only if:
-      - smart_exploration_router is disabled in settings.json
-      - LLM call fails for any reason
-      - API key is missing
+    1. Exact single-word UI shortcuts (`look`, `rest`, `status`, `inventory`,
+       `journal`, `quest board`, `quit`) execute at 0 ms / 0 tokens without
+       ever hijacking multi-word natural-language sentences.
+    2. All natural language (including `"move to ..."`, questions, and free speech)
+       is classified semantically by the LLM using TOON room state + available exits.
+    3. Offline / API-failure / disabled-smart-router fallback uses keyword rules + puzzle context.
     """
-    # ── Pass 1: Regex (always runs first — zero cost) ──────────
-    result = classify_exploration_intent(user_input)
+    cleaned = user_input.strip()
+    lower = cleaned.lower()
 
-    if result["type"] != "UNKNOWN":
-        # Regex got a confident match — skip LLM entirely
-        return result
+    # ── Pass 1: Exact UI Command Shortcuts ONLY (no regex sentence hijacking) ──
+    if lower in _EXACT_SHORTCUTS:
+        itype, target = _EXACT_SHORTCUTS[lower]
+        return {"type": itype, "raw_target": target}
 
-    # ── Pass 2: LLM Smart Classification ──────────────────────
+    # ── Pass 2: Natural-Language LLM Classification ─────────────
     smart_enabled = True
     if settings:
         smart_enabled = settings.get("exploration", {}).get("smart_exploration_router", True)
@@ -289,29 +321,42 @@ def classify_exploration_intent_smart(
     is_uncleared_puzzle = is_puzzle and not current_node.get("cleared", True)
     active_puzzle = current_node.get("puzzle_obstacle", "") if is_uncleared_puzzle else ""
 
-    if smart_enabled and quest_data:
-        # Build available exit names for the LLM prompt
+    if smart_enabled:
         from src.services.quest_loader import QuestLoader
         connected_ids = current_node.get("connected_to", [])
         available_exits = []
-        for nid in connected_ids:
-            node = QuestLoader.get_node(quest_data, nid)
-            if node:
-                available_exits.append(node.get("name", nid))
+        if quest_data:
+            for nid in connected_ids:
+                node = QuestLoader.get_node(quest_data, nid)
+                if node:
+                    available_exits.append(node.get("name", nid))
+        prev_name = ""
+        if previous_node_id and quest_data:
+            pnode = QuestLoader.get_node(quest_data, previous_node_id)
+            if pnode:
+                prev_name = pnode.get("name", previous_node_id)
 
-        llm_result = _llm_classify_exploration(user_input, available_exits, settings, active_puzzle=active_puzzle)
-        if llm_result and llm_result["type"] != "UNKNOWN":
+        llm_result = _llm_classify_exploration(
+            cleaned,
+            available_exits,
+            settings,
+            active_puzzle=active_puzzle,
+            current_node=current_node,
+            quest_data=quest_data,
+            previous_room_name=prev_name,
+        )
+        if llm_result is not None:
+            if llm_result["type"] != "UNKNOWN":
+                return llm_result
+            if is_uncleared_puzzle:
+                return {"type": "PUZZLE_ATTEMPT", "raw_target": cleaned}
             return llm_result
 
-    # ── Pass 3: Puzzle Context Reclassification ───────────────
-    event_type = current_node.get("event_type", "safe")
-    is_puzzle = event_type == "puzzle"
-    is_uncleared = not current_node.get("cleared", True)
-    if is_puzzle and is_uncleared:
-        return {"type": "PUZZLE_ATTEMPT", "raw_target": user_input.strip()}
-
-    # ── Final fallback: UNKNOWN ───────────────────────────────
-    return result
+    # ── Pass 3: Offline / API-Failure Graceful Fallback ─────────
+    fallback = classify_exploration_intent(cleaned)
+    if fallback["type"] == "UNKNOWN" and is_uncleared_puzzle:
+        return {"type": "PUZZLE_ATTEMPT", "raw_target": cleaned}
+    return fallback
 
 
 
@@ -330,14 +375,26 @@ def get_rest_rejection_message(node: dict) -> Optional[str]:
     return None  # REST is allowed
 
 
-def get_move_rejection_message(raw_target: str, current_node: dict) -> str:
+def get_move_rejection_message(
+    raw_target: str,
+    current_node: dict,
+    quest_data: Optional[dict] = None,
+) -> str:
     """
-    Returns a deterministic mechanical rejection for an invalid MOVE.
-    No LLM involved. Called when resolve_move_target() returns None.
+    Returns a deterministic mechanical rejection for an invalid MOVE,
+    listing the real display names of available exits.
     """
     exits = current_node.get("connected_to", [])
     if not exits:
-        return f"🛑 [SYSTEM] There is nowhere to go from here."
+        return "🛑 [SYSTEM] There is nowhere to go from here."
+    if quest_data:
+        nodes = quest_data.get("nodes", {})
+        exit_names = [nodes[nid].get("name", nid) if nid in nodes else nid for nid in exits]
+        exits_str = " | ".join(exit_names)
+        return (
+            f"🛑 [SYSTEM] You can't get to '{raw_target}' from here. "
+            f"Available exits: {exits_str}"
+        )
     return (
         f"🛑 [SYSTEM] You can't get to '{raw_target}' from here. "
         f"Check the available exits."

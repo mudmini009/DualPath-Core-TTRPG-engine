@@ -6,7 +6,7 @@ import shutil
 # Ensure we can import from src
 sys.path.append(os.getcwd())
 
-from src.engine.game_loop import start_combat_loop, start_hub_loop
+from src.engine.game_loop import start_combat_loop, start_hub_loop, resume_from_save
 from src.engine.startup import run_startup, ACTIVE_FILE
 from src.services.data_manager import DataManager
 
@@ -67,8 +67,11 @@ def main():
             # Quick Battle: bypass Hub, drop directly into combat (dev shortcut)
             print("\n🔥 [QUICK BATTLE] Launching direct combat...")
             result = start_combat_loop(data_path=ACTIVE_FILE)
+        elif mode == "continue":
+            # Resume exact saved phase (HUB / EXPLORATION / COMBAT)
+            result = resume_from_save(data_path=ACTIVE_FILE)
         else:
-            # Default: New Campaign or Continue → Hub Loop
+            # New Campaign -> Hub Loop
             result = start_hub_loop(data_path=ACTIVE_FILE)
 
         # 3. Handle End State

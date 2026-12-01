@@ -22,8 +22,8 @@ flowchart LR
     Prologue --> SaveInit["Save campaign_active.json + Clear Log"]
     Start -->|"2 Continue"| Cont["startup.py :: run_continue_flow -> Recap Option"]
     Start -->|"3 Quick Battle"| QB["mode = quick_battle -> start_combat_loop"]
-    SaveInit --> Hub["mode = campaign -> start_hub_loop"]
-    Cont --> Hub
+    SaveInit --> Hub["mode = hub -> start_hub_loop"]
+    Cont --> Resume["game_loop.py :: resume_from_save (HUB / EXPLORATION / COMBAT)"]
 ```
 
 ### Boot Details

@@ -30,7 +30,7 @@ Linked Suites: [evaluation/](../../evaluation) &bull; [tests/](../../tests) &bul
 - **Config & Bestiary:** [settings.json](../../data/config/settings.json) &bull; [settings_backup.json](../../data/config/settings_backup.json) &bull; [bestiary.json](../../data/config/bestiary.json)
 - **Premade Characters:** [fighter.json](../../data/premade/characters/fighter.json) &bull; [mage.json](../../data/premade/characters/mage.json) &bull; [cleric.json](../../data/premade/characters/cleric.json) &bull; [paladin.json](../../data/premade/characters/paladin.json)
 - **Premade Lore:** [classic_fantasy.txt](../../data/premade/lore/classic_fantasy.txt) &bull; [cyberpunk.txt](../../data/premade/lore/cyberpunk.txt) &bull; [dark_fantasy.txt](../../data/premade/lore/dark_fantasy.txt) &bull; [thai_mythology.txt](../../data/premade/lore/thai_mythology.txt)
-- **Quests:** [sample_dungeon.json](../../data/quests/sample_dungeon.json) &bull; [forgotten_shrine.json](../../data/quests/forgotten_shrine.json) &bull; [whispering_jungle.json](../../data/quests/whispering_jungle.json) &bull; [hub.json](../../data/quests/hub.json) &bull; [_fallback_template.json](../../data/quests/_fallback_template.json)
+- **Quests (`data/quests/`):** [data/quests/](../../data/quests) &bull; [sample_dungeon.json](../../data/quests/sample_dungeon.json) &bull; [hub.json](../../data/quests/hub.json) &bull; [_fallback_template.json](../../data/quests/_fallback_template.json) *(plus procedural `*.json` quests rotated on completion)*
 
 ### Diagrams, Docs & Archives
 - **Draw.io Diagrams (`diagrams/`):** [module_boundaries.drawio.xml](../../diagrams/module_boundaries.drawio.xml) &bull; [combat_engine_flowchart.drawio.xml](../../diagrams/combat_engine_flowchart.drawio.xml) &bull; [exploration_engine_flowchart.drawio.xml](../../diagrams/exploration_engine_flowchart.drawio.xml) &bull; [resolve_attack_flowchart.drawio.xml](../../diagrams/resolve_attack_flowchart.drawio.xml) &bull; [start_game_flowchart.drawio.xml](../../diagrams/start_game_flowchart.drawio.xml) &bull; [system_class_diagram.drawio.xml](../../diagrams/system_class_diagram.drawio.xml) &bull; [system_diagram.drawio](../../diagrams/system_diagram.drawio)
@@ -58,7 +58,7 @@ Linked Suites: [evaluation/](../../evaluation) &bull; [tests/](../../tests) &bul
 
 ---
 
-## 3. Automated Test Suite (`tests/`, 116 `pytest` Cases)
+## 3. Automated Test Suite (`tests/`, 119 `pytest` Cases)
 
 Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 

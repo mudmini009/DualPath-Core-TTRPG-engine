@@ -364,3 +364,23 @@ class TestQuestLoaderFileIO:
         assert loaded["quest_id"] == "test_quest"
         assert "node_a" in loaded["nodes"]
         assert loaded["nodes"]["node_a"]["name"] == "Entrance Hall"
+
+
+class TestNaturalLanguageAndSingleExit:
+
+    def test_smart_router_does_not_let_regex_hijack_multiword_input(self):
+        from unittest.mock import patch
+        from src.router.exploration_router import classify_exploration_intent_smart
+
+        node_b = QuestLoader.get_node(SAMPLE_QUEST, "node_b")
+        msg = "move to some room that connect i think where is the room im looking first"
+        with patch("src.router.exploration_router._llm_classify_exploration", return_value={"type": "LOOK", "raw_target": "surroundings"}) as mock_llm:
+            res = classify_exploration_intent_smart(msg, node_b, quest_data=SAMPLE_QUEST)
+        mock_llm.assert_called_once()
+        assert res["type"] == "LOOK"
+
+    def test_single_exit_generic_phrase_and_exit_names_in_rejection(self):
+        node_b = QuestLoader.get_node(SAMPLE_QUEST, "node_b")
+        assert QuestLoader.resolve_move_target("next room", node_b, SAMPLE_QUEST) == "node_a"
+        rej = get_move_rejection_message("Narnia", node_b, quest_data=SAMPLE_QUEST)
+        assert "Entrance Hall" in rej

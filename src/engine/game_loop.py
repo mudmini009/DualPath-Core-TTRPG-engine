@@ -365,18 +365,41 @@ def _inject_enemy_from_bestiary(
     )
 
 
+def _finalize_quest_victory(
+    chosen_id: str,
+    chosen_name: str,
+    data_manager: DataManager,
+    settings: dict,
+) -> None:
+    """Marks quest completion in story_memory, resets position to HUB, and deletes disposable templates."""
+    print("\n   🎉 Quest complete! Welcome back to the Guild.")
+    party, enemies, combat_memory, story_memory, global_state = data_manager.load_game(settings=settings)
+    global_state["current_phase"] = "HUB"
+    global_state["current_quest_id"] = "hub"
+    global_state["current_node_id"] = "hub_main"
+    global_state["is_in_combat"] = False
+    enemies = []
+    for p in party:
+        p.zone = Zone.NEAR
+        p.reset_turn()
+    story_memory.append(f"[QUEST COMPLETE] Conquered {chosen_name}.")
+    data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+    QuestLoader.delete_quest(chosen_id)
+    DataManager.append_to_log(f"[QUEST COMPLETE] {chosen_name}")
+
+
 def start_exploration_loop(
     data_path: str = "data/active/campaign_active.json",
     quest_id: str = "sample_dungeon",
     starting_node_id: str = None,
+    resume_in_combat: bool = False,
 ) -> str:
     """
     Point-Crawl Exploration Loop.
 
     Handles MOVE, LOOK, REST, STATUS, INVENTORY, QUIT commands
-    via pure-Python guardrails. LLM is only called for narration
-    AFTER a command passes. Combat is delegated entirely to the
-    existing start_combat_loop() with zero modifications.
+    via natural-language LLM routing + pure-Python guardrails.
+    Combat is delegated entirely to start_combat_loop().
 
     Returns: 'VICTORY' | 'DEFEAT' | 'EXIT' | 'HUB'
     """
@@ -396,32 +419,26 @@ def start_exploration_loop(
         print(f"   ❌ LLM Service failed: {e}")
         return "EXIT"
 
-    # ── Load Quest ─────────────────────────────────────────────
-    quest_data = QuestLoader.load_quest(quest_id)
+    # ── Load Quest (prefer saved instance progress, fallback to template) ──
+    saved_instance = data_manager.load_quest_state(quest_id)
+    quest_data = saved_instance if saved_instance else QuestLoader.load_quest(quest_id)
     if not quest_data:
         print(f"   \u274c Quest '{quest_id}' could not be loaded.")
         return "HUB"
 
-    # Template-vs-Instance: overlay saved progress on top of the clean template.
-    # New Game  → load_quest_state returns None → fresh template (all visited=False)
-    # Continue  → load_quest_state returns saved copy → resumes with progress intact
-    saved_instance = data_manager.load_quest_state(quest_id)
-    if saved_instance:
-        quest_data = saved_instance
-
-    # Resolve starting node.
-    # Only reuse a saved node position if it belongs to THIS quest.
-    # If the player is arriving from the hub (different quest_id), always use the entrance.
+    # Resolve starting node cleanly against quest_data["nodes"]
+    nodes_dict = quest_data.get("nodes", {})
     saved_node = (
         global_state.get("current_node_id")
         if global_state.get("current_quest_id") == quest_id
         else None
     )
-    current_node_id = starting_node_id or saved_node or QuestLoader.get_entrance_node_id(quest_data)
+    candidate_node = starting_node_id or saved_node or QuestLoader.get_entrance_node_id(quest_data)
+    current_node_id = candidate_node if candidate_node in nodes_dict else QuestLoader.get_entrance_node_id(quest_data)
     global_state["current_quest_id"] = quest_id
     global_state["current_node_id"] = current_node_id
-    global_state["current_phase"] = "EXPLORATION"
-    global_state["is_in_combat"] = False
+    global_state["current_phase"] = "COMBAT" if (resume_in_combat and enemies) else "EXPLORATION"
+    global_state["is_in_combat"] = bool(resume_in_combat and enemies)
 
     # ── Read debug mode from settings ─────────────────────
     global DEBUG_MODE
@@ -430,33 +447,98 @@ def start_exploration_loop(
     quest_name = quest_data.get("name", quest_id)
     player = party[0]
 
+    def _apply_combat_resolution(combat_res: str, active_node_id: str, prev_node_id: str):
+        nonlocal party, enemies, combat_memory, story_memory, global_state, world_lore
+        party, enemies, combat_memory, story_memory, global_state = data_manager.load_game(settings=settings)
+        global_state["current_phase"] = "EXPLORATION"
+        global_state["is_in_combat"] = False
+        global_state["current_node_id"] = active_node_id
+        global_state["current_quest_id"] = quest_id
+        for p in party:
+            p.zone = Zone.NEAR
+            p.reset_turn()
+
+        resolved_node = QuestLoader.get_node(quest_data, active_node_id) or {}
+        if combat_res == "VICTORY":
+            enemies = []
+            QuestLoader.mark_cleared(quest_data, active_node_id)
+            data_manager.save_quest_state(quest_id, quest_data)
+
+            world_lore = data_manager.load_lore()
+            clues = QuestLoader.get_discovered_lore(quest_data)
+            print("   Narrating aftermath...", end="\r")
+            cleared_narration = llm_service.narrate_node_cleared(
+                resolved_node, world_lore,
+                story_memory=story_memory, active_clues=clues, global_state=global_state,
+            )
+            print(" " * 30, end="\r")
+            print(f"\n   🗣️  DM: \"{cleared_narration}\"\n")
+            DataManager.append_to_log(f"[CLEARED] {resolved_node.get('name', active_node_id)}\n[DM] {cleared_narration}\n")
+            data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+
+            if QuestLoader.is_quest_complete(quest_data):
+                print(f"\n{'🏆'*26}")
+                print(f"  QUEST COMPLETE: {quest_name}")
+                print(f"{'🏆'*26}")
+                data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+                return "VICTORY"
+        elif combat_res == "FLED":
+            enemies = []
+            retreat_id = prev_node_id or QuestLoader.get_entrance_node_id(quest_data) or active_node_id
+            global_state["current_node_id"] = retreat_id
+            retreat_node = QuestLoader.get_node(quest_data, retreat_id)
+            retreat_name = retreat_node.get("name", retreat_id) if retreat_node else retreat_id
+            print(f"   💨 [SYSTEM] You escaped back to {retreat_name}. Catch your breath or choose another route.")
+            data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+        elif combat_res == "DEFEAT":
+            data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+            return "DEFEAT"
+        elif combat_res == "EXIT":
+            data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+            return "EXIT"
+        elif combat_res == "RESTART":
+            party, enemies, combat_memory, story_memory, global_state = data_manager.load_game(settings=settings)
+            global_state["current_phase"] = "EXPLORATION"
+            global_state["is_in_combat"] = False
+            global_state["current_node_id"] = active_node_id
+            global_state["current_quest_id"] = quest_id
+        return None
+
     print(f"\n{'='*52}")
-    print(f"  🗺️  ENTERING: {quest_name}")
+    print(f"  🗺️  {'RESUMING' if saved_instance else 'ENTERING'}: {quest_name}")
     print(f"{'='*52}")
 
     DataManager.append_phase_header("EXPLORATION", quest_name)
-
-    # Narrate initial room entry on load
-    current_node = QuestLoader.get_node(quest_data, current_node_id)
-    if current_node and not current_node.get("visited", False):
-        # First ever entry — mark visited and keep fragment scoped to quest_data
-        QuestLoader.mark_visited(quest_data, current_node_id)
-        data_manager.save_quest_state(quest_id, quest_data)  # Instance save, not template
-        if current_node.get("lore_fragment"):
-            print(f"   📜 [CODEX] Discovered lore clue in {current_node.get('name', current_node_id)}! (Type 'journal' to review.)")
-
-    active_clues = QuestLoader.get_discovered_lore(quest_data)
-    if current_node:
-        print("   Generating room description...")
-        narration = llm_service.narrate_room_entry(
-            current_node, world_lore, story_memory, quest_data=quest_data,
-            active_clues=active_clues, global_state=global_state,
-        )
-        print(f"\n   🗣️  DM: \"{narration}\"\n")
-        DataManager.append_to_log(f"[EXPLORATION] Entered: {current_node.get('name')}\n[DM] {narration}\n")
-
-    data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
     previous_node_id = None
+
+    # ── Resume Mid-Combat Immediately If Saved During Fight ────
+    if resume_in_combat and enemies:
+        print(f"\n{'⚔️ '*26}")
+        combat_result = start_combat_loop(data_path=data_path)
+        print(f"{'⚔️ '*26}\n")
+        outcome = _apply_combat_resolution(combat_result, current_node_id, previous_node_id)
+        if outcome:
+            return outcome
+    else:
+        # Narrate current room entry on load
+        current_node = QuestLoader.get_node(quest_data, current_node_id)
+        if current_node and not current_node.get("visited", False):
+            QuestLoader.mark_visited(quest_data, current_node_id)
+            data_manager.save_quest_state(quest_id, quest_data)
+            if current_node.get("lore_fragment"):
+                print(f"   📜 [CODEX] Discovered lore clue in {current_node.get('name', current_node_id)}! (Type 'journal' to review.)")
+
+        active_clues = QuestLoader.get_discovered_lore(quest_data)
+        if current_node:
+            print("   Generating room description...")
+            narration = llm_service.narrate_room_entry(
+                current_node, world_lore, story_memory, quest_data=quest_data,
+                active_clues=active_clues, global_state=global_state,
+            )
+            print(f"\n   🗣️  DM: \"{narration}\"\n")
+            DataManager.append_to_log(f"[EXPLORATION] Entered: {current_node.get('name')}\n[DM] {narration}\n")
+
+        data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 
     # ── Main Exploration Loop ───────────────────────────────────
     while True:
@@ -485,7 +567,13 @@ def start_exploration_loop(
                 continue
 
             print("   Thinking...", end="\r", flush=True)
-            intent = classify_exploration_intent_smart(user_input, current_node, quest_data=quest_data, settings=settings)
+            intent = classify_exploration_intent_smart(
+                user_input,
+                current_node,
+                quest_data=quest_data,
+                settings=settings,
+                previous_node_id=previous_node_id,
+            )
             print(" " * 20, end="\r")
             intent_type = intent["type"]
             debug_print(f"   🤖 [Router] type:{intent_type} | target:{intent.get('raw_target', '')}")
@@ -568,15 +656,23 @@ def start_exploration_loop(
             elif intent_type == "MOVE":
                 raw_target = intent.get("raw_target", "").strip()
                 if not raw_target:
-                    print("   ⚠️  Where do you want to go? Name a destination.")
+                    connected = current_node.get("connected_to", [])
+                    exits_hint = " | ".join(
+                        (QuestLoader.get_node(quest_data, nid) or {}).get("name", nid)
+                        for nid in connected
+                    )
+                    print(f"   ⚠️  Where do you want to go? Exits: {exits_hint or 'None'}")
                     continue
 
-                # Python guardrail: resolve target against connected_to
-                target_node_id = QuestLoader.resolve_move_target(raw_target, current_node, quest_data)
+                if raw_target.lower() in ("back", "previous", "previous room", "return") and previous_node_id:
+                    target_node_id = previous_node_id
+                else:
+                    # Python guardrail: resolve target against connected_to
+                    target_node_id = QuestLoader.resolve_move_target(raw_target, current_node, quest_data)
 
                 if not target_node_id:
                     # REJECTION — no LLM burn
-                    rejection_msg = get_move_rejection_message(raw_target, current_node)
+                    rejection_msg = get_move_rejection_message(raw_target, current_node, quest_data=quest_data)
                     print(f"   {rejection_msg}")
                     DataManager.append_to_log(f"[SYSTEM] Invalid MOVE blocked: '{raw_target}'")
                     continue
@@ -699,58 +795,9 @@ def start_exploration_loop(
                         p.reset_turn()
 
                     # ── Handle Combat Resolution ────────────────────
-                    if combat_result == "VICTORY":
-                        enemies = []
-                        # cleared is ONLY set here, exclusively after combat victory
-                        QuestLoader.mark_cleared(quest_data, target_node_id)
-                        data_manager.save_quest_state(quest_id, quest_data)  # Instance save, not template
-
-                        # Post-combat narration
-                        world_lore = data_manager.load_lore()
-                        active_clues = QuestLoader.get_discovered_lore(quest_data)
-                        print("   Narrating aftermath...", end="\r")
-                        cleared_narration = llm_service.narrate_node_cleared(
-                            new_node, world_lore,
-                            story_memory=story_memory, active_clues=active_clues, global_state=global_state,
-                        )
-                        print(" " * 30, end="\r")
-                        print(f"\n   🗣️  DM: \"{cleared_narration}\"\n")
-                        DataManager.append_to_log(f"[CLEARED] {new_node['name']}\n[DM] {cleared_narration}\n")
-
-                        data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
-
-                        # Check full quest completion
-                        if QuestLoader.is_quest_complete(quest_data):
-                            print(f"\n{'🏆'*26}")
-                            print(f"  QUEST COMPLETE: {quest_name}")
-                            print(f"{'🏆'*26}")
-                            data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
-                            return "VICTORY"
-
-                    elif combat_result == "FLED":
-                        enemies = []
-                        retreat_id = previous_node_id or target_node_id
-                        global_state["current_node_id"] = retreat_id
-                        retreat_node = QuestLoader.get_node(quest_data, retreat_id)
-                        retreat_name = retreat_node.get("name", retreat_id) if retreat_node else retreat_id
-                        print(f"   💨 [SYSTEM] You escaped back to {retreat_name}. Catch your breath or choose another route.")
-                        data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
-
-                    elif combat_result == "DEFEAT":
-                        data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
-                        return "DEFEAT"
-
-                    elif combat_result == "EXIT":
-                        data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
-                        return "EXIT"
-
-                    # RESTART: stay in exploration loop, fresh state
-                    elif combat_result == "RESTART":
-                        party, enemies, combat_memory, story_memory, global_state = data_manager.load_game(settings=settings)
-                        global_state["current_phase"] = "EXPLORATION"
-                        global_state["is_in_combat"] = False
-                        global_state["current_node_id"] = target_node_id
-                        global_state["current_quest_id"] = quest_id
+                    outcome = _apply_combat_resolution(combat_result, target_node_id, previous_node_id)
+                    if outcome:
+                        return outcome
 
                 else:
                     # Non-combat / cleared node — just save position
@@ -949,23 +996,31 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
             if not user_input:
                 continue
 
-            lower = user_input.lower()
+            print("   Thinking...", end="\r", flush=True)
+            hub_intent = classify_exploration_intent_smart(
+                user_input,
+                {"name": "The Adventurer's Guild", "event_type": "hub", "connected_to": [], "cleared": True},
+                quest_data=None,
+                settings=settings,
+            )
+            print(" " * 20, end="\r")
+            hub_type = hub_intent["type"]
             DataManager.append_to_log(f"[{player.name}] (Hub) {user_input}")
 
             # ── Quit ──────────────────────────────────────────
-            if lower in ["quit", "exit", "q"]:
+            if hub_type == "QUIT" or lower in ["quit", "exit", "q"]:
                 data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
                 return "EXIT"
 
             # ── Rest (Long Rest in Hub) ────────────────────────
-            elif any(kw in lower for kw in ["rest", "sleep", "camp"]):
+            elif hub_type == "REST":
                 rest_log = TimeManager.apply_long_rest(party, global_state)
                 print(f"   💤 [SYSTEM] {rest_log}")
                 DataManager.append_to_log(f"[SYSTEM] {rest_log}")
                 data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 
             # ── Status ────────────────────────────────────────
-            elif any(kw in lower for kw in ["status", "character", "sheet", "stats"]):
+            elif hub_type == "STATUS":
                 print(f"\n   👤 {player.name} [{player.role}]")
                 print(f"      HP: {player.hp}/{player.max_hp}  |  AC: {player.ac}")
                 if player.abilities:
@@ -975,14 +1030,14 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                     print(f"      Inventory: {', '.join(player.inventory)}")
 
             # ── Inventory ─────────────────────────────────────
-            elif any(kw in lower for kw in ["inventory", "items", "bag", "pack"]):
+            elif hub_type == "INVENTORY":
                 if player.inventory:
                     print(f"   🎒 {player.name}'s Inventory: {', '.join(player.inventory)}")
                 else:
                     print("   🎒 Your inventory is empty.")
 
             # ── Journal / Codex ───────────────────────────────
-            elif any(kw in lower for kw in ["journal", "codex", "lore", "chronicle", "clues", "recap"]):
+            elif hub_type == "JOURNAL":
                 render_journal(
                     world_lore=world_lore,
                     story_memory=story_memory,
@@ -990,7 +1045,7 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                 )
 
             # ── Quest Board ───────────────────────────────────────
-            elif any(kw in lower for kw in ["quest", "board", "job", "mission", "bounty"]):
+            elif hub_type == "QUEST_BOARD":
                 if not available_quests:
                     print("   📋 No quests available right now.")
                     continue
@@ -1060,22 +1115,7 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                 elif result == "DEFEAT":
                     return "DEFEAT"
                 elif result == "VICTORY":
-                    print("\n   🎉 Quest complete! Welcome back to the Guild.")
-                    # Reload fresh state produced inside exploration/combat before appending completion
-                    party, enemies, combat_memory, story_memory, global_state = data_manager.load_game(settings=settings)
-                    global_state["current_phase"] = "HUB"
-                    global_state["current_quest_id"] = "hub"
-                    global_state["current_node_id"] = "hub_main"
-                    global_state["is_in_combat"] = False
-                    enemies = []
-                    for p in party:
-                        p.zone = Zone.NEAR
-                        p.reset_turn()
-                    story_memory.append(f"[QUEST COMPLETE] Conquered {chosen['name']}.")
-                    data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
-                    # Remove completed quest (protected quests are guarded internally)
-                    QuestLoader.delete_quest(chosen_id)
-                    DataManager.append_to_log(f"[QUEST COMPLETE] {chosen['name']}")
+                    _finalize_quest_victory(chosen_id, chosen["name"], data_manager, settings)
                 # else HUB: just fall back to hub loop naturally
 
             else:
@@ -1087,3 +1127,46 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
             return "EXIT"
 
     return "EXIT"
+
+
+def resume_from_save(data_path: str = "data/active/campaign_active.json") -> str:
+    """
+    Resumes a saved campaign at its exact saved phase (`HUB`, `EXPLORATION`, or `COMBAT`)
+    without resetting an in-progress quest or active battle back to the Hub.
+    """
+    data_manager = DataManager(data_path)
+    settings = data_manager.load_settings()
+    party, enemies, _, _, global_state = data_manager.load_game(settings=settings)
+    if not party:
+        print("   ❌ No character found in save file. Please start a New Game.")
+        return "EXIT"
+
+    phase = str(global_state.get("current_phase") or "HUB").upper()
+    quest_id = global_state.get("current_quest_id")
+    node_id = global_state.get("current_node_id")
+    in_combat = bool(global_state.get("is_in_combat", False) and enemies)
+
+    has_active_quest = bool(quest_id and quest_id != "hub")
+    if has_active_quest and (in_combat or phase in ("COMBAT", "EXPLORATION")):
+        saved_q = data_manager.load_quest_state(quest_id) or QuestLoader.load_quest(quest_id)
+        if saved_q:
+            q_name = saved_q.get("name", quest_id)
+            res = start_exploration_loop(
+                data_path=data_path,
+                quest_id=quest_id,
+                starting_node_id=node_id,
+                resume_in_combat=in_combat,
+            )
+            if res in ("EXIT", "DEFEAT"):
+                return res
+            if res == "VICTORY":
+                _finalize_quest_victory(quest_id, q_name, data_manager, settings)
+            return start_hub_loop(data_path=data_path)
+
+    if in_combat or phase == "COMBAT":
+        res = start_combat_loop(data_path=data_path)
+        if res in ("EXIT", "DEFEAT"):
+            return res
+        return start_hub_loop(data_path=data_path)
+
+    return start_hub_loop(data_path=data_path)

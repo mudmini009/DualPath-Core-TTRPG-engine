@@ -264,6 +264,14 @@ class QuestLoader:
         if matches:
             return name_map[matches[0]]
 
+        # 5. Generic forward/exit shortcut ONLY when there is strictly 1 exit
+        generic_single_exit = {
+            "next room", "next", "forward", "ahead", "exit", "the exit",
+            "only exit", "connected room", "door", "path", "onward",
+        }
+        if len(connected_ids) == 1 and target in generic_single_exit:
+            return connected_ids[0]
+
         return None
 
     @staticmethod

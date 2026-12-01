@@ -258,3 +258,54 @@ def test_toon_room_puzzle_and_compact_recap_inputs():
         assert "Cleared Goblin Shrine" in r_prompt
         assert "NOISY RAW LOG LINE" not in r_prompt
 
+
+def test_resume_from_save_restores_exploration_and_combat(tmp_path):
+    from src.engine.game_loop import resume_from_save
+
+    save_file = tmp_path / "resume_save.json"
+    dm = DataManager(str(save_file))
+    hero = Character(
+        id="p1", name="Hero", role="Fighter", hp=20, max_hp=20, ac=16,
+        stats={Stat.PHYS: 3, Stat.MENT: 0, Stat.SOC: 0}, zone=Zone.NEAR, inventory=[],
+    )
+    enemy = Character(
+        id="e1", name="Goblin", role="Minion", hp=10, max_hp=10, ac=10,
+        stats={Stat.PHYS: 0}, zone=Zone.NEAR, inventory=[],
+    )
+
+    # 1. Saved mid-exploration -> resumes start_exploration_loop directly (does NOT jump straight to hub)
+    dm.save_game(
+        [hero], [],
+        global_state={"current_phase": "EXPLORATION", "current_quest_id": "test_q", "current_node_id": "node_02", "is_in_combat": False},
+    )
+    dm.save_quest_state("test_q", {"quest_id": "test_q", "name": "Test Quest", "entrance_node": "node_01", "nodes": {"node_01": {}, "node_02": {}}})
+
+    with patch("src.engine.game_loop.start_exploration_loop", return_value="EXIT") as mock_exp:
+        res = resume_from_save(str(save_file))
+    assert res == "EXIT"
+    mock_exp.assert_called_once_with(
+        data_path=str(save_file),
+        quest_id="test_q",
+        starting_node_id="node_02",
+        resume_in_combat=False,
+    )
+
+    # 2. Saved mid-combat in a quest -> resumes start_exploration_loop(..., resume_in_combat=True)
+    dm.save_game(
+        [hero], [enemy],
+        global_state={"current_phase": "COMBAT", "current_quest_id": "test_q", "current_node_id": "node_02", "is_in_combat": True},
+    )
+    with patch("src.engine.game_loop.start_exploration_loop", return_value="VICTORY") as mock_exp, \
+         patch("src.engine.game_loop._finalize_quest_victory") as mock_fin, \
+         patch("src.engine.game_loop.start_hub_loop", return_value="EXIT") as mock_hub:
+        res2 = resume_from_save(str(save_file))
+    assert res2 == "EXIT"
+    mock_exp.assert_called_once_with(
+        data_path=str(save_file),
+        quest_id="test_q",
+        starting_node_id="node_02",
+        resume_in_combat=True,
+    )
+    mock_fin.assert_called_once()
+    mock_hub.assert_called_once_with(data_path=str(save_file))
+
