@@ -32,6 +32,9 @@ DIFFICULTY_PROFILES: Dict[str, Dict[str, Any]] = {
         "boss_archetype": "skirmisher",
         "hp_mult": 0.85,
         "ac_offset": 0,
+        "combat_extra_range": (0, 0),
+        "boss_extra_range": (0, 0),
+        "boss_zone": "MID",
     },
     "normal": {
         "label": "Normal",
@@ -45,6 +48,9 @@ DIFFICULTY_PROFILES: Dict[str, Dict[str, Any]] = {
         "boss_archetype": "boss",
         "hp_mult": 1.0,
         "ac_offset": 0,
+        "combat_extra_range": (0, 1),
+        "boss_extra_range": (1, 1),
+        "boss_zone": "MID",
     },
     "hard": {
         "label": "Hard",
@@ -58,6 +64,9 @@ DIFFICULTY_PROFILES: Dict[str, Dict[str, Any]] = {
         "boss_archetype": "boss",
         "hp_mult": 1.2,
         "ac_offset": 1,
+        "combat_extra_range": (1, 2),
+        "boss_extra_range": (2, 2),
+        "boss_zone": "FAR",
     },
     "deadly": {
         "label": "Deadly",
@@ -71,6 +80,9 @@ DIFFICULTY_PROFILES: Dict[str, Dict[str, Any]] = {
         "boss_archetype": "boss",
         "hp_mult": 1.35,
         "ac_offset": 2,
+        "combat_extra_range": (2, 2),
+        "boss_extra_range": (2, 2),
+        "boss_zone": "FAR",
     },
 }
 
@@ -318,12 +330,27 @@ class DungeonGenerator:
                 r_name = pick_unique_name(r_name)
                 arch = rng.choice(profile["enemy_pool"])
                 display_tag = tag.replace("_", " ").title()
+                primary_name = f"{display_tag} Raider" if arch != "brute" else f"{display_tag} Brute"
+                ex_lo, ex_hi = profile["combat_extra_range"]
+                extra_count = 2 if (arch == "brute" and ex_hi >= 2) else rng.randint(ex_lo, ex_hi)
+                extra_list = DungeonGenerator._build_extra_enemies(
+                    tag=tag,
+                    display_tag=display_tag,
+                    count=extra_count,
+                    diff_mult=profile["hp_mult"],
+                    ac_offset=profile["ac_offset"],
+                    existing_name=primary_name,
+                    zones=["NEAR", "MID"] if extra_count <= 1 else ["NEAR", "MID", "FAR"],
+                )
+                primary_zone = "MID" if (extra_count > 0 and diff_key in ("hard", "deadly")) else "NEAR"
                 node_payload["name"] = r_name
                 node_payload["base_description"] = r_desc
                 node_payload["enemy_tag"] = tag
                 node_payload["enemy_archetype"] = arch
-                node_payload["enemy_name"] = f"{display_tag} Raider" if arch != "brute" else f"Armored {display_tag}"
+                node_payload["enemy_name"] = primary_name
                 node_payload["enemy_attack_flavor"] = "Fierce Weapon Strike"
+                node_payload["starting_zone"] = primary_zone
+                node_payload["extra_enemies"] = extra_list
                 node_payload["difficulty_mult"] = profile["hp_mult"]
                 node_payload["ac_offset"] = profile["ac_offset"]
                 node_payload["lore_fragment"] = f"The {node_payload['enemy_name']} patrols {r_name}, guarding deeper chambers."
@@ -331,12 +358,26 @@ class DungeonGenerator:
                 r_name, r_desc = rng.choice(_BOSS_ROOMS)
                 r_name = pick_unique_name(r_name)
                 display_tag = tag.replace("_", " ").title()
+                boss_name = f"{display_tag} Overlord"
+                ex_lo, ex_hi = profile["boss_extra_range"]
+                extra_count = rng.randint(ex_lo, ex_hi)
+                extra_list = DungeonGenerator._build_extra_enemies(
+                    tag=tag,
+                    display_tag=display_tag,
+                    count=extra_count,
+                    diff_mult=profile["hp_mult"],
+                    ac_offset=profile["ac_offset"],
+                    existing_name=boss_name,
+                    zones=["NEAR", "MID"],
+                )
                 node_payload["name"] = r_name
                 node_payload["base_description"] = r_desc
                 node_payload["enemy_tag"] = tag
                 node_payload["enemy_archetype"] = profile["boss_archetype"]
-                node_payload["enemy_name"] = f"{display_tag} Overlord"
+                node_payload["enemy_name"] = boss_name
                 node_payload["enemy_attack_flavor"] = "Devastating Boss Cleave"
+                node_payload["starting_zone"] = profile["boss_zone"]
+                node_payload["extra_enemies"] = extra_list
                 node_payload["difficulty_mult"] = profile["hp_mult"]
                 node_payload["ac_offset"] = profile["ac_offset"]
                 node_payload["lore_fragment"] = f"{r_name} marks the heart of {quest_name}."
@@ -368,6 +409,37 @@ class DungeonGenerator:
             "entrance_node": entrance_id,
             "nodes": nodes,
         }
+
+    @staticmethod
+    def _build_extra_enemies(
+        tag: str,
+        display_tag: str,
+        count: int,
+        diff_mult: float,
+        ac_offset: int,
+        existing_name: str,
+        zones: List[str],
+    ) -> List[Dict[str, Any]]:
+        """Generates deterministic minion/escort entries with distinct names and tactical zones."""
+        extras: List[Dict[str, Any]] = []
+        used = {existing_name.lower()}
+        roles = ["Scout", "Skirmisher", "Flanker", "Guard"]
+        for i in range(max(0, count)):
+            suffix = roles[i % len(roles)]
+            candidate = f"{display_tag} {suffix} {i + 1}" if count > 1 else f"{display_tag} {suffix}"
+            if candidate.lower() in used:
+                candidate = f"{display_tag} Minion {i + 1}"
+            used.add(candidate.lower())
+            extras.append({
+                "enemy_tag": tag,
+                "enemy_archetype": "minion",
+                "enemy_name": candidate,
+                "enemy_attack_flavor": "Quick Flanking Strike",
+                "starting_zone": zones[i % len(zones)],
+                "difficulty_mult": diff_mult,
+                "ac_offset": ac_offset,
+            })
+        return extras
 
     @staticmethod
     def _reachable_without(
@@ -527,6 +599,32 @@ class DungeonGenerator:
                     errors.append(f"{prefix}: invalid enemy_archetype '{arch}'")
                 if not node.get("enemy_tag") and not node.get("enemy_name"):
                     errors.append(f"{prefix}: missing both enemy_tag and enemy_name")
+                szone = node.get("starting_zone")
+                if szone is not None and str(szone).upper() not in ("NEAR", "MID", "FAR"):
+                    errors.append(f"{prefix}: invalid starting_zone '{szone}'")
+                extra_enemies = node.get("extra_enemies")
+                if extra_enemies is not None:
+                    if not isinstance(extra_enemies, list):
+                        errors.append(f"{prefix}: 'extra_enemies' must be a list")
+                    else:
+                        encounter_names = {str(node.get("enemy_name", "")).strip().lower()}
+                        for e_idx, extra in enumerate(extra_enemies):
+                            if not isinstance(extra, dict):
+                                errors.append(f"{prefix}: extra_enemies[{e_idx}] must be a dict")
+                                continue
+                            ex_arch = extra.get("enemy_archetype")
+                            if ex_arch and ex_arch not in valid_archetypes:
+                                errors.append(f"{prefix}: invalid extra enemy_archetype '{ex_arch}'")
+                            ex_zone = extra.get("starting_zone")
+                            if ex_zone is not None and str(ex_zone).upper() not in ("NEAR", "MID", "FAR"):
+                                errors.append(f"{prefix}: invalid extra starting_zone '{ex_zone}'")
+                            if not extra.get("enemy_tag") and not extra.get("enemy_name"):
+                                errors.append(f"{prefix}: extra_enemies[{e_idx}] missing enemy_tag and enemy_name")
+                            ex_name = str(extra.get("enemy_name", "")).strip().lower()
+                            if ex_name and ex_name in encounter_names:
+                                errors.append(f"{prefix}: duplicate enemy name '{extra.get('enemy_name')}' in encounter")
+                            if ex_name:
+                                encounter_names.add(ex_name)
 
             if etype == "puzzle":
                 dc = node.get("puzzle_base_dc")

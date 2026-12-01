@@ -71,7 +71,7 @@ flowchart TD
 | `SMALL_HEAL` / `HEAL` | `+10` HP (clamped to `max_hp`) | Awakens `UNCONSCIOUS -> NORMAL` if `healed > 0` |
 | `BIG_HEAL` | `+25` HP (clamped to `max_hp`) | Awakens `UNCONSCIOUS -> NORMAL` if `healed > 0` |
 | `CURE` | Resets non-dead/non-unconscious condition to `NORMAL` | `condition -> NORMAL` |
-| `DAMAGE` | Deals `15` HP self-damage (`user.take_damage(15)`) | `UNCONSCIOUS` if `hp == 0` |
+| `DAMAGE` | Explosive/offensive throwables deal `15` HP AoE damage to all living enemies in the targeted enemy's `Zone` (or `15` self-damage only if explicitly targeting self or with no active enemies) | Target enemy enters `UNCONSCIOUS` (`Dead`) if `hp == 0` |
 | `NARRATIVE` / `NONE` | Narrative text only; no HP/condition mutation | Unchanged |
 
 ---
@@ -87,12 +87,10 @@ flowchart TD
    - `MOVE`: Allowed once per turn (`has_moved`), clamps jump distance cleanly to at most **1 adjacent zone** (`NEAR <-> MID <-> FAR`).
    - `ATTACK`, `ABILITY`, `CAST`, `USE`: Require `not player.has_acted`.
    - **`FIXED_COMBO`** (`game_loop.py`): Iterates `decision["action_order"]` (e.g. `["MOVE", "ATTACK"]`) in order and **breaks early** if any step returns `False`.
-3. **3-Tier Enemy Target Resolution (`_find_target`, `lines 7–34`):**
-   - Tier 1: Exact ID match (`e1`, `e2`).
-   - Tier 2: `difflib.get_close_matches(..., cutoff=settings.engine.fuzzy_match_cutoff)` (`0.4`).
-   - Tier 3: Substring match in enemy name (`Goblin`) -> fallback to first active enemy if omitted.
-4. **Inventory Self-Target & `difflib` Grounding (`USE`, `lines 231–308`):**
-   - If router emits `target:self` / `me` / `player1`, resolves first potion/heal item in `player.inventory` (or first item).
+3. **5-Tier Enemy Target Resolution (`_find_target`, [intents.py](../../src/router/intents.py)):**
+   - Exact ID match (`e1`, `e2`), exact name match, numbered/ordinal match (`"goblin 2"`, `"second goblin"`), `difflib` fuzzy match, and substring match. Unmatched explicit targets return `False` with the valid target list instead of hitting a random enemy (`"dragon"` when only goblins exist -> denied).
+4. **Inventory Self/Enemy-Target & `difflib` Grounding (`USE`):**
+   - Separates `item_name` from `target` (`eN` or `player1`), defaulting item fallback to explosives when targeting an enemy or potions when targeting self.
    - Verifies existence in `player.inventory` via `difflib.get_close_matches(..., cutoff=0.4)`, then delegates item type classification to `LLMService.categorize_item(found_item)`.
    - Blocks non-existent / phantom items (`"Sysadmin Root Key"`) deterministically.
 5. **Path B (`handle_creative_intent`, `lines 314–392`):**

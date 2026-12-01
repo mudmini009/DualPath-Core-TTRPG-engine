@@ -5,53 +5,84 @@ class RulesEngine:
     pass # Base class mechanics happen here
 
     @staticmethod
-    def use_item(user: Character, item_name: str, effect_type: str) -> dict:
+    def use_item(user: Character, item_name: str, effect_type: str, target: Character = None, enemies: list = None) -> dict:
         """
-        Applies mathematical effects of an item to a character based on the LLM Arbiter's strict categorization.
-        Returns a dict with 'success' and 'message'.
+        Applies mathematical effects of an item to the user or target(s) based on
+        the LLM Arbiter's strict categorization.
+        Returns a dict with 'success', 'message', and optional 'damage'.
         """
         # effect_type should be one of: SMALL_HEAL, BIG_HEAL, CURE, DAMAGE, NONE
         
         if effect_type == "SMALL_HEAL" or effect_type == "HEAL":
+            recipient = target if (target is not None and target not in (enemies or [])) else user
             value = 10
-            old_hp = user.hp
-            user.hp = min(user.hp + value, user.max_hp)
-            healed_amount = user.hp - old_hp
+            old_hp = recipient.hp
+            recipient.hp = min(recipient.hp + value, recipient.max_hp)
+            healed_amount = recipient.hp - old_hp
             
-            if healed_amount > 0 and user.condition == Condition.UNCONSCIOUS:
-                user.condition = Condition.NORMAL
-            return {"success": True, "message": f"Restored {healed_amount} HP! (Now {user.hp}/{user.max_hp})"}
+            if healed_amount > 0 and recipient.condition == Condition.UNCONSCIOUS:
+                recipient.condition = Condition.NORMAL
+            return {"success": True, "message": f"Restored {healed_amount} HP! (Now {recipient.hp}/{recipient.max_hp})", "damage": 0}
             
         elif effect_type == "BIG_HEAL":
+            recipient = target if (target is not None and target not in (enemies or [])) else user
             value = 25
-            old_hp = user.hp
-            user.hp = min(user.hp + value, user.max_hp)
-            healed_amount = user.hp - old_hp
+            old_hp = recipient.hp
+            recipient.hp = min(recipient.hp + value, recipient.max_hp)
+            healed_amount = recipient.hp - old_hp
             
-            if healed_amount > 0 and user.condition == Condition.UNCONSCIOUS:
-                user.condition = Condition.NORMAL
-            return {"success": True, "message": f"Restored {healed_amount} HP! (Now {user.hp}/{user.max_hp})"}
+            if healed_amount > 0 and recipient.condition == Condition.UNCONSCIOUS:
+                recipient.condition = Condition.NORMAL
+            return {"success": True, "message": f"Restored {healed_amount} HP! (Now {recipient.hp}/{recipient.max_hp})", "damage": 0}
             
         elif effect_type == "CURE":
-            if user.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]:
-                old_cond = user.condition
-                user.condition = Condition.NORMAL
-                return {"success": True, "message": f"Cured condition: {old_cond.name} -> NORMAL."}
+            recipient = target if (target is not None and target not in (enemies or [])) else user
+            if recipient.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]:
+                old_cond = recipient.condition
+                recipient.condition = Condition.NORMAL
+                return {"success": True, "message": f"Cured condition: {old_cond.name} -> NORMAL.", "damage": 0}
             else:
-                 return {"success": False, "message": f"Cannot cure {user.condition.name} with this item."}
+                return {"success": False, "message": f"Cannot cure {recipient.condition.name} with this item.", "damage": 0}
                  
         elif effect_type == "DAMAGE":
             value = 15
-            user.take_damage(value)
-            return {"success": True, "message": f"The item backfired/exploded! Took {value} damage."}
+            active_enemies = [
+                e for e in (enemies or [])
+                if e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]
+            ]
+            # Explosive / offensive throwables hit all living enemies in the target's Zone
+            if target is not None and target in active_enemies:
+                blast_zone = target.zone
+                affected = [e for e in active_enemies if e.zone == blast_zone]
+            elif target is user:
+                user.take_damage(value)
+                return {"success": True, "message": f"The item detonated in your hands! Took {value} damage.", "damage": value}
+            elif active_enemies:
+                primary = next((e for e in active_enemies if e.zone == user.zone), active_enemies[0])
+                blast_zone = primary.zone
+                affected = [e for e in active_enemies if e.zone == blast_zone]
+            else:
+                user.take_damage(value)
+                return {"success": True, "message": f"No enemies around—the item exploded! Took {value} damage.", "damage": value}
+
+            hit_summaries = []
+            for foe in affected:
+                foe.take_damage(value)
+                hit_summaries.append(f"{foe.name} ({foe.get_health_status()})")
+            return {
+                "success": True,
+                "damage": value,
+                "target_name": ", ".join(foe.name for foe in affected),
+                "message": f"Exploded in {blast_zone.name} zone for {value} damage! Hit: {', '.join(hit_summaries)}.",
+            }
             
         elif effect_type == "NARRATIVE":
-             return {"success": True, "message": f"You examine the '{item_name}'. (Narrative Effect)"}
+            return {"success": True, "message": f"You examine the '{item_name}'. (Narrative Effect)", "damage": 0}
 
-        return {"success": True, "message": f"Used '{item_name}'."}
+        return {"success": True, "message": f"Used '{item_name}'.", "damage": 0}
 
     @staticmethod
-    def resolve_item(user: Character, item_name: str, effect_type: str) -> dict:
+    def resolve_item(user: Character, item_name: str, effect_type: str, target: Character = None, enemies: list = None) -> dict:
         """
         Wraps use_item to return a standard dictionary format compatible with the evaluation tracer.
         """
@@ -63,17 +94,17 @@ class RulesEngine:
                 'state_mutated': None
             }
             
-        result = RulesEngine.use_item(user, item_name, effect_type)
+        result = RulesEngine.use_item(user, item_name, effect_type, target=target, enemies=enemies)
         return {
             'is_hit': result['success'],
             'roll': 0,
             'total': 0,
-            'damage': 0,
+            'damage': result.get('damage', 0),
             'is_crit': False,
             'disadvantage': False,
             'message': result['message'],
             'attacker_name': user.name,
-            'target_name': user.name,
+            'target_name': result.get('target_name', user.name),
             'state_mutated': result['message']
         }
 

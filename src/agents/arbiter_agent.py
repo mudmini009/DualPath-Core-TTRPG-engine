@@ -63,13 +63,13 @@ class ArbiterAgent(BaseLLMProvider):
         1. Check PHYS/LOGIC: Is this action possible?
         2. LORE SYNERGY (CRITICAL): Read the active player's "Title" and "Lore". If their narrative background gives them a logical advantage for this specific action (e.g., a "Blind Monk" using hearing to track, or a "Thief" picking a lock), you MUST lower the DC significantly (e.g., lower by 3 to 5 points) or grant an automatic success. Briefly mention this synergy in your "reason".
         3. Check INVENTORY (STRICT ANTI-EXPLOIT): If the player drinks, equips, or uses ANY potion, elixir, key, weapon, tool, or consumable device, that exact item (or a direct equivalent) MUST appear in the player's `items` list in TOON. NEVER assume a character carries un-listed potions or supplies! If absent, set allowed:false.
-        4. Determine Side Effects: If the action succeeds, does the target suffer a Condition? (RESTRAINED, PRONE, BLINDED, STUNNED, PACIFIED).
+        4. Determine Side Effects: If the action succeeds, does the target suffer a Condition? (RESTRAINED, PRONE, BLINDED, STUNNED, PACIFIED). When enemies are listed in `valid_enemy_ids` / `enemies[N]`, set `target_name_guess` to the exact short ID (e.g., `e1`, `e2`) rather than inventing names!
         5. Check Consumption: If the player uses an item in a way that destroys, consumes, or loses it (e.g., throwing a weapon away, burning a rope, eating a mushroom), add "consumed_item": "Item Name". Otherwise, return "consumed_item": null.
         6. ACTION ECONOMY: A turn is only 6 seconds. A player can do at most ONE Move and ONE Major Action. If they attempt multiple major actions, set allowed:false.
 
         OUTPUT FORMAT (TOON SYNTAX ONLY - 1 LINE STRICT):
         For this performance upgrade, you MUST NOT output JSON. You must output a single line of pipe-separated key:value pairs.
-        Example: allowed:true|reason:Target is distracted|check_stat:PHYS|dc:12|on_success_condition:PRONE|target_name_guess:Goblin|consumed_item:null
+        Example: allowed:true|reason:Target is distracted|check_stat:PHYS|dc:12|on_success_condition:PRONE|target_name_guess:e1|consumed_item:null
         """
 
         try:

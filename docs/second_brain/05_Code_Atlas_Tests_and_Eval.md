@@ -58,7 +58,7 @@ Linked Suites: [evaluation/](../../evaluation) &bull; [tests/](../../tests) &bul
 
 ---
 
-## 3. Automated Test Suite (`tests/`, 111 `pytest` Cases)
+## 3. Automated Test Suite (`tests/`, 115 `pytest` Cases)
 
 Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 
@@ -72,6 +72,7 @@ Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 | [test_dynamic_items.py](../../tests/test_dynamic_items.py) | Path B item consumption via `consumed_item` |
 | [test_exploration_router.py](../../tests/test_exploration_router.py) | Regex intent router, `QuestLoader`, `visited` vs `cleared`, REST/MOVE guardrails |
 | [test_memory_and_lore.py](../../tests/test_memory_and_lore.py) | Expanded `25/30` memory limits, pinned prologue, scoped clues, `JOURNAL` routing, `PUZZLE_ATTEMPT` Pass-2 context, condition persistence |
+| [test_multi_enemy.py](../../tests/test_multi_enemy.py) | Multi-enemy boss+minions spawning, TOON `valid_enemy_ids` anti-hallucination routing, zone melee/AoE bomb (`A-19`) math, `InitiativeQueue` & Path B ID targeting |
 | [test_flee.py](../../tests/test_flee.py) | Contested `Flee` roll & zone proximity bonuses |
 | [test_pacified.py](../../tests/test_pacified.py) | `PACIFIED` condition handling in `EnemyAI` and victory loop |
 | [test_persistence.py](../../tests/test_persistence.py) | `DataManager` JSON save/load roundtrip and state migration |

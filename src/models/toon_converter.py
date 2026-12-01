@@ -2,7 +2,7 @@ from typing import List, Dict, Any
 import sys
 import os
 sys.path.append(os.getcwd())
-from src.models.character import Character, Stat
+from src.models.character import Character, Stat, Condition
 
 class TOONConverter:
     """
@@ -55,11 +55,17 @@ class TOONConverter:
         if enemies:
             header = f"enemies[{len(enemies)}]{{id,name,hp,zone,condition}}:"
             toon_output.append(header)
-            
+
+            active_pairs = []
             for e in enemies:
-                # CSV-style Row
-                line = f"  {e.id},{e.name},{e.hp}/{e.max_hp}({e.get_health_status()}),{e.zone.name},{e.condition.name}"
+                clean_name = str(e.name).replace(",", ";").replace("|", "/").replace(":", "")
+                line = f"  {e.id},{clean_name},{e.hp}/{e.max_hp}({e.get_health_status()}),{e.zone.name},{e.condition.name}"
                 toon_output.append(line)
+                if e.condition not in (Condition.DEAD, Condition.UNCONSCIOUS, Condition.PACIFIED):
+                    active_pairs.append(f"{e.id}:{clean_name}")
+
+            if active_pairs:
+                toon_output.append(f"valid_enemy_ids: {'|'.join(active_pairs)}")
 
         return "\n".join(toon_output)
 
@@ -125,7 +131,7 @@ class TOONConverter:
 
 if __name__ == "__main__":
     # Internal Test
-    from src.models.character import Character, Stat, Zone, Condition
+    from src.models.character import Character, Stat, Condition, Zone, Condition
     p1 = Character("p1", "Valen", "Fighter", 20, 20, 16, {Stat.PHYS: 3, Stat.MENT: 0, Stat.SOC: 1}, inventory=["Sword"])
     print("--- TOON OUTPUT PREVIEW ---")
     print(TOONConverter.convert([p1], []))

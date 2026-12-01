@@ -643,29 +643,23 @@ def start_exploration_loop(
                     data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 
                 elif is_combat_node and is_uncleared:
-                    # ── Dynamic enemy via EnemyFactory (new path) ─────
-                    enemy_name_from_node = new_node.get("enemy_name")
-                    enemy_archetype = new_node.get("enemy_archetype")
-                    enemy_attack_flavor = new_node.get("enemy_attack_flavor", "attacks")
-                    enemy_tag = new_node.get("enemy_tag", "goblin")
+                    # ── Dynamic multi-enemy roster via EnemyFactory (with bestiary fallback) ──
+                    enemies = EnemyFactory.create_encounter(
+                        new_node,
+                        player,
+                        quest_data=quest_data,
+                        bestiary_fallback_fn=_inject_enemy_from_bestiary,
+                    )
 
-                    if enemy_name_from_node and enemy_archetype:
-                        # New path: EnemyFactory (dynamic scaling)
-                        display_name = enemy_name_from_node
-                        diff_mult = new_node.get("difficulty_mult", quest_data.get("difficulty_mult", 1.0))
-                        ac_off = new_node.get("ac_offset", quest_data.get("ac_offset", 0))
-                        injected_enemy = EnemyFactory.create(
-                            archetype=enemy_archetype,
-                            player=player,
-                            enemy_name=enemy_name_from_node,
-                            attack_flavor=enemy_attack_flavor,
-                            difficulty_mult=diff_mult,
-                            ac_offset=ac_off,
-                        )
+                    if not enemies:
+                        print("   ⚠️  No valid enemy found — skipping combat.")
+                        continue
+
+                    if len(enemies) > 1:
+                        minion_names = ", ".join(e.name for e in enemies[1:])
+                        display_name = f"{enemies[0].name} (with {minion_names})"
                     else:
-                        # Legacy path: bestiary.json (backward compat for sample_dungeon)
-                        display_name = enemy_tag.replace("_", " ").title()
-                        injected_enemy = _inject_enemy_from_bestiary(enemy_tag)
+                        display_name = enemies[0].name
 
                     # Generate Initiative / Cold Open narration
                     print("   Generating encounter...", end="\r")
@@ -676,13 +670,6 @@ def start_exploration_loop(
                     print(" " * 30, end="\r")
                     print(f"   ⚔️  DM: \"{encounter_narration}\"\n")
                     DataManager.append_to_log(f"[ENCOUNTER] {display_name} in {new_node['name']}\n[DM] {encounter_narration}\n")
-
-                    # Inject enemy into enemies list
-                    if injected_enemy:
-                        enemies = [injected_enemy]
-                    else:
-                        print("   ⚠️  No valid enemy found — skipping combat.")
-                        continue
 
                     # Shift phase to COMBAT and start party at default NEAR zone
                     for p in party:

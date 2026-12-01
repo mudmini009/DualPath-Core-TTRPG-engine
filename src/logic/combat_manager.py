@@ -8,6 +8,8 @@ class InitiativeQueue:
     and cycling through them queue-style.
     """
     def __init__(self, party: List[Character], enemies: List[Character]):
+        self.party_ids = {p.id for p in party}
+        self.enemy_ids = {e.id for e in enemies}
         self.combatants = party + enemies
         self.queue: List[Character] = []
         self.round_number = 1
@@ -47,40 +49,39 @@ class InitiativeQueue:
         return self.queue[self.current_index]
 
     def advance_turn(self):
-        """Moves to the next character in the queue."""
+        """Moves to the next conscious character in the queue without unbounded recursion."""
         if not self.queue:
             return
-            
-        self.current_index += 1
-        
-        # If we reached the end of the queue, reset to top and advance round
-        if self.current_index >= len(self.queue):
-            self.current_index = 0
-            self.round_number += 1
-            print(f"\n🔄 --- ROUND {self.round_number} --- 🔄\n")
-            
-        # Check if the next actor is dead/unconscious. If so, skip their turn.
-        next_actor = self.get_current_actor()
-        if next_actor and next_actor.condition in [Condition.DEAD, Condition.UNCONSCIOUS]:
-            self.advance_turn() # Recursively skip until we find someone awake
-        elif next_actor:
-            next_actor.reset_turn()
+
+        for _ in range(len(self.queue)):
+            self.current_index += 1
+            if self.current_index >= len(self.queue):
+                self.current_index = 0
+                self.round_number += 1
+                print(f"\n🔄 --- ROUND {self.round_number} --- 🔄\n")
+
+            next_actor = self.get_current_actor()
+            if next_actor and next_actor.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]:
+                next_actor.reset_turn()
+                return
 
     def is_combat_over(self) -> bool:
         """
-        Combat is over if all party members are dead, or all enemies are dead.
-        Using roles 'Hero' vs 'Monster'/'Villain'.
+        Combat is over if all party members are down or all enemies are down/pacified.
         """
-        # In this prototype, party members are 'Fighter', 'Rogue', etc. (not 'Monster'/'Villain')
-        
         party_alive = False
         enemies_alive = False
-        
+        enemy_roles = {"monster", "villain", "enemy", "minion", "skirmisher", "brute", "boss", "robotics engineer"}
+
         for char in self.combatants:
-            if char.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]:
-                if char.role.lower() in ['monster', 'villain', 'robotics engineer']: # Added engineer for demo
+            is_enemy = (char.id in self.enemy_ids) or (
+                char.id not in self.party_ids and char.role.lower() in enemy_roles
+            )
+            if is_enemy:
+                if char.condition not in [Condition.DEAD, Condition.UNCONSCIOUS, Condition.PACIFIED]:
                     enemies_alive = True
-                else:
+            else:
+                if char.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]:
                     party_alive = True
-                    
+
         return not (party_alive and enemies_alive)

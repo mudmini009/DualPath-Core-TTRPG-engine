@@ -1,23 +1,59 @@
 import difflib
+import re
 from typing import List, Optional, Deque, Tuple, Dict, Any
 from src.models.character import Character, Condition, Zone, Stat
 from src.logic.rules_engine import RulesEngine
 from src.services.llm_service import LLMService
 
+_ORDINAL_WORDS = {
+    "first": 1, "1st": 1,
+    "second": 2, "2nd": 2,
+    "third": 3, "3rd": 3,
+    "fourth": 4, "4th": 4,
+}
+
+
 def _find_target(target_name_or_id: str, enemies: List[Character], settings: Optional[Dict[str, Any]] = None) -> Optional[Character]:
-    """Helper to resolve target ID using 3-tier matching."""
+    """Helper to resolve target ID using strict ID, ordinal/numbered, exact name, fuzzy, and substring matching."""
     if not target_name_or_id:
         return None
         
     target_name_or_id = target_name_or_id.lower().strip()
     active_enemies = [e for e in enemies if e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]]
+    if not active_enemies:
+        return None
     
-    # 1. Exact ID Match (Primary)
+    # 1. Exact ID Match (Primary: e1, e2, ...)
     for e in active_enemies:
         if getattr(e, 'id', '').lower() == target_name_or_id:
             return e
+
+    # 2. Exact full name match
+    for e in active_enemies:
+        if e.name.lower() == target_name_or_id:
+            return e
+
+    # 3. Ordinal / Numbered target match (e.g. "goblin 2", "second goblin", "#2")
+    m = re.match(r"^(?:(.*?)\s+)?#?(\d+)$", target_name_or_id)
+    if m:
+        base = (m.group(1) or "").strip()
+        idx = int(m.group(2))
+        if base:
+            matching = [e for e in active_enemies if base in e.name.lower()]
+            if 1 <= idx <= len(matching):
+                return matching[idx - 1]
+        if 1 <= idx <= len(active_enemies):
+            return active_enemies[idx - 1]
+
+    words = target_name_or_id.split()
+    if len(words) >= 2 and words[0] in _ORDINAL_WORDS:
+        idx = _ORDINAL_WORDS[words[0]]
+        base = " ".join(words[1:])
+        matching = [e for e in active_enemies if base in e.name.lower()]
+        if 1 <= idx <= len(matching):
+            return matching[idx - 1]
             
-    # 2. Fuzzy String Match (Fallback for Typos)
+    # 4. Fuzzy String Match (Fallback for Typos)
     fuzzy_cutoff = 0.4
     if settings is not None:
         fuzzy_cutoff = settings.get("engine", {}).get("fuzzy_match_cutoff", 0.4)
@@ -26,7 +62,7 @@ def _find_target(target_name_or_id: str, enemies: List[Character], settings: Opt
     if matches:
         return active_names[matches[0]]
         
-    # 3. Old Substring Match (Last Resort)
+    # 5. Substring Match (Last Resort)
     for e in active_enemies:
         if target_name_or_id in e.name.lower():
             return e
@@ -106,16 +142,22 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             print(f"   ⚠️ {player.name} has already taken an action this turn!")
             return False, f"{player.name} has already taken an action this turn."
             
+        active_enemies = [e for e in enemies if e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]]
+        if not active_enemies:
+            print("   ⚠️ No active enemies to attack!")
+            return False, None
+
         target_name = decision.get('target', decision.get('attack_target'))
-        target = _find_target(target_name, enemies, settings=settings) if target_name else None
-        
-        if not target:
-            active_enemies = [e for e in enemies if e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]]
-            if active_enemies:
-                target = active_enemies[0]
-            else:
-                print("   ⚠️ No active enemies to attack!")
-                return False, None
+        generic_targets = {"", "none", "null", "enemy", "monster", "target", "closest"}
+        if target_name is None or str(target_name).strip().lower() in generic_targets:
+            target = active_enemies[0]
+        else:
+            target = _find_target(str(target_name), enemies, settings=settings)
+            if not target:
+                valid_list = ", ".join(f"{e.id} ({e.name})" for e in active_enemies)
+                msg = f"⚠️ Target '{target_name}' does not exist! Valid targets: {valid_list}"
+                print(f"   {msg}")
+                return False, msg
 
         debug_print(f"   ⚔️  Executing Attack Sequence against {target.name}...")
         attack_type = decision.get('attack_type', 'melee')
@@ -189,17 +231,23 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             print(f"   ⚠️ {player.name} has already taken an action this turn!")
             return False, f"{player.name} has already taken an action this turn."
             
+        active_enemies = [e for e in enemies if e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]]
+        if not active_enemies:
+            print("   ⚠️ No active enemies to cast on!")
+            return False, None
+
         target_name = decision.get('target')
         spell_name = decision.get('spell_name', 'Magic Missile')
-        target = _find_target(target_name, enemies, settings=settings) if target_name else None
-        
-        if not target:
-            active_enemies = [e for e in enemies if e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]]
-            if active_enemies:
-                target = active_enemies[0]
-            else:
-                print("   ⚠️ No active enemies to cast on!")
-                return False, None
+        generic_targets = {"", "none", "null", "enemy", "monster", "target", "closest"}
+        if target_name is None or str(target_name).strip().lower() in generic_targets:
+            target = active_enemies[0]
+        else:
+            target = _find_target(str(target_name), enemies, settings=settings)
+            if not target:
+                valid_list = ", ".join(f"{e.id} ({e.name})" for e in active_enemies)
+                msg = f"⚠️ Target '{target_name}' does not exist! Valid targets: {valid_list}"
+                print(f"   {msg}")
+                return False, msg
                 
         debug_print(f"   ✨ Casting {spell_name} on {target.name}...")
         result = RulesEngine.resolve_spell(player, target, spell_name=spell_name)
@@ -233,7 +281,9 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             print(f"   ⚠️ {player.name} has already taken an action this turn!")
             return False, f"{player.name} has already taken an action this turn."
             
-        target_item = decision.get('item_name') or decision.get('target')
+        raw_item = decision.get('item_name')
+        raw_target = decision.get('target')
+        target_item = raw_item or raw_target
         if not target_item:
             print(f"   ⚠️ Use what?")
             return False, None
@@ -242,23 +292,34 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             print(f"   ⚠️ Your inventory is empty!")
             return False, None
 
-        # ── Self-Target Guard ──────────────────────────────────────
-        # The LLM sometimes returns target:player1 / target:self / target:<player_name>
-        # when the player means "use potion on myself." In that case, we need to
-        # figure out what ITEM they want to use from context or default to a potion.
+        # ── Resolve optional target character (self or enemy eN) ───
         self_aliases = {"self", "me", "myself", "player1", "player", player.name.lower(), player.id.lower()}
-        if target_item.lower().strip() in self_aliases:
-            # Player targeted themselves — pick the most likely consumable from inventory
+        use_target_char = None
+        if raw_target:
+            rt_low = str(raw_target).strip().lower()
+            if rt_low in self_aliases:
+                use_target_char = player
+            else:
+                # Only treat raw_target as an enemy target if it actually matches an enemy ID/name
+                candidate_enemy = _find_target(str(raw_target), enemies, settings=settings)
+                if candidate_enemy and (raw_item or rt_low == getattr(candidate_enemy, "id", "").lower()):
+                    use_target_char = candidate_enemy
+
+        # ── Self-Target / Enemy-ID Item Fallback Guard ─────────────
+        if target_item.lower().strip() in self_aliases or (use_target_char is not None and not raw_item):
+            # Player targeted themselves or eN without naming item_name — pick matching consumable
             potion_match = [item for item in player.inventory if "potion" in item.lower() or "heal" in item.lower()]
-            if potion_match:
+            explosive_match = [item for item in player.inventory if any(k in item.lower() for k in ("bomb", "grenade", "flask"))]
+            if use_target_char in enemies and explosive_match:
+                target_item = explosive_match[0]
+            elif potion_match:
                 target_item = potion_match[0]
             else:
-                # Fallback: use the first inventory item
                 target_item = player.inventory[0] if player.inventory else None
                 if not target_item:
                     print(f"   ⚠️ Your inventory is empty!")
                     return False, None
-            print(f"   🔍 Using '{target_item}' on yourself...")
+            print(f"   🔍 Using '{target_item}'...")
         # ──────────────────────────────────────────────────────────
             
         # Try to find the item in inventory
@@ -274,9 +335,6 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
         
         print(f"   🔍 Analyzing '{found_item}'...")
         
-        # We need an LLMService instance to use the Arbiter. 
-        # Since execute_fixed_action doesn't have it in signature, we'll instantiate a fresh one temporarily for this isolated lookup.
-        # Alternatively, we could refactor the signature, but this is cleaner for now.
         temp_llm = LLMService(settings=settings)
         arbiter_result = temp_llm.categorize_item(found_item)
         
@@ -291,14 +349,13 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             msg = f"{player.name} used '{found_item}' (Consumed)."
             print(f"   🧪 [SYSTEM] {msg}")
             
-            # Apply mechanical effect via RulesEngine using the AI's category
-            effect_result = RulesEngine.resolve_item(player, found_item, effect_type)
+            effect_result = RulesEngine.resolve_item(player, found_item, effect_type, target=use_target_char, enemies=enemies)
             print(f"   ✨ {effect_result['message']}")
             log_msg = f"{msg} Result: {effect_result['message']}"
             
         else:
             if effect_type != "NONE":
-                 effect_result = RulesEngine.resolve_item(player, found_item, effect_type)
+                 effect_result = RulesEngine.resolve_item(player, found_item, effect_type, target=use_target_char, enemies=enemies)
                  print(f"   ✨ {effect_result['message']}")
                  log_msg = f"{player.name} used '{found_item}'. Result: {effect_result['message']}"
             else:
@@ -351,12 +408,7 @@ def handle_creative_intent(decision: dict, user_input: str, player: Character, p
             target_name = judgment.get('target_name_guess')
             
             if condition_str and target_name:
-                found_target = None
-                all_actors = party + enemies
-                for char in all_actors:
-                    if target_name.lower() in char.name.lower():
-                        found_target = char
-                        break
+                found_target = _find_target(target_name, party + enemies, settings=settings)
                 
                 if found_target:
                     try:

@@ -96,6 +96,8 @@ class QuestCartographerAgent(BaseLLMProvider):
             if etype in ("combat", "boss"):
                 extras.append(f"enemy_archetype={node.get('enemy_archetype', 'skirmisher')}")
                 extras.append(f"enemy_tag={node.get('enemy_tag', 'goblin')}")
+                if node.get("extra_enemies"):
+                    extras.append(f"minions={len(node['extra_enemies'])}")
             if etype == "puzzle":
                 extras.append(f"puzzle_dc={node.get('puzzle_base_dc', 14)}")
             info = ", ".join(extras) if extras else "exploration"
@@ -153,6 +155,14 @@ Note: Replace commas inside field values with semicolons so delimiters stay clea
                         continue
                     if field in ("enemy_name", "enemy_attack_flavor") and etype not in ("combat", "boss"):
                         continue
+                    if field == "enemy_name":
+                        extra_names = {
+                            str(ex.get("enemy_name", "")).strip().lower()
+                            for ex in (target_node.get("extra_enemies") or [])
+                            if isinstance(ex, dict)
+                        }
+                        if val.strip().lower() in extra_names:
+                            continue
                     target_node[field] = val.strip()
         except Exception:
             # Default Python flesh already populated on skeleton; keep playable dungeon seamlessly

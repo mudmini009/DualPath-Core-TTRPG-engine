@@ -57,6 +57,17 @@ ARCHETYPES = {
 MIN_ENEMY_HP = 6
 
 
+def _parse_zone(zone_value: Any, default: Zone = Zone.NEAR) -> Zone:
+    """Safely converts a Zone enum or zone name string into a Zone."""
+    if isinstance(zone_value, Zone):
+        return zone_value
+    if isinstance(zone_value, str):
+        key = zone_value.strip().upper()
+        if key in Zone.__members__:
+            return Zone[key]
+    return default
+
+
 class EnemyFactory:
     """
     Generates enemy Character objects with Python-controlled math
@@ -73,6 +84,7 @@ class EnemyFactory:
         extra_inventory: Optional[List[str]] = None,
         difficulty_mult: float = 1.0,
         ac_offset: int = 0,
+        zone: Zone | str = Zone.NEAR,
     ) -> Character:
         """
         Creates a dynamically scaled enemy Character.
@@ -86,6 +98,7 @@ class EnemyFactory:
             extra_inventory: Additional items to add to the enemy's inventory.
             difficulty_mult: Multiplier from Python dungeon difficulty (default 1.0).
             ac_offset: Armor class offset from dungeon difficulty (default 0).
+            zone: Starting combat Zone (NEAR, MID, FAR; default NEAR).
 
         Returns:
             A fully constructed Character object ready for the combat loop.
@@ -119,11 +132,80 @@ class EnemyFactory:
             max_hp=calculated_hp,
             ac=calculated_ac,
             stats=stats,
-            zone=Zone.NEAR,
+            zone=_parse_zone(zone, Zone.NEAR),
             inventory=inventory,
             condition=Condition.NORMAL,
             lore=lore_text,
         )
+
+    @staticmethod
+    def create_encounter(
+        node_data: Dict[str, Any],
+        player: Character,
+        quest_data: Optional[Dict[str, Any]] = None,
+        bestiary_fallback_fn=None,
+    ) -> List[Character]:
+        """
+        Builds a full single- or multi-enemy encounter list from a quest node.
+        Guarantees sequential short IDs (`e1`, `e2`, ...) so combat routing and
+        TOON state remain unambiguous.
+        """
+        q_data = quest_data or {}
+        enemy_name = node_data.get("enemy_name")
+        enemy_arch = node_data.get("enemy_archetype")
+        attack_flavor = node_data.get("enemy_attack_flavor", "attacks")
+        enemy_tag = node_data.get("enemy_tag", "goblin")
+        diff_mult = node_data.get("difficulty_mult", q_data.get("difficulty_mult", 1.0))
+        ac_off = node_data.get("ac_offset", q_data.get("ac_offset", 0))
+        default_zone = Zone.FAR if not (enemy_name and enemy_arch) else Zone.NEAR
+        primary_zone = _parse_zone(node_data.get("starting_zone"), default_zone)
+
+        enemies: List[Character] = []
+        if enemy_name and enemy_arch:
+            primary = EnemyFactory.create(
+                archetype=enemy_arch,
+                player=player,
+                enemy_name=enemy_name,
+                attack_flavor=attack_flavor,
+                enemy_index=1,
+                difficulty_mult=diff_mult,
+                ac_offset=ac_off,
+                zone=primary_zone,
+            )
+            enemies.append(primary)
+        elif bestiary_fallback_fn is not None:
+            fallback_enemy = bestiary_fallback_fn(enemy_tag, enemy_index=1)
+            if fallback_enemy:
+                fallback_enemy.zone = primary_zone
+                enemies.append(fallback_enemy)
+
+        extra_specs = node_data.get("extra_enemies") or []
+        next_idx = len(enemies) + 1
+        for spec in extra_specs:
+            if not isinstance(spec, dict):
+                continue
+            e_tag = str(spec.get("enemy_tag") or enemy_tag).replace("_", " ").title()
+            e_name = spec.get("enemy_name") or f"{e_tag} Minion {next_idx - 1}"
+            e_arch = spec.get("enemy_archetype") or "minion"
+            e_flavor = spec.get("enemy_attack_flavor") or "Quick Flanking Strike"
+            e_mult = spec.get("difficulty_mult", diff_mult)
+            e_ac = spec.get("ac_offset", ac_off)
+            e_zone = _parse_zone(spec.get("starting_zone"), Zone.NEAR)
+            enemies.append(
+                EnemyFactory.create(
+                    archetype=e_arch,
+                    player=player,
+                    enemy_name=e_name,
+                    attack_flavor=e_flavor,
+                    enemy_index=next_idx,
+                    difficulty_mult=e_mult,
+                    ac_offset=e_ac,
+                    zone=e_zone,
+                )
+            )
+            next_idx += 1
+
+        return enemies
 
     @staticmethod
     def get_valid_archetypes() -> list:
