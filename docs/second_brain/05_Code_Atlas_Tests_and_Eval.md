@@ -1,0 +1,80 @@
+# 05 — Code Atlas, Tests & Evaluation
+
+[&larr; 04 Data Models, TOON & Memory](./04_Data_Models_TOON_and_Memory.md) &bull; [Hub](./README.md)
+
+Linked Suites: [evaluation/](../../evaluation) &bull; [tests/](../../tests) &bull; [playtest/](../../playtest) &bull; [diagrams/](../../diagrams) &bull; [docs/conference/](../conference)
+
+---
+
+## 1. Complete Clickable File Atlas
+
+### Root Files
+- [main.py](../../main.py) — Entry point, `.env` key bootstrap, campaign vs. quick-battle dispatcher.
+- [requirements.txt](../../requirements.txt) — Pinned dependencies (`google-generativeai==0.8.6`, `pydantic==2.12.5`, `python-dotenv==1.2.1`, `pytest==9.0.2`).
+- [.env.example](../../.env.example) — Template for `GEMINI_API_KEY` and optional `DEBUG_MODE`.
+- [.gitignore](../../.gitignore) — Excludes `.venv/`, `.env`, caches, IDE/OS metadata (`*:Zone.Identifier`, `.metadata`, `.vscode/`), and `prep_conf(no github)/`.
+- [LITE_5E_RULES.md](../../LITE_5E_RULES.md) — Streamlined Lite 5e gameplay manual.
+- [README.md](../../README.md) — Public project homepage, benchmarks, setup, and citations.
+
+### Source Package (`src/`)
+- **Agents (`src/agents/`):** [__init__.py](../../src/agents/__init__.py) &bull; [base.py](../../src/agents/base.py) &bull; [arbiter_agent.py](../../src/agents/arbiter_agent.py) &bull; [campaign_agent.py](../../src/agents/campaign_agent.py) &bull; [character_agent.py](../../src/agents/character_agent.py) &bull; [narrator_agent.py](../../src/agents/narrator_agent.py) &bull; [quest_architect_agent.py](../../src/agents/quest_architect_agent.py) &bull; [quest_cartographer_agent.py](../../src/agents/quest_cartographer_agent.py)
+- **Engine (`src/engine/`):** [startup.py](../../src/engine/startup.py) &bull; [game_loop.py](../../src/engine/game_loop.py)
+- **Logic (`src/logic/`):** [rules_engine.py](../../src/logic/rules_engine.py) &bull; [combat_manager.py](../../src/logic/combat_manager.py) &bull; [dice_roller.py](../../src/logic/dice_roller.py) &bull; [enemy_ai.py](../../src/logic/enemy_ai.py) &bull; [enemy_factory.py](../../src/logic/enemy_factory.py) &bull; [time_manager.py](../../src/logic/time_manager.py) &bull; [abilities.py](../../src/logic/abilities.py) *(reserved 1-line placeholder)*
+- **Models (`src/models/`):** [character.py](../../src/models/character.py) &bull; [game_state.py](../../src/models/game_state.py) &bull; [toon_converter.py](../../src/models/toon_converter.py)
+- **Router (`src/router/`):** [intent_router.py](../../src/router/intent_router.py) &bull; [intents.py](../../src/router/intents.py) &bull; [exploration_router.py](../../src/router/exploration_router.py)
+- **Services (`src/services/`):** [llm_service.py](../../src/services/llm_service.py) &bull; [data_manager.py](../../src/services/data_manager.py) &bull; [quest_loader.py](../../src/services/quest_loader.py) &bull; [rag_service.py](../../src/services/rag_service.py) *(reserved 1-line placeholder)*
+- **UI (`src/ui/`):** [menu.py](../../src/ui/menu.py) &bull; [dashboard.py](../../src/ui/dashboard.py) &bull; [exploration_ui.py](../../src/ui/exploration_ui.py) &bull; [character_sheet.py](../../src/ui/character_sheet.py)
+
+### Data Assets (`data/`)
+- **Active State:** [campaign_active.json](../../data/active/campaign_active.json) &bull; [campaign_log.txt](../../data/active/campaign_log.txt) &bull; [world_lore.txt](../../data/active/world_lore.txt)
+- **Config & Bestiary:** [settings.json](../../data/config/settings.json) &bull; [settings_backup.json](../../data/config/settings_backup.json) &bull; [bestiary.json](../../data/config/bestiary.json)
+- **Premade Characters:** [fighter.json](../../data/premade/characters/fighter.json) &bull; [mage.json](../../data/premade/characters/mage.json) &bull; [cleric.json](../../data/premade/characters/cleric.json) &bull; [paladin.json](../../data/premade/characters/paladin.json)
+- **Premade Lore:** [classic_fantasy.txt](../../data/premade/lore/classic_fantasy.txt) &bull; [cyberpunk.txt](../../data/premade/lore/cyberpunk.txt) &bull; [dark_fantasy.txt](../../data/premade/lore/dark_fantasy.txt) &bull; [thai_mythology.txt](../../data/premade/lore/thai_mythology.txt)
+- **Quests:** [sample_dungeon.json](../../data/quests/sample_dungeon.json) &bull; [forgotten_shrine.json](../../data/quests/forgotten_shrine.json) &bull; [whispering_jungle.json](../../data/quests/whispering_jungle.json) &bull; [hub.json](../../data/quests/hub.json) &bull; [_fallback_template.json](../../data/quests/_fallback_template.json)
+
+### Diagrams, Docs & Archives
+- **Draw.io Diagrams (`diagrams/`):** [module_boundaries.drawio.xml](../../diagrams/module_boundaries.drawio.xml) &bull; [combat_engine_flowchart.drawio.xml](../../diagrams/combat_engine_flowchart.drawio.xml) &bull; [exploration_engine_flowchart.drawio.xml](../../diagrams/exploration_engine_flowchart.drawio.xml) &bull; [resolve_attack_flowchart.drawio.xml](../../diagrams/resolve_attack_flowchart.drawio.xml) &bull; [start_game_flowchart.drawio.xml](../../diagrams/start_game_flowchart.drawio.xml) &bull; [system_class_diagram.drawio.xml](../../diagrams/system_class_diagram.drawio.xml) &bull; [system_diagram.drawio](../../diagrams/system_diagram.drawio)
+- **IEEE iSAI-NLP 2026 (`docs/conference/`):** [IEEE_Paper39_Final_Manuscript.pdf](../conference/IEEE_Paper39_Final_Manuscript.pdf) &bull; [IEEE_Paper39_Responses_to_Reviewers.pdf](../conference/IEEE_Paper39_Responses_to_Reviewers.pdf) &bull; [iSAI-NLP_39_Certificate.pdf](../conference/iSAI-NLP_39_Certificate.pdf) &bull; [iSAI-NLP_39_Certificate.jpg](../conference/iSAI-NLP_39_Certificate.jpg) &bull; [39-presentation.pdf](../conference/39-presentation.pdf) &bull; [39-presentation.pptx](../conference/39-presentation.pptx) &bull; [iSAI_NLP_2026_Speaking_Script_and_QA_Defense.md](../conference/iSAI_NLP_2026_Speaking_Script_and_QA_Defense.md) &bull; [iSAI_NLP_2026_Stage_Script_and_QA_Booklet.pdf](../conference/iSAI_NLP_2026_Stage_Script_and_QA_Booklet.pdf)
+- **Thesis Docs (`docs/`):** [Senior Thesis Report (TH)](../อ.โซ่-อ.ปอ-AI%20DM-FinalSenior.pdf) &bull; [Thesis_Final.pdf](../Thesis_Final.pdf) &bull; [65340500046_Poster.pdf](../65340500046_Poster.pdf) &bull; [Implementation Report (TH)](../รายงานการดำเนินงาน_DUALPATH_CORE.pdf)
+- **Historical Archive (`archive/`):** [old_docs/](../../archive/old_docs) &bull; [phase2_demo/](../../archive/phase2_demo) ([demo_day.py](../../archive/phase2_demo/demo_day.py)) &bull; [progress_2/](../../archive/progress_2) &bull; [references/](../../archive/references)
+
+---
+
+## 2. Evaluation Suites & Blind Playtests
+
+### A. 90-Scenario System Suite (`evaluation/system_suite/`)
+- Generator: [generate_master_suite.py](../../evaluation/system_suite/generate_master_suite.py) -> builds [master_scenario_suite.json](../../evaluation/system_suite/master_scenario_suite.json) (`90` scenarios across Categories `A`–`H` = `360` checks).
+- Runner: [comprehensive_runner.py](../../evaluation/system_suite/comprehensive_runner.py) — runs deterministic `unittest.mock` seeds, captures per-category CSVs, latency reports, `trace_log.json`, and baseline comparison (`architecture_run_2026-05-21_06-09-33` `98.6%` vs `baseline_run_2026-05-21_06-15-05` `46.0%`).
+- Diagnostics: [error_analyzer.py](../../evaluation/system_suite/error_analyzer.py) — classifies trace logs into severity-tagged failure buckets.
+- Legacy combat benchmark: [evaluation_runner.py](../../evaluation/combat/evaluation_runner.py) &bull; [scenario_suite.json](../../evaluation/combat/scenario_suite.json).
+
+### B. Blind A/B Human Pilot Logs (`playtest/`)
+- [20260514_01_causal_victory.txt](../../playtest/20260514_01_causal_victory.txt)
+- [20260528_02_veteran_victory.txt](../../playtest/20260528_02_veteran_victory.txt)
+- [20260528_03_causal_victory.txt](../../playtest/20260528_03_causal_victory.txt)
+- [20260528_04_tactical_defeat.txt](../../playtest/20260528_04_tactical_defeat.txt)
+- [20260528_05_tactical_victory.txt](../../playtest/20260528_05_tactical_victory.txt)
+- [20260528_06_veteran_victory.txt](../../playtest/20260528_06_veteran_victory.txt)
+
+---
+
+## 3. Automated Test Suite (`tests/`, 98 `pytest` Cases)
+
+Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
+
+| Test File | What It Verifies |
+| :--- | :--- |
+| [test_abilities.py](../../tests/test_abilities.py) | `Pray` charges, combo `Pray + Attack`, `Smite` on hit, combo early break |
+| [test_auto_loot.py](../../tests/test_auto_loot.py) | Enemy inventory transfer and clearing on `VICTORY` |
+| [test_consumables.py](../../tests/test_consumables.py), [test_consumables2.py](../../tests/test_consumables2.py) | `USE` item grounding, healing, cure, self-damage |
+| [test_debug_mode.py](../../tests/test_debug_mode.py) | Verbose math trace & `DEBUG_MODE` toggle |
+| [test_dynamic_items.py](../../tests/test_dynamic_items.py) | Path B item consumption via `consumed_item` |
+| [test_exploration_router.py](../../tests/test_exploration_router.py) | Regex intent router, `QuestLoader`, `visited` vs `cleared`, REST/MOVE guardrails |
+| [test_flee.py](../../tests/test_flee.py) | Contested `Flee` roll & zone proximity bonuses |
+| [test_pacified.py](../../tests/test_pacified.py) | `PACIFIED` condition handling in `EnemyAI` and victory loop |
+| [test_persistence.py](../../tests/test_persistence.py) | `DataManager` JSON save/load roundtrip and state migration |
+| [test_prologue.py](../../tests/test_prologue.py) | `LLMService.generate_prologue()` beat output |
+| [test_puzzle_and_enemies.py](../../tests/test_puzzle_and_enemies.py) | `EnemyFactory` scaling, `required_item` / `grants_item`, `PUZZLE_ATTEMPT`, schema checks |
+| [test_quest_generation.py](../../tests/test_quest_generation.py) | 7-layer quest schema validation, BFS reachability, fallback loading |
+| [test_toon_bidirectional.py](../../tests/test_toon_bidirectional.py) | `TOONConverter.decode()` edge cases (`null`, booleans, ints, arrays) |
+| [test_mock.py](../../tests/test_mock.py), [test_wraps.py](../../tests/test_wraps.py) | Small standalone `unittest.mock` utility snippets (no `def test_*` functions) |

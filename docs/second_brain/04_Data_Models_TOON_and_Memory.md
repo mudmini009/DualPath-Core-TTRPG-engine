@@ -1,0 +1,143 @@
+# 04 — Data Models, TOON & Memory
+
+[&larr; 03 Rules & Math Engine](./03_Rules_Engine_and_Combat_Math.md) &bull; [Hub](./README.md) &bull; [05 Code Atlas, Tests & Eval &rarr;](./05_Code_Atlas_Tests_and_Eval.md)
+
+Linked Code: [src/models/](../../src/models) &bull; [src/services/data_manager.py](../../src/services/data_manager.py) &bull; [src/services/quest_loader.py](../../src/services/quest_loader.py) &bull; [data/](../../data)
+
+---
+
+## 1. Core Domain Models (`src/models/`)
+
+### A. Enums & Dataclasses ([character.py](../../src/models/character.py), [game_state.py](../../src/models/game_state.py))
+
+```mermaid
+classDiagram
+    class Stat {
+        <<enumeration>>
+        PHYS
+        MENT
+        SOC
+    }
+    class Zone {
+        <<enumeration>>
+        NEAR
+        MID
+        FAR
+    }
+    class Condition {
+        <<enumeration>>
+        NORMAL
+        UNCONSCIOUS
+        DEAD
+        RESTRAINED
+        PRONE
+        BLINDED
+        STUNNED
+        PACIFIED
+    }
+    class RechargeType {
+        <<enumeration>>
+        SHORT_REST
+        LONG_REST
+    }
+    class Ability {
+        +str name
+        +RechargeType recharge_type
+        +int max_uses
+        +int current_uses
+        +to_dict() Dict
+    }
+    class Character {
+        +str id
+        +str name
+        +str role
+        +int hp
+        +int max_hp
+        +int ac
+        +Dict~Stat,int~ stats
+        +Zone zone
+        +List~str~ inventory
+        +Condition condition
+        +List~Ability~ abilities
+        +str lore
+        +str title
+        +str stat_justification
+        +bool has_acted
+        +bool has_moved
+        +reset_turn()
+        +take_damage(amount)
+        +to_dict() Dict
+        +get_health_status() str
+    }
+    Character "1" *-- "*" Ability
+    Character --> Stat
+    Character --> Zone
+    Character --> Condition
+    Ability --> RechargeType
+```
+
+- **`take_damage(amount)` (`lines 69–75`):** Clamps `hp >= 0`. Transitions `condition` to `UNCONSCIOUS` when `hp == 0` unless already `DEAD`.
+- **`get_health_status()` (`lines 101–111`):** Masks exact enemy HP for the HUD and Narrator (`Unscathed` `100%`, `Scratched` `>75%`, `Injured` `>50%`, `Wounded` `>25%`, `Critical` `>0%`, `Dead` `0%`).
+- **`GameState` ([game_state.py](../../src/models/game_state.py)):** Lightweight dataclass holding `players`, `enemies`, `turn_count`, and `logs` (live runtime loops manage `global_state` dicts + memory deques via `DataManager`).
+
+---
+
+## 2. Bidirectional TOON Protocol ([toon_converter.py](../../src/models/toon_converter.py))
+
+TOON (**Token-Oriented Object Notation**) compresses LLM context prompts by **54.6%** per combat round (`320` -> `145` tokens in paper evaluation) and replaces fragile multi-line JSON responses with deterministic single-line `key:value|key2:value2` pipes.
+
+### Encoder (`TOONConverter.convert(players, enemies, global_state)`)
+Produces three structured sections:
+```text
+world{day,hour,phase,turn,combat}:
+  1,8,Morning,3,True
+
+players[1]{id,name,role,hp,zone,phys,ment,soc,title,abilities,items}:
+  p1,Valen,Fighter,20/20,NEAR,+3,+0,-1,The Iron Shield,[Second Wind(1/1)],[Longsword|Healing Potion]
+
+enemies[1]{id,name,hp,zone,condition}:
+  e1,Goblin,8/8(Unscathed),NEAR,NORMAL
+```
+*Sanitization rule:* replaces `,` with `;` in `title` and uses `|` inside `[...]` lists so CSV columns never break.
+
+### Decoder (`TOONConverter.decode(toon_string)`)
+Parses `1`-line LLM outputs from Routers, Arbiter, Character, Campaign, and Quest Agents:
+- Strips accidental ```` ```text ```` / ```` ``` ```` wrappers.
+- Splits by `|`, splits each pair on the first `:`, lowercases keys, and strips quotes.
+- Coerces values: `null` / empty -> `None`, `true`/`false` -> `bool`, `.isdigit()` -> `int`, `[a, b]` -> Python `list`.
+
+---
+
+## 3. Persistence, Atomic Saves & Dual-Track Memory ([data_manager.py](../../src/services/data_manager.py))
+
+### Dual-Track $O(1)$ Memory + Static RAG
+1. **`combat_memory` (`collections.deque(maxlen=10)`):** Holds raw recent combat events during an encounter. Flushed upon `VICTORY` via **Context Collapse** (`NarratorAgent.summarize_combat`).
+2. **`story_memory` (`collections.deque(maxlen=5)`):** Holds high-level campaign beats (`[PROLOGUE]` + one-sentence combat summaries).
+3. **Static Lore (`data/active/world_lore.txt`):** Read via `DataManager.load_lore()` and appended incrementally on first visit to quest nodes by `QuestLoader.append_lore()`.
+
+### Atomic Parity (`save_game` + `flush_log`)
+- `DataManager.append_to_log()` and `append_phase_header()` buffer log lines in `DataManager._log_buffer`.
+- `save_game()` preserves any existing `quest_states`, writes JSON with `f.flush()` + `os.fsync(f.fileno())`, and immediately calls `flush_log()` (also `os.fsync`-ed) to guarantee **100% atomic parity** between [campaign_active.json](../../data/active/campaign_active.json) and [campaign_log.txt](../../data/active/campaign_log.txt).
+- **Backward Compatibility:** `load_game()` injects missing `global_state` keys (`current_phase`, `current_quest_id`, `current_node_id`) for legacy saves.
+
+### Template-vs-Instance Quest Separation ([quest_loader.py](../../src/services/quest_loader.py))
+- Master templates under [data/quests/](../../data/quests) are **read-only during exploration**.
+- Player progress (`visited`, `cleared`) lives strictly inside `campaign_active.json["quest_states"][quest_id]` via `save_quest_state()` / `load_quest_state()`.
+- Protected quests (`sample_dungeon`, `hub`, `_fallback_template`, `forgotten_shrine`, `whispering_jungle`) cannot be deleted by `QuestLoader.delete_quest()`; underscore files (`_fallback_template.json`, `hub`) are excluded from `list_available_quests()`.
+
+---
+
+## 4. Configuration & Data Schemas ([data/](../../data))
+
+### Runtime Config ([data/config/settings.json](../../data/config/settings.json))
+Self-heals automatically in `DataManager.load_settings()` from [settings_backup.json](../../data/config/settings_backup.json) or Python defaults:
+- `memory`: `max_combat_events` (`10`), `max_story_events` (`5`)
+- `engine`: `debug_mode` (`true`), `default_dc` (`10`), `fuzzy_match_cutoff` (`0.4`), `cinematic_print` (`true`)
+- `exploration`: `quest_board_size` (`3`), `default_puzzle_dc` (`14`), `auto_generate_quests` (`true`), `max_quest_gen_retries` (`2`), `smart_exploration_router` (`true`)
+- `llm`: `arbiter_model` (`"gemini-2.5-flash-lite"`), `narrator_model` (`"gemini-2.5-flash-lite"`), `arbiter_temperature` (`0.3`), `narrator_temperature` (`0.7`)
+
+### Data Directory Layout
+- **Bestiary ([data/config/bestiary.json](../../data/config/bestiary.json)):** Fixed stats/AC/inventory for legacy tags (`goblin`, `bandit`, `skeleton`, `wolf`, `cultist`, `goblin_ambusher`, `mine_boss`).
+- **Premade Characters ([data/premade/characters/](../../data/premade/characters)):** `fighter.json`, `mage.json`, `cleric.json`, `paladin.json` (plus `rogue` and `ranger` code templates in `startup.py`).
+- **Premade Lore ([data/premade/lore/](../../data/premade/lore)):** `classic_fantasy.txt`, `cyberpunk.txt`, `dark_fantasy.txt`, `thai_mythology.txt`.
+- **Quests ([data/quests/](../../data/quests)):** Node graphs (`entrance_node`, `nodes` with `node_id`, `name`, `base_description`, `connected_to`, `event_type`, `visited`, `cleared`, `grants_item`, `required_item`, `enemy_tag` / `enemy_archetype`, `puzzle_obstacle`, `puzzle_base_dc`, `lore_fragment`).

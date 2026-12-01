@@ -1,0 +1,84 @@
+# 02 — Agents, Routers & Prompts
+
+[&larr; 01 Flows & Loops](./01_Execution_Flows_and_Loops.md) &bull; [Hub](./README.md) &bull; [03 Rules & Math Engine &rarr;](./03_Rules_Engine_and_Combat_Math.md)
+
+Linked Code: [src/agents/](../../src/agents) &bull; [src/services/llm_service.py](../../src/services/llm_service.py) &bull; [src/router/intent_router.py](../../src/router/intent_router.py) &bull; [src/router/exploration_router.py](../../src/router/exploration_router.py)
+
+---
+
+## 1. Agent Plumbing: `BaseLLMProvider` & `LLMService` Façade
+
+```mermaid
+classDiagram
+    class LLMService {
+        -_arbiter: ArbiterAgent
+        -_narrator: NarratorAgent
+        -_campaign: CampaignAgent
+        -_character: CharacterAgent
+        -_quest_architect: QuestArchitectAgent
+        -_quest_cartographer: QuestCartographerAgent
+    }
+    class BaseLLMProvider {
+        +model: GenerativeModel (arbiter_temp=0.3, text/plain)
+        +narrator_model: GenerativeModel (narrator_temp=0.7)
+    }
+    BaseLLMProvider <|-- ArbiterAgent
+    BaseLLMProvider <|-- NarratorAgent
+    BaseLLMProvider <|-- CampaignAgent
+    BaseLLMProvider <|-- CharacterAgent
+    BaseLLMProvider <|-- QuestArchitectAgent
+    BaseLLMProvider <|-- QuestCartographerAgent
+    LLMService *-- ArbiterAgent
+    LLMService *-- NarratorAgent
+    LLMService *-- CampaignAgent
+    LLMService *-- CharacterAgent
+    LLMService *-- QuestArchitectAgent
+    LLMService *-- QuestCartographerAgent
+```
+
+### How Configuration Works ([base.py](../../src/agents/base.py))
+- Loads `GEMINI_API_KEY` via `load_dotenv()`. Raises `ValueError` immediately if unset.
+- Reads [data/config/settings.json](../../data/config/settings.json) `llm` block (`arbiter_model`, `narrator_model`, `arbiter_temperature` default `0.3`, `narrator_temperature` default `0.7`).
+- Instantiates two `google.generativeai.GenerativeModel` handles per agent instance:
+  - `self.model`: uses `arbiter_temperature` (`0.3` in `settings.json`) and `response_mime_type: "text/plain"` for strict pipe-delimited TOON responses.
+  - `self.narrator_model`: uses `narrator_temperature` (`0.7` in `settings.json`) for open-ended prose narration.
+
+> [!IMPORTANT]
+> **Hardcoded Router Models Gotcha:** The two frontend routers ([intent_router.py](../../src/router/intent_router.py#L31) and [exploration_router.py](../../src/router/exploration_router.py#L146)) instantiate their own `genai.GenerativeModel` with hardcoded `MODEL_NAME = "gemini-2.5-flash-lite"` and `temperature = 0.1` instead of inheriting `BaseLLMProvider` or reading `settings.json["llm"]["arbiter_model"]`. If you change models later, update those two files too!
+
+---
+
+## 2. Runtime Module & Prompt Inventory
+
+### A. Frontend Two-Pass Routers (`src/router/`)
+
+| Module / Function | Model / Temp | Pass Structure | Input -> Output Schema | Fallback / Guardrail |
+| :--- | :--- | :--- | :--- | :--- |
+| [intent_router.py](../../src/router/intent_router.py) :: `classify_intent` | `gemini-2.5-flash-lite` (`T=0.1`) | LLM classification into TOON | `(user_input, TOON state)` -> 1-line TOON (`type:FIXED`, `FIXED_COMBO`, or `CREATIVE`) | Greedy multi-actions ("attack 3 times") are explicitly shunted to `type:CREATIVE` for `ArbiterAgent` denial |
+| [exploration_router.py](../../src/router/exploration_router.py) :: `classify_exploration_intent` | Pure Python Regex (`0 ms`, `0` tokens) | Pass 1 | `user_input` -> `{type, raw_target}` (`MOVE`, `LOOK`, `REST`, `STATUS`, `INVENTORY`, `EXIT_HUB`, `QUIT`, `UNKNOWN`) | `_STATUS_KEYWORDS` excludes `inventory`; `_EXIT_HUB_KEYWORDS` requires multi-word phrases (`leave dungeon`, `return to guild`) |
+| [exploration_router.py](../../src/router/exploration_router.py) :: `classify_exploration_intent_smart` | `gemini-2.5-flash-lite` (`T=0.1`) | Pass 1 -> Pass 2 -> Pass 3 | Unknown text + `available_exits` list -> `type:MOVE\|target:<Exit>` -> `PUZZLE_ATTEMPT` if in uncleared puzzle node | Controlled by `exploration.smart_exploration_router`; degrades silently to regex `UNKNOWN` on API failure |
+
+### B. Specialized `BaseLLMProvider` Agents (`src/agents/`)
+
+| Agent Class | Methods | Generative Handle Used | Output Format & Guardrails |
+| :--- | :--- | :--- | :--- |
+| [ArbiterAgent](../../src/agents/arbiter_agent.py) | `get_creative_judgment()`<br>`categorize_item()`<br>`judge_puzzle_attempt()` | `self.model` (`arbiter_temperature: 0.3`) | Returns 1-line TOON decoded by `TOONConverter.decode()`. `get_creative_judgment` enforces Lore Synergy (-3 to -5 DC), inventory check, 6s Action Economy cap, optional `on_success_condition` + `consumed_item`. Defaults safely to `allowed:False, dc:99` on error (`allowed:True, modified_dc:base_dc` for puzzle timeout fallback). |
+| [NarratorAgent](../../src/agents/narrator_agent.py) | `narrate_result()`<br>`narrate_combat_round()`<br>`summarize_combat()`<br>`narrate_room_entry()`<br>`narrate_exploration_look()`<br>`narrate_encounter_start()`<br>`narrate_node_cleared()`<br>`narrate_hub_welcome()` | `self.narrator_model` (`narrator_temperature: 0.7`) | Translates locked mechanical logs into second-person prose without numbers. Exploration methods resolve exit `node_id`s to display names via `quest_data` so raw IDs like `node_02` never leak. `narrate_node_cleared` branches prompts cleanly on `cleared_by="combat"` vs `"puzzle"`. |
+| [CampaignAgent](../../src/agents/campaign_agent.py) | `generate_recap()`<br>`generate_prologue()` | `generate_recap`: `self.narrator_model`<br>`generate_prologue`: `self.model` | `generate_recap` slices `log_lines[-50:]` to cap context length. `generate_prologue` emits TOON `prologue:...\|enemy_type:...` enforcing 3 beats ending at Guild arrival; writes tracebacks to `data/error_log.txt` if an exception occurs. |
+| [CharacterAgent](../../src/agents/character_agent.py) | `generate_narrative_profile()`<br>`expand_world_lore()` | `generate_narrative_profile`: `self.model`<br>`expand_world_lore`: `self.narrator_model` | Bio classifier picks `archetype_tag` from `{fighter, mage, rogue, cleric, ranger, paladin}` + cosmetic fields (zero numeric stats); `expand_world_lore` forces 4 exact `###` headings (`Atmosphere & Setting`, `Key Factions`, `Magic & Technology`, `Looming Threat`). |
+| [QuestArchitectAgent](../../src/agents/quest_architect_agent.py) | `generate_quest_board()` | `self.model` (`arbiter_temperature: 0.3`) | Up to 2 attempts to output multi-line TOON quest hooks (`quest_id`, `name`, `description`, `theme`, `enemy_tags`, `num_nodes` 3–5). Clamps `enemy_tags` strictly to `bestiary_tags` and defaults invalid counts; falls back to `_FALLBACK_BOARD`. |
+| [QuestCartographerAgent](../../src/agents/quest_cartographer_agent.py) | `generate_quest_map()` | `self.model` (`arbiter_temperature: 0.3`) | Uses [sample_dungeon.json](../../data/quests/sample_dungeon.json) as one-shot reference to emit TOON node lines (`entrance_node:...` + `node:...`). Runs `_validate_quest_schema()` + BFS reachability check (`range(2)` attempts: 1 initial + 1 retry with error list), defaulting to [_fallback_template.json](../../data/quests/_fallback_template.json). |
+
+---
+
+## 3. Procedural Dungeon Validation Pipeline (`QuestCartographerAgent`)
+
+`_validate_quest_schema(quest_data, bestiary_tags)` ([quest_cartographer_agent.py](../../src/agents/quest_cartographer_agent.py#L185-L289)) enforces all 7 checks in pure Python before saving any procedural map:
+
+1. Required top-level keys (`entrance_node`, valid `nodes` dict).
+2. `entrance_node` exists inside `nodes`.
+3. Every node contains `name`, `base_description`, `connected_to`, and valid `event_type` (`safe`, `combat`, `boss`, `puzzle`).
+4. Zero dangling edges (every ID in `connected_to` exists in `nodes`).
+5. Valid enemies (`enemy_archetype` in `{minion, skirmisher, brute, boss}` if supplied, plus at least `enemy_tag` or `enemy_name` on combat/boss nodes).
+6. At least one `combat` or `boss` node exists; injects default puzzle fields (`puzzle_base_dc=14`) and missing `visited`/`cleared`/`grants_item`/`required_item` keys.
+7. **BFS Connectivity Check** from `entrance_node`: if `len(visited) < len(nodes)`, lists unreachable nodes and triggers error-feedback regeneration (attempt 2) or loads `_fallback_template.json` patched with the quest's metadata.

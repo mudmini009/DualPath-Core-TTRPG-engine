@@ -1,0 +1,120 @@
+# 03 — Rules Engine & Combat Math
+
+[&larr; 02 Agents & Routers](./02_Agents_Routers_and_Prompts.md) &bull; [Hub](./README.md) &bull; [04 Data Models, TOON & Memory &rarr;](./04_Data_Models_TOON_and_Memory.md)
+
+Linked Code: [src/logic/rules_engine.py](../../src/logic/rules_engine.py) &bull; [src/logic/dice_roller.py](../../src/logic/dice_roller.py) &bull; [src/router/intents.py](../../src/router/intents.py) &bull; [src/logic/combat_manager.py](../../src/logic/combat_manager.py) &bull; [src/logic/enemy_ai.py](../../src/logic/enemy_ai.py) &bull; [src/logic/enemy_factory.py](../../src/logic/enemy_factory.py) &bull; [src/logic/time_manager.py](../../src/logic/time_manager.py)
+
+---
+
+## 1. Dice Parser (`src/logic/dice_roller.py`)
+
+`roll(expression: str)` parses `^(\d+)?d(\d+)([+-]\d+)?$` and returns a stateless dictionary:
+- `expression`, `rolls` (list of raw die values), `modifier`, `total`
+- `is_critical`: `sides == 20 and 20 in rolls`
+- `is_fumble`: `sides == 20 and 1 in rolls`
+
+---
+
+## 2. Combat Resolution Math (`src/logic/rules_engine.py`)
+
+### A. Physical / Weapon Attack (`RulesEngine.resolve_attack`)
+
+```mermaid
+flowchart TD
+    Start["resolve_attack(attacker, target, attack_type, ability_name)"] --> Gate{"Attacker STUNNED/UNCONSCIOUS/DEAD or Target DEAD?"}
+    Gate -- Yes --> Reject["Return is_hit=False (Blocked)"]
+    Gate -- No --> Dist["Distance = abs(zone_idx(attacker) - zone_idx(target))"]
+    Dist -->|"melee & distance > 0"| FailRange["Return is_hit=False ('out of melee range')"]
+    Dist -->|"Valid Range"| Mod["tactical_bonus = +5 (target impaired) / -5 (attacker BLINDED or RESTRAINED)"]
+    Mod -->|"ranged & distance >= 2"| Disadv["Roll 1d20+bonus TWICE, take lower"]
+    Mod -->|"distance < 2 or melee"| NormalRoll["Roll 1d20+bonus ONCE"]
+    Disadv --> HitCheck{"is_crit (Nat 20) OR total >= target.ac?"}
+    NormalRoll --> HitCheck
+    HitCheck -- Miss --> MissOut["Return is_hit=False, damage=0"]
+    HitCheck -- Hit --> DmgDice["Crit doubles dice count; roll class weapon dice + stat (+ 2d8 if Smite)"]
+    DmgDice --> Mutate["Clamp >= 0 -> target.take_damage(damage) (hp = max(0, hp-dmg))"]
+```
+
+**Class Weapon & Damage Scaling Table (`resolve_attack`):**
+
+| Attacker Role | Attack Type | Stat Used | Normal Damage Dice | Critical Hit Dice | Bonus |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `Fighter` | Melee | `PHYS` | `1d8 + PHYS` | `2d8 + PHYS` | — |
+| `Paladin` | Melee | `PHYS` | `2d6 + PHYS` | `4d6 + PHYS` | `+ 2d8` radiant if `ability_name == "Smite"` *(charge spent ONLY on hit!)* |
+| `Cleric` | Melee | `PHYS` | `1d8 + PHYS` | `2d8 + PHYS` | — |
+| `Mage` | Ranged / Default | `MENT` | `1d10 + MENT` | `2d10 + MENT` | — |
+| `Mage` | Melee (`attack_type=='melee'`) | `PHYS` | `1d6 + PHYS` | `2d6 + PHYS` | — |
+| Any Other / Enemy | Melee / Default | `PHYS` | `1d6 + PHYS` | `2d6 + PHYS` | — |
+
+- **Advantage Sources (`+5` hit bonus):** Target is `STUNNED`, `RESTRAINED`, `UNCONSCIOUS`, `BLINDED`, or `PRONE`.
+- **Disadvantage Sources:** Attacker `BLINDED` or `RESTRAINED` gives **`-5`** flat modifier; non-melee `distance >= 2` rolls twice and takes the lower total.
+
+### B. Standalone Spell (`RulesEngine.resolve_spell`)
+- Always uses `Stat.MENT`, rolls `1d20 + MENT + tactical_bonus` against `target.ac` with **no** zone-distance disadvantage, and deals `1d10 + MENT` (`2d10 + MENT` on Nat 20 crit).
+
+### C. Class Abilities (`RulesEngine.resolve_ability`)
+- **`second wind` (Fighter):** Heals `1d10 + 1` HP (clamped at `user.max_hp`).
+- **`lay on hands` (Paladin):** Heals `max(1, 1d8 + user.MENT)` HP on `target` (clamped at `target.max_hp`).
+- **`pray` (Cleric):** Rolls `1d20 + MENT` vs `DC 13`. If `>= 13`, rolls `max(1, 1d8 + MENT)`: heals if `target.role` in `["Fighter", "Paladin", "Cleric", "Mage"]` or `target == user`; otherwise calls `target.take_damage(amount)` for radiant damage.
+
+### D. Tactical Flee (`RulesEngine.resolve_escape`)
+- Contested `PHYS` roll vs closest active enemy (`DEAD`, `UNCONSCIOUS`, `PACIFIED` excluded):
+  - Player: `1d20 + player.PHYS`
+  - Enemy: `1d20 + closest_enemy.PHYS + proximity_modifier`
+  - `proximity_modifier`: **`+5`** if `distance == 0` (`NEAR`-`NEAR`), **`+2`** if `distance == 1`, **`+0`** if `distance >= 2`.
+  - Success (`player_total > enemy_total`) exits combat loop immediately; failure consumes turn.
+
+### E. Consumables (`RulesEngine.use_item` / `resolve_item`)
+
+| `effect_type` | Mathematical Effect | Condition Update |
+| :--- | :--- | :--- |
+| `SMALL_HEAL` / `HEAL` | `+10` HP (clamped to `max_hp`) | Awakens `UNCONSCIOUS -> NORMAL` if `healed > 0` |
+| `BIG_HEAL` | `+25` HP (clamped to `max_hp`) | Awakens `UNCONSCIOUS -> NORMAL` if `healed > 0` |
+| `CURE` | Resets non-dead/non-unconscious condition to `NORMAL` | `condition -> NORMAL` |
+| `DAMAGE` | Deals `15` HP self-damage (`user.take_damage(15)`) | `UNCONSCIOUS` if `hp == 0` |
+| `NARRATIVE` / `NONE` | Narrative text only; no HP/condition mutation | Unchanged |
+
+---
+
+## 3. Turn Execution & Guardrails (`src/router/intents.py`)
+
+`execute_fixed_action()` + `handle_creative_intent()` enforce Python authority before touching game state:
+
+1. **Ability Pre-Execution Guard (`lines 40–66`):**
+   - Verifies named ability exists on `player.abilities` and `current_uses > 0`.
+   - Non-Smite abilities spend `1` charge immediately; `Smite` spends `1` charge only when `resolve_attack()` returns `is_hit == True` (`lines 138–143`).
+2. **Action Economy Locks (`has_moved` & `has_acted`):**
+   - `MOVE`: Allowed once per turn (`has_moved`), clamps jump distance cleanly to at most **1 adjacent zone** (`NEAR <-> MID <-> FAR`).
+   - `ATTACK`, `ABILITY`, `CAST`, `USE`: Require `not player.has_acted`.
+   - **`FIXED_COMBO`** (`game_loop.py`): Iterates `decision["action_order"]` (e.g. `["MOVE", "ATTACK"]`) in order and **breaks early** if any step returns `False`.
+3. **3-Tier Enemy Target Resolution (`_find_target`, `lines 7–34`):**
+   - Tier 1: Exact ID match (`e1`, `e2`).
+   - Tier 2: `difflib.get_close_matches(..., cutoff=settings.engine.fuzzy_match_cutoff)` (`0.4`).
+   - Tier 3: Substring match in enemy name (`Goblin`) -> fallback to first active enemy if omitted.
+4. **Inventory Self-Target & `difflib` Grounding (`USE`, `lines 231–308`):**
+   - If router emits `target:self` / `me` / `player1`, resolves first potion/heal item in `player.inventory` (or first item).
+   - Verifies existence in `player.inventory` via `difflib.get_close_matches(..., cutoff=0.4)`, then delegates item type classification to `LLMService.categorize_item(found_item)`.
+   - Blocks non-existent / phantom items (`"Sysadmin Root Key"`) deterministically.
+5. **Path B (`handle_creative_intent`, `lines 314–392`):**
+   - Calls `llm_service.get_creative_judgment(...)`.
+   - If `allowed == True`: resolves `1d20 + Stat` vs LLM-supplied `dc` (default `10`), optionally applies valid `Condition[condition_str]` enum to target character, removes fuzzy-matched `consumed_item` if lost, and calls `llm_service.narrate_result(...)`.
+   - If `allowed == False`: denies action and refunds/preserves consistency without mutating HP or items.
+
+---
+
+## 4. Enemy AI, Enemy Factory & Time Progression
+
+- **`InitiativeQueue` ([combat_manager.py](../../src/logic/combat_manager.py)):** Rolls `1d20 + PHYS` descending at combat start; `advance_turn()` skips `DEAD` / `UNCONSCIOUS` actors and increments `round_number` on wrap.
+- **`EnemyAI.take_single_turn()` ([enemy_ai.py](../../src/logic/enemy_ai.py)):**
+  - Skips if enemy is `DEAD`, `UNCONSCIOUS`, `STUNNED`, or `PACIFIED`.
+  - Picks valid targets prioritized by **same zone first**, then **lowest HP** (random tiebreak).
+  - Steps **1 zone closer** if `distance > 0`, then calls `RulesEngine.resolve_attack(enemy, target)` if `distance == 0`.
+- **`EnemyFactory.create()` ([enemy_factory.py](../../src/logic/enemy_factory.py)):** Scales enemy HP from player `max_hp` (`max(6, ceil(player.max_hp * hp_mult))`):
+  - `minion`: `0.4x`, `AC 10`, `1d4`
+  - `skirmisher`: `0.7x`, `AC 12`, `1d6`, `["rusty blade"]`
+  - `brute`: `1.2x`, `AC 11`, `1d8`, `["heavy weapon"]`
+  - `boss`: `2.5x`, `AC 14`, `2d6`, `["boss trophy", "healing potion"]`
+- **`TimeManager` ([time_manager.py](../../src/logic/time_manager.py)):**
+  - `apply_short_rest`: `+1h`, updates day/phase (`Morning 5–11`, `Afternoon 12–16`, `Evening 17–20`, `Night 21–4`), restores full `max_hp`, resets `SHORT_REST` abilities.
+  - `apply_long_rest`: `+8h`, restores full `max_hp`, resets **all** `SHORT_REST` and `LONG_REST` abilities.
+  - `advance_turn`: increments `global_state["turn_counter"]`.

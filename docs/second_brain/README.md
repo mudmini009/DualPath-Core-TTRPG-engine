@@ -1,0 +1,81 @@
+# DUALPATH-CORE — Developer Second Brain
+
+> **Repository Knowledge Base** for [main.py](../../main.py) &bull; Back to [Project README](../../README.md) &bull; Ruleset: [LITE_5E_RULES.md](../../LITE_5E_RULES.md)
+
+This **Second Brain** is the complete architectural map of `DualPath-Core-TTRPG-engine`, built to navigate the entire codebase cleanly from **Neovim**, **Obsidian**, or **GitHub** (all links use standard relative Markdown paths).
+
+---
+
+## Core Design Law (Why This Engine Exists)
+
+**LLMs never perform arithmetic and never directly mutate game state.**
+
+1. **System 1 (LLM Agents & Semantic Routers)** parses ambiguous player English (`"I dive behind the pillar and fire"`) and translates locked Python logs into second-person narrative.
+2. **System 2 (Pure Python Core)** owns `Character`, `Ability`, `global_state`, `quest_states`, inventory checks (`difflib`), dice rolls (`1d20` / `d8` / `2d6`), turn locks (`has_acted`, `has_moved`), and atomic disk persistence (`os.fsync`).
+
+---
+
+## Knowledge Vault Index
+
+| Note | Scope | Key Code Modules Linked |
+| :--- | :--- | :--- |
+| **[01 — Execution Flows & Loops](./01_Execution_Flows_and_Loops.md)** | Boot sequence, campaign setup, Hub loop, Exploration point-crawl, Combat initiative loop | [main.py](../../main.py), [startup.py](../../src/engine/startup.py), [game_loop.py](../../src/engine/game_loop.py) |
+| **[02 — Agents, Routers & Prompts](./02_Agents_Routers_and_Prompts.md)** | `BaseLLMProvider`, `LLMService` façade, all 6 agent classes, Two-Pass routers & BFS self-healing | [base.py](../../src/agents/base.py), [llm_service.py](../../src/services/llm_service.py), [intent_router.py](../../src/router/intent_router.py), [exploration_router.py](../../src/router/exploration_router.py) |
+| **[03 — Rules Engine & Combat Math](./03_Rules_Engine_and_Combat_Math.md)** | Attack/Spell/Ability/Escape/Item math, turn locks, `difflib` matching, `EnemyAI`, `EnemyFactory`, `TimeManager` | [rules_engine.py](../../src/logic/rules_engine.py), [intents.py](../../src/router/intents.py), [enemy_factory.py](../../src/logic/enemy_factory.py), [enemy_ai.py](../../src/logic/enemy_ai.py) |
+| **[04 — Data Models, TOON & Memory](./04_Data_Models_TOON_and_Memory.md)** | `Character` / `GameState` dataclasses, TOON pipe protocol, `O(1)` deques, atomic JSON/log saves & schemas | [character.py](../../src/models/character.py), [toon_converter.py](../../src/models/toon_converter.py), [data_manager.py](../../src/services/data_manager.py), [quest_loader.py](../../src/services/quest_loader.py) |
+| **[05 — Code Atlas, Tests & Evaluation](./05_Code_Atlas_Tests_and_Eval.md)** | Full clickable atlas of every file, 90-scenario eval harness, 98 pytest tests, playtests, diagrams & papers | [comprehensive_runner.py](../../evaluation/system_suite/comprehensive_runner.py), [tests/](../../tests), [diagrams/](../../diagrams), [conference/](../conference) |
+
+---
+
+## Global Runtime Architecture
+
+```mermaid
+flowchart TD
+    Entry["main.py (API Setup + Startup Menu)"] --> Startup["startup.py (New / Continue / Quick Battle)"]
+    Startup -->|"Default Campaign"| Hub["game_loop.py :: start_hub_loop"]
+    Startup -->|"mode == quick_battle"| Combat["game_loop.py :: start_combat_loop"]
+
+    Hub -->|"Board empty: auto_generate"| Architect["QuestArchitectAgent (TOON Board Stubs)"]
+    Hub -->|"Select stub quest"| Cartographer["QuestCartographerAgent + BFS Validator"]
+    Hub -->|"Enter Quest"| Explore["game_loop.py :: start_exploration_loop"]
+
+    Explore -->|"Pass 1 Regex -> Pass 2 LLM -> Pass 3 Puzzle"| ExpSwitch{"Intent Type"}
+    ExpSwitch -->|"MOVE / LOOK / REST / STATUS / INV"| QuestLogic["QuestLoader + TimeManager"]
+    ExpSwitch -->|"PUZZLE_ATTEMPT"| ArbiterPuzzle["ArbiterAgent :: judge_puzzle_attempt + d20 Roll"]
+    ExpSwitch -->|"Uncleared combat/boss node"| EnemySpawn["EnemyFactory or bestiary.json"]
+    EnemySpawn --> Combat
+
+    Combat -->|"Player Turn: InitiativeQueue"| CombatRouter["intent_router.py :: classify_intent"]
+    CombatRouter -->|"Path A: FIXED / FIXED_COMBO / FLEE"| Rules["RulesEngine + dice_roller"]
+    CombatRouter -->|"Path B: CREATIVE"| Arbiter["ArbiterAgent :: get_creative_judgment"]
+    Arbiter --> Rules
+
+    Rules -->|"State locked"| Narrator["NarratorAgent + DataManager.save_game (fsync)"]
+    Combat -->|"VICTORY"| PostCombat["Auto-Loot + summarize_combat -> Story Memory"]
+    PostCombat --> Explore
+```
+
+---
+
+## "Where Should I Edit If I Want To Change X?"
+
+| Goal | Exact File(s) to Touch | See Note |
+| :--- | :--- | :--- |
+| Change LLM models or temperatures (Arbiter / Narrator) | [data/config/settings.json](../../data/config/settings.json) & [base.py](../../src/agents/base.py) | [Note 02](./02_Agents_Routers_and_Prompts.md) |
+| Change the router LLM model (`intent_router` / `exploration_router`) | **Also edit** [intent_router.py](../../src/router/intent_router.py#L31) and [exploration_router.py](../../src/router/exploration_router.py#L146) *(hardcoded independently of `settings.json`!)* | [Note 02](./02_Agents_Routers_and_Prompts.md) |
+| Change hit/damage dice, `Flee` proximity bonuses, `Smite`, or item healing HP | [rules_engine.py](../../src/logic/rules_engine.py) | [Note 03](./03_Rules_Engine_and_Combat_Math.md) |
+| Add a new playable class / starter kit | `HARDCODED_ARCHETYPES` in [startup.py](../../src/engine/startup.py#L25), a JSON file in [data/premade/characters/](../../data/premade/characters), `valid_archetypes` in [character_agent.py](../../src/agents/character_agent.py#L29), and dice switch in [rules_engine.py](../../src/logic/rules_engine.py#L193) | [Note 01](./01_Execution_Flows_and_Loops.md), [Note 03](./03_Rules_Engine_and_Combat_Math.md) |
+| Adjust enemy HP multipliers / archetype stats | `ARCHETYPES` in [enemy_factory.py](../../src/logic/enemy_factory.py#L25) and [bestiary.json](../../data/config/bestiary.json) | [Note 03](./03_Rules_Engine_and_Combat_Math.md) |
+| Modify TOON wire protocol format or parser | [toon_converter.py](../../src/models/toon_converter.py) (`convert` and `decode`) | [Note 04](./04_Data_Models_TOON_and_Memory.md) |
+| Add a hand-crafted quest or edit the fallback map | [data/quests/](../../data/quests) ([sample_dungeon.json](../../data/quests/sample_dungeon.json), [_fallback_template.json](../../data/quests/_fallback_template.json)) + `PROTECTED_QUESTS` in [quest_loader.py](../../src/services/quest_loader.py) | [Note 04](./04_Data_Models_TOON_and_Memory.md) |
+| Modify `90`-scenario automated benchmark or baseline comparison | [generate_master_suite.py](../../evaluation/system_suite/generate_master_suite.py), [comprehensive_runner.py](../../evaluation/system_suite/comprehensive_runner.py), [error_analyzer.py](../../evaluation/system_suite/error_analyzer.py) | [Note 05](./05_Code_Atlas_Tests_and_Eval.md) |
+
+---
+
+## Critical Gotchas to Remember
+
+1. **Two Router Modules Bypass `settings.json` Model Names:** `BaseLLMProvider` reads `llm.arbiter_model` and `llm.narrator_model` from [data/config/settings.json](../../data/config/settings.json), but [intent_router.py](../../src/router/intent_router.py#L31) and [exploration_router.py](../../src/router/exploration_router.py#L146) define `"gemini-2.5-flash-lite"` directly.
+2. **Router vs. Code Model Split:** [base.py](../../src/agents/base.py#L9) imports `google.generativeai` (`0.8.6`) rather than the newer `google.genai` SDK.
+3. **Cartographer Retries:** Despite prose summaries saying "up to 3 attempts", `QuestCartographerAgent.generate_quest_map()` loops `range(2)` (1 initial generation + 1 error-feedback retry) before loading [_fallback_template.json](../../data/quests/_fallback_template.json).
+4. **Reserved Placeholder Files:** [src/logic/abilities.py](../../src/logic/abilities.py) and [src/services/rag_service.py](../../src/services/rag_service.py) are 1-line placeholders; active ability math lives in `RulesEngine.resolve_ability()` and static lore injection lives in `DataManager.load_lore()` + `QuestLoader.append_lore()`.
+5. **Evaluation Script Working Path:** [comprehensive_runner.py](../../evaluation/system_suite/comprehensive_runner.py#L49) imports `error_analyzer` directly as a sibling module, so run it as `python evaluation/system_suite/comprehensive_runner.py` rather than importing `evaluation.system_suite.comprehensive_runner` from repo root.

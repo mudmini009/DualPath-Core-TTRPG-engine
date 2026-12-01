@@ -1,4 +1,4 @@
-# Run via: conda activate ai_dm_core && pytest tests/test_toon_bidirectional.py
+# Run via: source .venv/bin/activate && pytest tests/test_toon_bidirectional.py
 import sys
 import os
 import pytest

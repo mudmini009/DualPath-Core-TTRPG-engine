@@ -130,7 +130,7 @@ To flee from combat, a player must declare their intent to escape (e.g., "I run 
 > ### ⚔️ **Fighter** (The Frontline Guardian)
 > - **Hit Points (HP):** `20` | **Armor Class (AC):** `16` (Chainmail)
 > - **Primary Attack (Melee):** Longsword $\rightarrow$ `1d8 + PHYS`
-> - **Special Class Ability:** `Second Wind` $\rightarrow$ Heals HP `1d10 + 1` (1 use / combat)
+> - **Special Class Ability:** `Second Wind` $\rightarrow$ Heals HP `1d10 + 1` (1 use / Short Rest)
 
 > ### 🛡️ **Paladin** (The Holy Crusader)
 > - **Hit Points (HP):** `20` | **Armor Class (AC):** `16` (Chainmail)
@@ -147,7 +147,7 @@ To flee from combat, a player must declare their intent to escape (e.g., "I run 
 > - **Hit Points (HP):** `15` | **Armor Class (AC):** `12` (Robes + Mage Armor)
 > - **Primary Attack (Ranged Spell):** Firebolt $\rightarrow$ `1d10 + MENT` (Ranged)
 > - **Primary Attack (Melee):** Quarterstaff $\rightarrow$ `1d6 + PHYS` (Melee - Emergency case)
-> - **Special Class Spells:** 2 uses / day (Free-form magic; the LLM Arbiter handles DC and the narrative impact)
+> - **Special Class Spells:** 2 uses / Long Rest (Free-form magic; the LLM Arbiter handles DC and the narrative impact)
 
 ---
 
@@ -188,7 +188,7 @@ Our streamlined system simplifies resting and sleeping to prioritize smooth paci
 
 ## Leveling Up
 
-(Note: Optional feature for prototype, may not be implemented yet)
+(Note: Optional design specification — not implemented in the current Python engine)
 
 - **+5 Max HP** per level.
 - **Choose between:** +1 to a Stat OR a new spell/ability use.

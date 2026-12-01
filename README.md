@@ -52,7 +52,7 @@ Across our **90-scenario automated benchmark (360 metric evaluations)**, DUALPAT
 | **Thesis Defense Slides** | [docs/Thesis_Final.pdf](./docs/Thesis_Final.pdf) | Senior thesis defense presentation deck |
 | **Academic Poster** | [docs/65340500046_Poster.pdf](./docs/65340500046_Poster.pdf) | Project showcase poster |
 | **Implementation Report (TH)** | [docs/รายงานการดำเนินงาน_DUALPATH_CORE.pdf](./docs/รายงานการดำเนินงาน_DUALPATH_CORE.pdf) | Thai technical implementation report covering source modules & Paper #39 |
-| **Architecture & Specs** | [ARCHITECTURE.md](./ARCHITECTURE.md) &bull; [LITE_5E_RULES.md](./LITE_5E_RULES.md) &bull; [FEATURE_TRACKER.md](./FEATURE_TRACKER.md) | Class architecture, Lite 5e ruleset, and milestone history |
+| **Second Brain & Rules** | [docs/second_brain/README.md](./docs/second_brain/README.md) &bull; [LITE_5E_RULES.md](./LITE_5E_RULES.md) | Linked developer Second Brain (architecture, agents, schemas, file atlas) & Lite 5e ruleset |
 
 ---
 
@@ -119,15 +119,20 @@ Conducted with 6 participants across **Casual**, **Tactician**, and **Veteran** 
    cd DualPath-Core-TTRPG-engine
    ```
 
-2. **Install dependencies**
+2. **Create a virtual environment & install dependencies**
    ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate      # On Windows: .venv\Scripts\activate
    pip install -r requirements.txt
    ```
 
 3. **Configure environment & settings**
-   - Create `.env` in the repository root (or enter the key when prompted at startup):
+   - Copy [.env.example](./.env.example) to `.env` and add your Gemini API key (or enter it when prompted on first launch):
+     ```bash
+     cp .env.example .env
+     ```
      ```env
-     GEMINI_API_KEY=your_api_key_here
+     GEMINI_API_KEY=your_gemini_api_key_here
      ```
    - Runtime settings live in [data/config/settings.json](./data/config/settings.json) (`arbiter_model`, `narrator_model`, temperatures, `max_combat_events`, `max_story_events`, `fuzzy_match_cutoff`, `smart_exploration_router`, `debug_mode`).
 
@@ -154,9 +159,8 @@ Conducted with 6 participants across **Casual**, **Tactician**, and **Veteran** 
 DualPath-Core-TTRPG-engine/
 ├── main.py                         # CLI bootstrap, .env key check, startup wizard & loop launcher
 ├── requirements.txt                # Pinned Python dependencies
-├── ARCHITECTURE.md                 # System architecture blueprint & module responsibilities
+├── .env.example                    # Template environment variables (GEMINI_API_KEY, DEBUG_MODE)
 ├── LITE_5E_RULES.md                # Tailored Lite 5e ruleset & tactical zone specification
-├── FEATURE_TRACKER.md              # Feature roadmap & completion tracker
 │
 ├── src/
 │   ├── agents/                     # Specialized LLM agent wrappers
@@ -205,6 +209,7 @@ DualPath-Core-TTRPG-engine/
 │
 ├── docs/
 │   ├── conference/                 # IEEE iSAI-NLP 2026 Paper #39 manuscript, certificate, reviews, slides & Q&A
+│   ├── second_brain/               # Interlinked codebase Second Brain (flows, agents, rules math, schemas, atlas)
 │   ├── 65340500046_Poster.pdf      # FIBO senior project poster
 │   ├── Thesis_Final.pdf            # FIBO senior defense slides
 │   ├── อ.โซ่-อ.ปอ-AI DM-FinalSenior.pdf     # Senior thesis manuscript

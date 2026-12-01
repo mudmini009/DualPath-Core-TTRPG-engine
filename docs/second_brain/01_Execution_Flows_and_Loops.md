@@ -1,0 +1,115 @@
+# 01 — Execution Flows & Loops
+
+[Hub](./README.md) &bull; **01 Flows & Loops** &bull; [02 Agents & Routers &rarr;](./02_Agents_Routers_and_Prompts.md)
+
+Linked Code: [main.py](../../main.py) &bull; [src/engine/startup.py](../../src/engine/startup.py) &bull; [src/engine/game_loop.py](../../src/engine/game_loop.py) &bull; [src/ui/menu.py](../../src/ui/menu.py)
+
+---
+
+## 1. Boot & Startup Pipeline (`main.py` -> `startup.py`)
+
+```mermaid
+flowchart LR
+    Boot["main.py :: check_api_setup()"] -->|"GEMINI_API_KEY ok"| Loop["main.py :: main()"]
+    Loop --> Start["startup.py :: run_startup()"]
+    Start -->|"1 New Campaign"| CharChoice{"Premade or Custom Bio?"}
+    CharChoice -->|"Premade JSON"| Archetype["data/premade/characters/*.json"]
+    CharChoice -->|"Custom Bio"| CharAgent["CharacterAgent :: generate_narrative_profile (T=0.3)"]
+    CharAgent --> Clamp["Python _load_archetype_math (HP/AC/Stats clamped)"]
+    Archetype --> LoreSel["Premade Lore or CharacterAgent :: expand_world_lore"]
+    Clamp --> LoreSel
+    LoreSel --> Prologue["CampaignAgent :: generate_prologue (3 Beats -> Guild)"]
+    Prologue --> SaveInit["Save campaign_active.json + Clear Log"]
+    Start -->|"2 Continue"| Cont["startup.py :: run_continue_flow -> Recap Option"]
+    Start -->|"3 Quick Battle"| QB["mode = quick_battle -> start_combat_loop"]
+    SaveInit --> Hub["mode = campaign -> start_hub_loop"]
+    Cont --> Hub
+```
+
+### Boot Details
+- **`main.py::check_api_setup()` ([main.py](../../main.py#L22-L48)):** Calls `dotenv.load_dotenv()`. If `GEMINI_API_KEY` is missing, interactively prompts the user and appends it to `.env` before entering the menu loop.
+- **`startup.py` Hybrid "Skeleton-and-Flesh" Creation ([startup.py](../../src/engine/startup.py#L25-L102)):**
+  - During custom character creation (`_generate_custom_character`), the LLM supplies narrative flesh (`archetype_tag`, suggested `name`, `dynamic_title`, `lore`, `stat_justification`, `flavor_trinkets`) with a terminal `[1] Accept / [2] Reroll / [3] Refine` preview loop.
+  - `_load_archetype_math(archetype)` loads fixed numbers from [data/premade/characters/](../../data/premade/characters) or falls back to `HARDCODED_ARCHETYPES` (`fighter`, `mage`, `rogue`, `cleric`, `ranger`, `paladin`). The LLM can **never** choose HP, AC, stats, or ability charges.
+  - Note: Only `fighter`, `mage`, `cleric`, and `paladin` currently have premade JSON templates; `rogue` and `ranger` fall back to `HARDCODED_ARCHETYPES`.
+- **Save Files Initialized ([startup.py](../../src/engine/startup.py#L14-L19)):**
+  - `ACTIVE_FILE`: [data/active/campaign_active.json](../../data/active/campaign_active.json)
+  - `LOG_FILE`: [data/active/campaign_log.txt](../../data/active/campaign_log.txt)
+  - `ACTIVE_LORE_FILE`: [data/active/world_lore.txt](../../data/active/world_lore.txt)
+
+---
+
+## 2. Phase State Machine (`game_loop.py`)
+
+[src/engine/game_loop.py](../../src/engine/game_loop.py) contains all three runtime loops cleanly decoupled via `global_state["current_phase"]`:
+
+```mermaid
+stateDiagram-v2
+    [*] --> HUB: start_hub_loop (Guild)
+    HUB --> HUB: REST (Long Rest 8h) / STATUS / INVENTORY / QUEST BOARD
+    HUB --> EXPLORATION: Select Quest (Stubs trigger Cartographer)
+    EXPLORATION --> EXPLORATION: MOVE / LOOK / REST (Short 1h) / PUZZLE_ATTEMPT
+    EXPLORATION --> COMBAT: Enter uncleared combat or boss node
+    COMBAT --> EXPLORATION: VICTORY -> Auto-Loot + Summarize -> mark_cleared
+    COMBAT --> HUB: Quick Battle return / FLEE (combat ends)
+    EXPLORATION --> HUB: EXIT_HUB (allowed ONLY at entrance_node) or VICTORY
+    EXPLORATION --> [*]: QUIT / DEFEAT
+    COMBAT --> [*]: EXIT / DEFEAT
+```
+
+---
+
+## 3. Loop 1 — Guild Hub (`start_hub_loop`)
+
+Located at [game_loop.py](../../src/engine/game_loop.py#L784-L1001):
+
+1. Sets `current_phase="HUB"`, `current_quest_id="hub"`, `current_node_id="hub_main"`, `is_in_combat=False`.
+2. Extracts any `[PROLOGUE] ...` entry from `story_memory` and calls `llm_service.narrate_hub_welcome(...)`.
+3. Checks `available_quests = QuestLoader.list_available_quests()`. If `exploration.auto_generate_quests` is `True` and `len(available_quests) < quest_board_size` (`3` by default), calls `llm_service.generate_quest_board(...)` and saves lightweight stub quest JSONs (empty `nodes: {}` + `_meta`).
+4. Commands handled in the Hub:
+   - `rest / sleep / camp` -> `TimeManager.apply_long_rest(party, global_state)` (+8 hours, full HP, resets **all** `short_rest` and `long_rest` ability uses).
+   - `quest / board / job / mission / bounty` -> Displays quest board (`sample_dungeon` tagged pre-made; others tagged generated):
+     - Calls `data_manager.delete_quest_state(chosen_id)` so replaying a quest resets visited/cleared progress cleanly.
+     - If selected quest is a stub (`nodes` empty), calls `llm_service.generate_quest_map(...)` on-demand and overwrites `data/quests/{chosen_id}.json`.
+     - Launches `start_exploration_loop(...)`.
+     - On `"VICTORY"`, calls `QuestLoader.delete_quest(chosen_id)` (protected quests such as `sample_dungeon`, `hub`, `_fallback_template`, `forgotten_shrine`, and `whispering_jungle` are never deleted!).
+
+---
+
+## 4. Loop 2 — Point-Crawl Exploration (`start_exploration_loop`)
+
+Located at [game_loop.py](../../src/engine/game_loop.py#L358-L782):
+
+- **Template-vs-Instance Isolation:** Loads master graph from `data/quests/{quest_id}.json` via `QuestLoader.load_quest`, then overlays `data_manager.load_quest_state(quest_id)` if saved in `campaign_active.json["quest_states"]`. Master quest templates remain read-only.
+- **Visited vs. Cleared Decoupling:**
+  - `visited`: Flips `True` on first entry to a room, triggers `QuestLoader.append_lore(lore_fragment)` once (preventing infinite lore duplication on revisits), and grants `grants_item` into `player.inventory` once.
+  - `cleared`: Flips `True` *exclusively* after winning a combat node or passing a puzzle DC check. Safe rooms default to `cleared: true`.
+- **Two-Layer Navigation Guardrails:**
+  1. **Adjacency:** `QuestLoader.resolve_move_target()` strictly resolves only against `current_node["connected_to"]` (cannot teleport across non-adjacent rooms).
+  2. **Key/Item Gating:** Before moving, checks `target_node["required_item"]`; blocks movement at 0 LLM tokens if the player doesn't carry that item.
+  3. **Exit Hub Guard:** `EXIT_HUB` is permitted **only** when `current_node_id == entrance_node`.
+  4. **Rest Guard:** `get_rest_rejection_message(current_node)` blocks `REST` in uncleared `combat`, `boss`, or `puzzle` rooms; permitted rooms execute `TimeManager.apply_short_rest` (+1 hour, full HP, short-rest ability recharge).
+- **Puzzle Nodes (`PUZZLE_ATTEMPT`):** Calls `llm_service.judge_puzzle_attempt(...)` -> Python rolls `1d20 + Stat` vs `modified_dc`. On success, marks node cleared (`cleared_by="puzzle"`) and checks `QuestLoader.is_quest_complete(quest_data)`.
+- **Combat Bridge:** When moving into an uncleared `combat` or `boss` node:
+  - Uses `EnemyFactory.create(...)` if `enemy_name` + `enemy_archetype` exist on the node, or falls back to `_inject_enemy_from_bestiary(enemy_tag)` for legacy quests like [sample_dungeon.json](../../data/quests/sample_dungeon.json).
+  - Narrates cold-open via `narrate_encounter_start`, sets `is_in_combat=True`, saves game state, and calls `start_combat_loop(data_path=data_path)`.
+  - If `combat_result == "VICTORY"`, marks the node cleared, saves instance state, narrates aftermath, and checks `QuestLoader.is_quest_complete(quest_data)` (all `combat` & `boss` nodes cleared).
+
+---
+
+## 5. Loop 3 — Turn-Based Combat (`start_combat_loop`)
+
+Located at [game_loop.py](../../src/engine/game_loop.py#L32-L305):
+
+1. Initializes [InitiativeQueue](../../src/logic/combat_manager.py) (`1d20 + PHYS` descending across `party + enemies`).
+2. Active **Player** turn:
+   - Built-in instant utilities (`debug` toggles verbose math logs, `restart`, `exit`/`quit`/`q`) bypass LLM.
+   - Calls `TOONConverter.convert(party, enemies, global_state)` -> `classify_intent(user_input, toon)` ([intent_router.py](../../src/router/intent_router.py)).
+   - Routes `FIXED` (`ATTACK`, `CAST`, `ABILITY`, `MOVE`, `USE`, `FLEE`, `REST` blocked), `FIXED_COMBO` (iterates `decision["action_order"]` stopping cleanly if any step fails!), or `CREATIVE` (`handle_creative_intent`).
+3. Active **Enemy** turn:
+   - Delegates to `EnemyAI.take_single_turn(current_actor, party)` -> `narrate_combat_round(...)`.
+4. End-of-Turn Commit:
+   - `queue.advance_turn()` + `TimeManager.advance_turn(global_state)` + `data_manager.save_game(...)` (`os.fsync`).
+5. Win / Loss Check:
+   - All party down -> returns `"DEFEAT"`.
+   - All enemies `DEAD`, `UNCONSCIOUS`, or `PACIFIED` -> transfers non-empty enemy `inventory` to `party[0]` (**Auto-Loot**), calls `llm_service.summarize_combat(combat_memory)` (**Context Collapse**), appends summary to `story_memory`, clears `combat_memory`, saves, and returns `"VICTORY"`.
