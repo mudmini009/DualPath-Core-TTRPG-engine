@@ -1,27 +1,97 @@
 """
-exploration_ui.py — Terminal dashboard for the Exploration and Hub phases.
-
-Renders the current node, player health summary, available exits, and time.
-Kept separate from combat dashboard (src/ui/dashboard.py) — no modifications there.
+exploration_ui.py — Terminal HUD renderers for Exploration, Hub, Dungeon Map,
+Adventurer's Journal, and contextual Help cards.
 """
 from typing import List, Optional, Any, Dict
-from src.models.character import Character, Condition
+from src.models.character import Character, Condition, Stat
+from src.ui.theme import c, diff_badge, hp_bar, pad_right, panel, wrap_lines
 
 
 _EVENT_TYPE_BADGES = {
-    "safe":    "🟢 SAFE",
-    "combat":  "🔴 COMBAT",
-    "boss":    "💀 BOSS",
-    "puzzle":  "🟡 PUZZLE",
-    "hub":     "🏠 HUB",
+    "safe":    ("🟢 SAFE", "emerald"),
+    "combat":  ("🔴 COMBAT", "crimson"),
+    "boss":    ("💀 BOSS", "crimson"),
+    "puzzle":  ("🟡 PUZZLE", "amber"),
+    "hub":     ("🏠 HUB", "gold"),
 }
 
 _PHASE_ICONS = {
     "Morning":   "🌅",
-    "Afternoon": "☀️ ",
+    "Afternoon": "🌞",
     "Evening":   "🌇",
     "Night":     "🌙",
 }
+
+
+def _make_hp_bar(current: int, maximum: int, width: int = 10) -> str:
+    """Renders an HP bar using shared theme helpers."""
+    return hp_bar(current, maximum, width=width)
+
+
+def _format_time(global_state: Optional[Dict[str, Any]]) -> str:
+    if not global_state:
+        return ""
+    time_data = global_state.get("time", {})
+    phase = time_data.get("phase", "Morning")
+    icon = _PHASE_ICONS.get(phase, "⏰")
+    day = time_data.get("day", 1)
+    hour = time_data.get("hour", 8)
+    return f"{icon} Day {day}, {hour:02d}:00 — {phase}"
+
+
+def _format_party_line(p: Character) -> str:
+    if p.condition in [Condition.DEAD, Condition.UNCONSCIOUS]:
+        status_icon = "💀"
+    elif p.max_hp > 0 and p.hp <= p.max_hp * 0.25:
+        status_icon = "🩸"
+    elif p.max_hp > 0 and p.hp <= p.max_hp * 0.5:
+        status_icon = "⚠️"
+    else:
+        status_icon = "💚"
+
+    bar = hp_bar(p.hp, p.max_hp, width=10)
+    ac_str = c(f"AC:{p.ac}", "gold")
+    bag_str = c(f"🎒{len(p.inventory or [])}", "cyan")
+    abs_str = ""
+    if p.abilities:
+        ab_parts = [f"{a.name}({a.current_uses}/{a.max_uses})" for a in p.abilities]
+        abs_str = f"  |  {c(', '.join(ab_parts), 'violet')}"
+    return f"{status_icon} {c(p.name, 'white', 'bold')} [{p.role}] {bar} {p.hp}/{p.max_hp}  {ac_str}  {bag_str}{abs_str}"
+
+
+def _exit_status_tag(
+    target_node: Optional[dict],
+    nid: str,
+    quest_data: Optional[dict],
+    inventory: List[str],
+    previous_node_id: Optional[str] = None,
+) -> str:
+    if not target_node:
+        return c("❓ Unexplored", "slate")
+    req = target_node.get("required_item")
+    if req:
+        if req in (inventory or []):
+            lock_tag = c(f"🔑 Has '{req}'", "emerald")
+        else:
+            lock_tag = c(f"🔒 Locked ({req})", "crimson")
+        return lock_tag
+
+    tags = []
+    if nid == previous_node_id:
+        tags.append(c("↩ Back", "slate"))
+    if quest_data and nid == quest_data.get("entrance_node"):
+        tags.append(c("🚪 Entrance", "cyan"))
+
+    visited = bool(target_node.get("visited", False))
+    cleared = bool(target_node.get("cleared", False))
+    etype = target_node.get("event_type", "safe")
+    if not visited:
+        tags.append(c("❓ Unexplored", "amber"))
+    elif etype in ("combat", "boss", "puzzle") and not cleared:
+        tags.append(c("🔥 Active", "crimson"))
+    else:
+        tags.append(c("✓ Cleared", "emerald"))
+    return " · ".join(tags)
 
 
 def render_exploration_dashboard(
@@ -30,92 +100,122 @@ def render_exploration_dashboard(
     global_state: Optional[Dict[str, Any]] = None,
     quest_name: str = "",
     quest_data: Optional[Dict[str, Any]] = None,
+    previous_node_id: Optional[str] = None,
 ):
-    """
-    Renders a clean exploration-mode HUD to the terminal.
-
-    Displays:
-      - Quest + current node name + event type badge
-      - Player HP / condition summary
-      - Available exits (from connected_to)
-      - Current time phase
-    """
-    print("\n" + "─" * 52)
-
-    # ── Quest / Node Header ────────────────────────────────
+    """Renders a framed, spoiler-safe Exploration HUD with numbered exits."""
     event_type = node.get("event_type", "safe")
     if event_type in ("combat", "boss", "puzzle") and node.get("cleared", False):
-        badge = "✅ CLEARED"
+        badge_txt, badge_tone = "✅ CLEARED", "emerald"
+        frame_tone = "cyan"
     else:
-        badge = _EVENT_TYPE_BADGES.get(event_type, f"[{event_type.upper()}]")
+        badge_txt, badge_tone = _EVENT_TYPE_BADGES.get(event_type, (f"[{event_type.upper()}]", "white"))
+        frame_tone = "crimson" if event_type in ("combat", "boss") else ("amber" if event_type == "puzzle" else "cyan")
+
     node_name = node.get("name", "Unknown Location")
-    if quest_name:
-        diff = quest_data.get("difficulty") if quest_data else None
-        diff_label = f" [{str(diff).upper()}]" if diff else ""
-        print(f"  📍 {quest_name}{diff_label}")
-    print(f"  🗺️  {node_name}  {badge}")
+    diff = quest_data.get("difficulty") if quest_data else None
+    title_str = f"📍 {quest_name or node_name}"
+    subtitle_str = str(diff).upper() if diff else ""
 
-    # ── Time ──────────────────────────────────────────────
-    if global_state:
-        time_data = global_state.get("time", {})
-        phase = time_data.get("phase", "Morning")
-        icon = _PHASE_ICONS.get(phase, "⏰")
-        day = time_data.get("day", 1)
-        hour = time_data.get("hour", 8)
-        print(f"  {icon} Day {day}, {hour:02d}:00 — {phase}")
+    lines: List[str] = []
+    # Progress + Time header
+    prog_str = ""
+    if quest_data and isinstance(quest_data.get("nodes"), dict):
+        threats = [n for n in quest_data["nodes"].values() if n.get("event_type") in ("combat", "boss")]
+        cleared_t = sum(1 for n in threats if n.get("cleared", False))
+        if threats:
+            prog_str = f"  |  Cleared: {cleared_t}/{len(threats)}"
 
-    print("─" * 52)
+    time_str = _format_time(global_state)
+    lines.append(f"🧭 {c(node_name, 'white', 'bold')}   {c(badge_txt, badge_tone, 'bold')}")
+    if time_str or prog_str:
+        lines.append(c(f"{time_str}{prog_str}".strip(" |"), "slate"))
+    lines.append("---")
 
-    # ── Party Status ──────────────────────────────────────
+    # Party rows
     for p in party:
-        if p.condition in [Condition.DEAD, Condition.UNCONSCIOUS]:
-            status_icon = "💀"
-        elif p.hp <= p.max_hp * 0.25:
-            status_icon = "🩸"
-        elif p.hp <= p.max_hp * 0.5:
-            status_icon = "⚠️ "
-        else:
-            status_icon = "💚"
+        lines.append(_format_party_line(p))
+    lines.append("---")
 
-        # Abilities summary (short form)
-        abilities_str = ""
-        if p.abilities:
-            ab_parts = [f"{a.name}({a.current_uses}/{a.max_uses})" for a in p.abilities]
-            abilities_str = f"  | {', '.join(ab_parts)}"
-
-        hp_bar = _make_hp_bar(p.hp, p.max_hp, width=10)
-        print(f"  {status_icon} {p.name} [{p.role}] HP:{hp_bar} {p.hp}/{p.max_hp}{abilities_str}")
-
-    print("─" * 52)
-
-    # ── Available Exits ───────────────────────────────────
+    # Numbered exits with fog-of-war status badges
     connected = node.get("connected_to", [])
+    hero_inv = party[0].inventory if party else []
     if connected:
-        # Resolve node IDs to display names if quest_data is available
-        exit_names = []
-        for nid in connected:
-            if quest_data:
-                n = quest_data.get("nodes", {}).get(nid)
-                exit_names.append(n.get("name", nid) if n else nid)
-            else:
-                exit_names.append(nid)
-        exits_display = " | ".join(exit_names)
-        print(f"  🚪 Exits: {exits_display}")
+        lines.append(c("🚪 Exits (type number, room name, or natural speech):", "gold", "bold"))
+        for idx, nid in enumerate(connected, 1):
+            t_node = quest_data.get("nodes", {}).get(nid) if quest_data else None
+            t_name = t_node.get("name", nid) if t_node else nid
+            status_tag = _exit_status_tag(t_node, nid, quest_data, hero_inv, previous_node_id=previous_node_id)
+            lines.append(f"  {c(f'[{idx}]', 'gold', 'bold')} {pad_right(t_name, 26)} {status_tag}")
     else:
-        print(f"  🚪 Exits: None — you are at a dead end.")
+        lines.append(c("🚪 Exits: None — you are at a dead end.", "amber"))
 
-    # ── Puzzle Status (if in an active puzzle node) ────────
+    # Active puzzle callout
     if event_type == "puzzle" and not node.get("cleared", True):
         obstacle = node.get("puzzle_obstacle", "An obstacle blocks your path.")
         base_dc = node.get("puzzle_base_dc", 14)
-        print(f"  🧩 Puzzle: \"{obstacle}\"  (DC {base_dc})")
-        print(f"  💡 Describe your creative solution to proceed!")
-        print("─" * 52)
+        lines.append("---")
+        lines.append(c(f"🧩 Obstacle: \"{obstacle}\"  (Base DC {base_dc})", "amber", "bold"))
+        lines.append(c("💡 Describe how you overcome it! (Forward paths stay blocked until solved.)", "slate"))
 
-    # ── Command Hints ──────────────────────────────────────
-    print("  Commands: LOOK | MOVE [exit] | REST | STATUS | INVENTORY | JOURNAL | QUIT")
-    print("  💬 Natural language/free speech works too! Just describe what you do.")
-    print("─" * 52)
+    lines.append("---")
+    lines.append(
+        c("Actions:", "gold")
+        + " [1..N] Move | MAP | LOOK | REST | STATUS | INV | JOURNAL | HELP | QUIT"
+    )
+
+    print()
+    print(panel(title_str, lines, width=70, tone=frame_tone, subtitle=subtitle_str))
+
+
+def render_dungeon_map(quest_data: Optional[dict], current_node_id: str) -> None:
+    """
+    Renders a Fog-of-War point-crawl map of visited rooms and known adjacent exits (0 LLM calls).
+    Never reveals names of hidden/unreached rooms beyond immediate doorway neighbors.
+    """
+    if not quest_data or not isinstance(quest_data.get("nodes"), dict):
+        print(f"  {c('🗺️  No dungeon map available.', 'slate')}")
+        return
+
+    nodes = quest_data["nodes"]
+    entrance = quest_data.get("entrance_node", "")
+    lines: List[str] = []
+
+    visited_ids = [nid for nid, nd in nodes.items() if nd.get("visited") or nid == current_node_id]
+    if not visited_ids:
+        visited_ids = [current_node_id] if current_node_id in nodes else []
+
+    for nid in visited_ids:
+        nd = nodes[nid]
+        etype = nd.get("event_type", "safe")
+        here = c("★ HERE ", "gold", "bold") if nid == current_node_id else "       "
+        ent = c(" [Entrance]", "cyan") if nid == entrance else ""
+        if etype in ("combat", "boss", "puzzle") and not nd.get("cleared", False):
+            state_badge = c(f"[{etype.upper()}!]", "crimson" if etype != "puzzle" else "amber")
+        elif etype in ("combat", "boss", "puzzle"):
+            state_badge = c("[✓]", "emerald")
+        else:
+            state_badge = c("[SAFE]", "emerald")
+
+        exit_labels = []
+        for ex_id in nd.get("connected_to", []):
+            ex_nd = nodes.get(ex_id)
+            if not ex_nd:
+                continue
+            ex_name = ex_nd.get("name", ex_id)
+            if ex_nd.get("required_item"):
+                ex_name += f" 🔒({ex_nd['required_item']})"
+            elif not ex_nd.get("visited"):
+                ex_name += " (?)"
+            exit_labels.append(ex_name)
+
+        lines.append(f"{here}{c(nd.get('name', nid), 'white', 'bold')}{ent} {state_badge}")
+        lines.append(f"         {c('↳ connects to:', 'slate')} {', '.join(exit_labels) if exit_labels else 'Dead end'}")
+
+    total_nodes = len(nodes)
+    lines.append("---")
+    lines.append(c(f"Explored {len(visited_ids)}/{total_nodes} chambers  (★ Current · ? Unexplored · 🔒 Locked)", "slate"))
+    print()
+    print(panel(f"🧭 DUNGEON MAP — {quest_data.get('name', 'Quest')}", lines, width=70, tone="violet"))
 
 
 def render_hub_dashboard(
@@ -123,43 +223,35 @@ def render_hub_dashboard(
     global_state: Optional[Dict[str, Any]] = None,
     available_quests: Optional[list] = None,
 ):
-    """
-    Renders the Hub (Adventurer's Guild) HUD.
-    Shows player status, available quests, and quick commands.
-    """
-    print("\n" + "=" * 52)
-    print("  🏠 THE ADVENTURER'S GUILD — Safe Haven")
-    print("=" * 52)
+    """Renders a framed Adventurer's Guild Hub HUD."""
+    q_count = len(available_quests) if available_quests is not None else 0
+    lines: List[str] = []
 
-    # ── Time ──────────────────────────────────────────────
-    if global_state:
-        time_data = global_state.get("time", {})
-        phase = time_data.get("phase", "Morning")
-        icon = _PHASE_ICONS.get(phase, "⏰")
-        day = time_data.get("day", 1)
-        hour = time_data.get("hour", 8)
-        print(f"  {icon} Day {day}, {hour:02d}:00 — {phase}")
+    time_str = _format_time(global_state)
+    if time_str:
+        lines.append(c(time_str, "slate"))
+        lines.append("---")
 
-    print("─" * 52)
-
-    # ── Party Status ──────────────────────────────────────
     for p in party:
-        hp_bar = _make_hp_bar(p.hp, p.max_hp, width=12)
-        abilities_str = ""
+        bar = hp_bar(p.hp, p.max_hp, width=12)
+        stats = (
+            f"PHYS:{p.stats.get(Stat.PHYS, 0):+d}  "
+            f"MENT:{p.stats.get(Stat.MENT, 0):+d}  "
+            f"SOC:{p.stats.get(Stat.SOC, 0):+d}"
+        )
+        lines.append(f"👤 {c(p.name, 'white', 'bold')} [{c(p.role, 'cyan')}]   AC: {c(str(p.ac), 'gold', 'bold')}   🎒 {len(p.inventory or [])} items")
+        lines.append(f"   HP: {bar} {p.hp}/{p.max_hp}   |   {c(stats, 'slate')}")
         if p.abilities:
-            ab_parts = [f"{a.name}({a.current_uses}/{a.max_uses})" for a in p.abilities]
-            abilities_str = f"\n    Abilities: {', '.join(ab_parts)}"
-        print(f"  👤 {p.name} [{p.role}]")
-        print(f"     HP: {hp_bar} {p.hp}/{p.max_hp}{abilities_str}")
+            ab_parts = [f"{a.name} ({a.current_uses}/{a.max_uses})" for a in p.abilities]
+            lines.append(f"   ✨ Abilities: {c(' | '.join(ab_parts), 'violet')}")
 
-    print("─" * 52)
+    lines.append("---")
+    lines.append(f"📋 {c(f'QUEST BOARD: {q_count} quest(s) posted', 'gold', 'bold')}  {c('(Type QUEST to browse & embark)', 'slate')}")
+    lines.append("---")
+    lines.append(c("Commands:", "gold") + " QUEST BOARD | LOOK | REST | STATUS | INVENTORY | JOURNAL | HELP | QUIT")
 
-    # ── Quest Board UX ────────────────────────────────────
-    print("  📋 QUEST BOARD: Available! (Type 'QUEST' to view and select quests)")
-
-    print("─" * 52)
-    print("  Commands: QUEST BOARD | REST | STATUS | INVENTORY | JOURNAL | QUIT")
-    print("─" * 52)
+    print()
+    print(panel("🏠 THE ADVENTURER'S GUILD — Safe Haven", lines, width=70, tone="gold"))
 
 
 def render_journal(
@@ -168,50 +260,83 @@ def render_journal(
     global_state: Optional[Dict[str, Any]] = None,
     discovered_clues: Optional[list] = None,
 ):
-    """Renders the player's Codex & Story Journal (0 LLM calls)."""
-    print("\n" + "═" * 56)
-    print("  📖 ADVENTURER'S JOURNAL & WORLD CODEX")
-    print("═" * 56)
+    """Renders the player's Codex & Story Journal inside a framed panel (0 LLM calls)."""
+    lines: List[str] = []
 
     if world_lore:
-        print("\n  [WORLD LORE]")
-        for line in world_lore.strip().splitlines():
-            print(f"    {line}")
+        lines.append(c("[ WORLD LORE ]", "gold", "bold"))
+        for ln in wrap_lines(world_lore, width=64):
+            lines.append(c(ln, "gold", "bold") if ln.startswith("#") else f"  {ln}")
 
     origin = ""
     if isinstance(global_state, dict):
         origin = str(global_state.get("prologue_summary", "") or "").strip()
     if origin:
-        print("\n  [ORIGIN PROLOGUE]")
-        for p_line in origin.replace("\\n", "\n").splitlines():
-            if p_line.strip():
-                print(f"    {p_line.strip()}")
+        if lines:
+            lines.append("---")
+        lines.append(c("[ ORIGIN PROLOGUE ]", "amber", "bold"))
+        for ln in wrap_lines(origin, width=64):
+            lines.append(f"  {ln}")
 
     beats = [
         str(e).strip() for e in (list(story_memory) if story_memory else [])
         if str(e).strip() and not str(e).startswith("[PROLOGUE] ")
     ]
+    if lines:
+        lines.append("---")
     if beats:
-        print(f"\n  [RECENT STORY BEATS ({len(beats)})]")
-        for b in beats[-10:]:
-            print(f"    • {b}")
+        lines.append(c(f"[ RECENT STORY BEATS ({len(beats)}) ]", "cyan", "bold"))
+        for b in beats[-12:]:
+            for idx, ln in enumerate(wrap_lines(b, width=62)):
+                prefix = "  • " if idx == 0 else "    "
+                lines.append(f"{prefix}{ln}")
     else:
-        print("\n  [RECENT STORY BEATS]")
-        print("    • No major milestones recorded yet.")
+        lines.append(c("[ RECENT STORY BEATS ]", "cyan", "bold"))
+        lines.append("  • No major milestones recorded yet.")
 
     if discovered_clues:
-        print(f"\n  [ACTIVE DUNGEON CLUES ({len(discovered_clues)})]")
-        for c in discovered_clues:
-            print(f"    📜 {c}")
+        lines.append("---")
+        lines.append(c(f"[ ACTIVE DUNGEON CLUES ({len(discovered_clues)}) ]", "emerald", "bold"))
+        for clue in discovered_clues:
+            for idx, ln in enumerate(wrap_lines(str(clue), width=62)):
+                prefix = "  📜 " if idx == 0 else "     "
+                lines.append(f"{prefix}{ln}")
 
-    print("═" * 56)
+    print()
+    print(panel("📖 ADVENTURER'S JOURNAL & WORLD CODEX", lines, width=70, tone="cyan"))
 
 
-def _make_hp_bar(current: int, maximum: int, width: int = 10) -> str:
-    """Renders an ASCII HP bar: [████░░░░░░]"""
-    if maximum <= 0:
-        return "[" + "?" * width + "]"
-    ratio = max(0.0, min(1.0, current / maximum))
-    filled = int(round(ratio * width))
-    empty = width - filled
-    return "[" + "█" * filled + "░" * empty + "]"
+def render_help(mode: str = "exploration") -> None:
+    """Renders a crisp command & natural-language guide for the current phase."""
+    m = mode.lower()
+    if m == "combat":
+        title = "🔱 COMBAT HELP"
+        lines = [
+            f"{c('Attack / Spell:', 'gold')}  \"attack e2\", \"shoot goblin 2\", \"cast fireball on e1\"",
+            f"{c('Class Skills:', 'gold')}    \"use Second Wind\", \"cast Smite on e1\", \"Lay on Hands\", \"Pray\"",
+            f"{c('Items / Bombs:', 'gold')}   \"drink healing potion\", \"throw bomb at e2\"",
+            f"{c('Positioning:', 'gold')}     \"move MID\" / \"advance NEAR\" / \"fall back FAR\" (1 zone/turn)",
+            f"{c('Combo Action:', 'gold')}    \"move MID and throw dagger at e1\"",
+            f"{c('Creative Stunt:', 'gold')}  Any improvised tabletop idea (Arbiter sets DC & stat!)",
+            f"{c('Other:', 'gold')}           \"flee\" (contested PHYS) · \"debug\" (math trace) · \"quit\" (saves fight)",
+        ]
+    elif m == "hub":
+        title = "🏠 GUILDHALL HELP"
+        lines = [
+            f"{c('Quests:', 'gold')}     \"quest\" / \"quest board\" -> Pick Easy / Normal / Hard / Deadly runs",
+            f"{c('Long Rest:', 'gold')}  \"rest\" -> Restores full HP + all Short & Long Rest abilities (+8h)",
+            f"{c('Look:', 'gold')}       \"look\" -> Survey the Guildhall",
+            f"{c('Inspect:', 'gold')}    \"status\" | \"inventory\" | \"journal\" (Lore + Prologue + Story Beats)",
+            f"{c('Quit:', 'gold')}       \"quit\" -> Saves progress cleanly",
+        ]
+    else:
+        title = "🧭 EXPLORATION HELP"
+        lines = [
+            f"{c('Move Fast:', 'gold')}  Type exit number [1], [2], exit name, or \"go forward\" / \"go back\"",
+            f"{c('Map:', 'gold')}        \"map\" -> View Fog-of-War map of explored chambers & locked doors",
+            f"{c('Puzzles:', 'gold')}    Describe how your hero tackles the obstacle creatively!",
+            f"{c('Look/Rest:', 'gold')}  \"look\" (free hint) · \"rest\" (Short Rest in SAFE rooms only, +1h)",
+            f"{c('Codex/UI:', 'gold')}   \"status\" | \"inventory\" | \"journal\" (clues!) | \"hub\" (at Entrance) | \"quit\"",
+        ]
+    print()
+    print(panel(title, lines, width=72, tone="cyan"))

@@ -10,16 +10,16 @@ Exported:
   - render_character_sheet()
   - render_world_lore_preview()
 """
-import os
 import time
 from src.models.character import Stat
+from src.ui.theme import c, hp_bar, panel, wrap_lines, clear_screen as _clear_screen
 
 
 # ─────────────────────────────────────────────────────────────
 #  Terminal Utilities
 # ─────────────────────────────────────────────────────────────
 def clear_screen():
-    os.system('cls' if os.name == 'nt' else 'clear')
+    _clear_screen()
 
 
 def print_slow(text: str, delay: float = 0.005, cinematic: bool = True):
@@ -40,9 +40,11 @@ def print_slow(text: str, delay: float = 0.005, cinematic: bool = True):
 # ─────────────────────────────────────────────────────────────
 #  Stat Formatting
 # ─────────────────────────────────────────────────────────────
-def _stat_label(stat: Stat, value: int) -> str:
+def _stat_label(stat, value: int) -> str:
     sign = "+" if value >= 0 else ""
-    return f"{stat.name} {sign}{value}"
+    tone = "emerald" if value >= 2 else ("crimson" if value < 0 else "white")
+    label = stat.name if hasattr(stat, "name") else str(stat).upper()[:4]
+    return f"{c(label, 'slate')} {c(f'{sign}{value}', tone, 'bold')}"
 
 
 def render_stat_block(archetype_data: dict) -> str:
@@ -62,55 +64,68 @@ def render_character_sheet(
     stat_justification: str = "",
     flavor_trinkets: list = [],
 ):
-    """Renders a D&D-style Character Sheet to the terminal."""
+    """Renders a framed D&D-style Character Sheet to the terminal."""
     clear_screen()
 
-    display_class = archetype.capitalize()
+    display_class = c(archetype.capitalize(), "cyan", "bold")
     if title:
-        display_class += f'  ·  "{title}"'
+        quoted_title = f'"{title}"'
+        display_class += f'  ·  {c(quoted_title, "gold")}'
 
-    print("=" * 58)
-    print(f"   CHARACTER SHEET — {name.upper()}")
-    print("=" * 58)
-    print(f"   Class    : {display_class}")
-    print(f"   HP       : {math.get('hp', '?')} / {math.get('max_hp', '?')}")
-    print(f"   AC       : {math.get('ac', '?')}")
-    print(f"   Stats    : {render_stat_block(math)}")
-    print("-" * 58)
+    cur_hp = math.get("hp", "?")
+    max_hp = math.get("max_hp", "?")
+    bar = hp_bar(int(cur_hp), int(max_hp), width=12) if isinstance(cur_hp, int) and isinstance(max_hp, int) else ""
+
+    lines = [
+        f"Class  : {display_class}",
+        f"HP     : {bar} {c(f'{cur_hp}/{max_hp}', 'emerald', 'bold')}   |   AC : {c(str(math.get('ac', '?')), 'gold', 'bold')}",
+        f"Stats  : {render_stat_block(math)}",
+    ]
+
+    abilities = math.get("abilities", [])
+    if abilities:
+        ab_names = ", ".join(
+            f"{a.get('name', '?')} ({a.get('max_uses', 1)}/{a.get('recharge_type', 'short_rest').replace('_', ' ')})"
+            if isinstance(a, dict) else str(a)
+            for a in abilities
+        )
+        lines.append(f"Skills : {c(ab_names, 'violet')}")
 
     if stat_justification:
-        print("   ✦ Destiny:")
-        for line in _word_wrap(stat_justification, 52):
-            print(f"     {line}")
-        print()
+        lines.append("---")
+        lines.append(c("✦ Destiny:", "gold", "bold"))
+        for line in _word_wrap(stat_justification, 60):
+            lines.append(f"  {line}")
 
-    print("   [ INVENTORY ]")
-    print(f"   Gear     : {', '.join(math.get('inventory', []))}")
+    lines.append("---")
+    gear = ", ".join(math.get("inventory", [])) or "None"
+    lines.append(f"{c('🎒 Gear    :', 'cyan')} {gear}")
     if flavor_trinkets:
-        print(f"   Trinkets : {', '.join(flavor_trinkets)}")
-    print()
+        lines.append(f"{c('🪶 Trinkets:', 'cyan')} {', '.join(flavor_trinkets)}")
 
     if lore:
-        print("   [ BACKSTORY ]")
-        for line in _word_wrap(lore, 52):
-            print(f"   {line}")
+        lines.append("---")
+        lines.append(c("📖 Backstory:", "amber", "bold"))
+        for line in _word_wrap(lore, 60):
+            lines.append(f"  {line}")
 
-    print("=" * 58)
+    print()
+    print(panel(f"💠 CHARACTER SHEET — {name.upper()}", lines, width=68, tone="gold"))
 
 
 # ─────────────────────────────────────────────────────────────
 #  World Lore Preview Renderer
 # ─────────────────────────────────────────────────────────────
 def render_world_lore_preview(lore_text: str):
-    """Renders a structured world lore document to the terminal."""
+    """Renders a structured world lore document inside a framed panel."""
     clear_screen()
-    print("=" * 58)
-    print("   WORLD LORE PREVIEW")
-    print("=" * 58)
+    wrapped = wrap_lines(lore_text, width=64)
+    styled = [
+        c(line, "gold", "bold") if line.startswith("#") else line
+        for line in wrapped
+    ]
     print()
-    print(lore_text)
-    print()
-    print("=" * 58)
+    print(panel("🌍 WORLD LORE PREVIEW", styled, width=68, tone="violet"))
 
 
 # ─────────────────────────────────────────────────────────────

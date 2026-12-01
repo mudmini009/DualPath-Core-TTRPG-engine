@@ -46,9 +46,9 @@ flowchart LR
 ```mermaid
 stateDiagram-v2
     [*] --> HUB: start_hub_loop (Guild)
-    HUB --> HUB: REST (Long Rest 8h) / STATUS / INVENTORY / QUEST BOARD
+    HUB --> HUB: REST (Long Rest 8h) / STATUS / INVENTORY / JOURNAL / HELP / QUEST BOARD
     HUB --> EXPLORATION: Select Quest (Stubs trigger Cartographer)
-    EXPLORATION --> EXPLORATION: MOVE / LOOK / REST (Short 1h) / PUZZLE_ATTEMPT
+    EXPLORATION --> EXPLORATION: MOVE [1..N] / MAP / LOOK / REST (Short 1h) / PUZZLE_ATTEMPT / HELP
     EXPLORATION --> COMBAT: Enter uncleared combat or boss node
     COMBAT --> EXPLORATION: VICTORY -> Auto-Loot + Summarize -> mark_cleared
     COMBAT --> HUB: Quick Battle return / FLEE (combat ends)
@@ -61,14 +61,14 @@ stateDiagram-v2
 
 ## 3. Loop 1 — Guild Hub (`start_hub_loop`)
 
-Located at [game_loop.py](../../src/engine/game_loop.py#L784-L1001):
+Located at [game_loop.py](../../src/engine/game_loop.py#L1035-L1299):
 
 1. Sets `current_phase="HUB"`, `current_quest_id="hub"`, `current_node_id="hub_main"`, `is_in_combat=False`.
-2. Extracts any `[PROLOGUE] ...` entry from `story_memory` and calls `llm_service.narrate_hub_welcome(...)`.
+2. Extracts any `[PROLOGUE] ...` entry from `story_memory` and frames `llm_service.narrate_hub_welcome(...)` via `dm_speech`.
 3. Checks `available_quests = QuestLoader.list_available_quests()`. If `exploration.auto_generate_quests` is `True` and `len(available_quests) < quest_board_size` (`3` by default), calls `llm_service.generate_quest_board(...)` and saves lightweight stub quest JSONs (empty `nodes: {}` + `_meta`).
-4. Commands handled in the Hub:
+4. Commands handled in the Hub (`help` / `h` / `?` opens [render_help("hub")](../../src/ui/exploration_ui.py)):
    - `rest / sleep / camp` -> `TimeManager.apply_long_rest(party, global_state)` (+8 hours, full HP, resets **all** `short_rest` and `long_rest` ability uses).
-   - `quest / board / job / mission / bounty` -> Displays quest board (`sample_dungeon` tagged pre-made; others tagged generated):
+   - `quest / board / job / mission / bounty` -> Displays a framed Quest Board panel (`sample_dungeon` tagged pre-made; others tagged generated + difficulty badge):
      - Calls `data_manager.delete_quest_state(chosen_id)` so replaying a quest resets visited/cleared progress cleanly.
      - If selected quest is a stub (`nodes` empty), calls `llm_service.generate_quest_map(...)` on-demand and overwrites `data/quests/{chosen_id}.json`.
      - Launches `start_exploration_loop(...)`.
@@ -78,17 +78,18 @@ Located at [game_loop.py](../../src/engine/game_loop.py#L784-L1001):
 
 ## 4. Loop 2 — Point-Crawl Exploration (`start_exploration_loop`)
 
-Located at [game_loop.py](../../src/engine/game_loop.py#L358-L782):
+Located at [game_loop.py](../../src/engine/game_loop.py#L473-L1034):
 
 - **Template-vs-Instance Isolation:** Loads master graph from `data/quests/{quest_id}.json` via `QuestLoader.load_quest`, then overlays `data_manager.load_quest_state(quest_id)` if saved in `campaign_active.json["quest_states"]`. Master quest templates remain read-only.
 - **Visited vs. Cleared Decoupling:**
   - `visited`: Flips `True` on first entry to a room, unlocks `QuestLoader.get_discovered_lore(quest_data)` active-dungeon clues without polluting `world_lore.txt`, displays `[CODEX]` notification, and grants `grants_item` into `player.inventory` once (`[ITEM]` beat in `story_memory`).
   - `cleared`: Flips `True` *exclusively* after winning a combat node or passing a puzzle DC check. Safe rooms default to `cleared: true`. Cleared rooms show a `✅ CLEARED` badge.
-- **Two-Layer Navigation Guardrails & Commands (`LOOK`, `MOVE`, `REST`, `STATUS`, `INVENTORY`, `JOURNAL`, `QUIT`):**
-  1. **Adjacency:** `QuestLoader.resolve_move_target()` strictly resolves only against `current_node["connected_to"]` (cannot teleport across non-adjacent rooms).
-  2. **Key/Item Gating:** Before moving, checks `target_node["required_item"]`; blocks movement at 0 LLM tokens if the player doesn't carry that item.
-  3. **Exit Hub Guard:** `EXIT_HUB` is permitted **only** when `current_node_id == entrance_node`.
-  4. **Rest Guard:** `get_rest_rejection_message(current_node)` blocks `REST` in uncleared `combat`, `boss`, or `puzzle` rooms; permitted rooms execute `TimeManager.apply_short_rest` (+1 hour, full HP, short-rest ability recharge).
+- **Two-Layer Navigation Guardrails & Commands (`[1..N]` quick-exits, `MAP`, `LOOK`, `MOVE`, `REST`, `STATUS`, `INVENTORY`, `JOURNAL`, `HELP`, `QUIT`):**
+  1. **Zero-Token Quick-Exits & Fog-of-War Map:** Typing `1..N` resolves directly to connected room IDs with 0 router calls; `map` (`m`) renders a Fog-of-War point-crawl map of visited chambers and immediate adjacent exits only (`render_dungeon_map`).
+  2. **Adjacency:** `QuestLoader.resolve_move_target()` strictly resolves only against `current_node["connected_to"]` (cannot teleport across non-adjacent rooms).
+  3. **Key/Item Gating:** Before moving, checks `target_node["required_item"]`; blocks movement at 0 LLM tokens if the player doesn't carry that item.
+  4. **Exit Hub Guard:** `EXIT_HUB` is permitted **only** when `current_node_id == entrance_node`.
+  5. **Rest Guard:** `get_rest_rejection_message(current_node)` blocks `REST` in uncleared `combat`, `boss`, or `puzzle` rooms; permitted rooms execute `TimeManager.apply_short_rest` (+1 hour, full HP, short-rest ability recharge).
 - **Puzzle Nodes (`PUZZLE_ATTEMPT`):** Saves node position immediately on move; Pass-2 Smart Router explicitly distinguishes puzzle attempts from exit travel. Calls `llm_service.judge_puzzle_attempt(...)` with active clues + full lore -> Python rolls `1d20 + Stat` vs `modified_dc`. On success, appends `[PUZZLE]` to `story_memory`, marks node cleared (`cleared_by="puzzle"`), and checks `QuestLoader.is_quest_complete(quest_data)`.
 - **Combat Bridge:** When moving into an uncleared `combat` or `boss` node:
   - Resets party to `Zone.NEAR` and refreshes turn locks before spawning enemies (`EnemyFactory.create(...)` or `_inject_enemy_from_bestiary`).
@@ -100,11 +101,11 @@ Located at [game_loop.py](../../src/engine/game_loop.py#L358-L782):
 
 ## 5. Loop 3 — Turn-Based Combat (`start_combat_loop`)
 
-Located at [game_loop.py](../../src/engine/game_loop.py#L32-L305):
+Located at [game_loop.py](../../src/engine/game_loop.py#L80-L390):
 
-1. Initializes [InitiativeQueue](../../src/logic/combat_manager.py) (`1d20 + PHYS` descending across `party + enemies`).
+1. Initializes [InitiativeQueue](../../src/logic/combat_manager.py) (`1d20 + PHYS` descending across `party + enemies`) and renders a 3-zone tactical HUD (`NEAR / MID / FAR` positioning strip + short-ID target HP/range table via [dashboard.py](../../src/ui/dashboard.py)).
 2. Active **Player** turn:
-   - Built-in instant utilities (`debug` toggles verbose math logs, `restart`, `exit`/`quit`/`q`) bypass LLM.
+   - Built-in instant utilities (`help`/`h`/`?` renders combat guide, `debug` toggles verbose math logs, `restart`, `exit`/`quit`/`q`) bypass LLM.
    - Calls `TOONConverter.convert(party, enemies, global_state)` -> `classify_intent(user_input, toon)` ([intent_router.py](../../src/router/intent_router.py)).
    - Routes `FIXED` (`ATTACK`, `CAST`, `ABILITY`, `MOVE`, `USE`, `FLEE`, `REST` blocked), `FIXED_COMBO` (iterates `decision["action_order"]` stopping cleanly if any step fails!), or `CREATIVE` (`handle_creative_intent`).
 3. Active **Enemy** turn:

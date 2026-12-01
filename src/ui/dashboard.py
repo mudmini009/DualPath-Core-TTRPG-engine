@@ -1,32 +1,79 @@
+"""Combat tactical dashboard renderer with 3-zone battlefield visualization."""
 from typing import List
-from src.models.character import Character, Stat, Condition
+from src.models.character import Character, Stat, Condition, Zone
+from src.ui.theme import c, hp_bar, pad_right, zone_badge, panel
+
+
+def _distance_label(player_zone: Zone, enemy_zone: Zone) -> str:
+    zones = [Zone.NEAR, Zone.MID, Zone.FAR]
+    dist = abs(zones.index(player_zone) - zones.index(enemy_zone))
+    if dist == 0:
+        return c("MELEE ✓", "emerald")
+    if dist == 1:
+        return c("1 zone (Ranged)", "amber")
+    return c("2 zones (Ranged Disadv.)", "crimson")
+
 
 def render_dashboard(party: List[Character], enemies: List[Character]):
-    print("\n" + "─"*56)
-    # Find the active player for Dashboard display (assuming 1 player for now)
-    player = next((p for p in party if p.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]), party[0])
-    
-    stats = f"PHYS:{player.stats.get(Stat.PHYS, 0)} MENT:{player.stats.get(Stat.MENT, 0)} SOC:{player.stats.get(Stat.SOC, 0)}"
-    inventory = " | ".join(player.inventory)
-    print(f"⚡ {player.name.upper()} | HP: {player.hp}/{player.max_hp} | Zone: {player.zone.name} | Cond: {player.condition.name}")
-    print(f"   📊 Stats: {stats}")
+    """Renders hero vitals, 3-zone battlefield strip, and short-ID enemy roster."""
+    player = next(
+        (p for p in party if p.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]),
+        party[0],
+    )
+
+    stats = (
+        f"PHYS:{player.stats.get(Stat.PHYS, 0):+d}  "
+        f"MENT:{player.stats.get(Stat.MENT, 0):+d}  "
+        f"SOC:{player.stats.get(Stat.SOC, 0):+d}"
+    )
+    inv_items = player.inventory or []
+    inventory = " | ".join(inv_items) if inv_items else "Empty"
+    p_bar = hp_bar(player.hp, player.max_hp, width=12)
+
+    lines: List[str] = [
+        (
+            f"⚡ {c(player.name.upper(), 'white', 'bold')} [{player.role}]  "
+            f"{p_bar} {player.hp}/{player.max_hp}  AC:{c(str(player.ac), 'gold', 'bold')}  "
+            f"Zone:{zone_badge(player.zone.name)}  Cond:{player.condition.name}"
+        ),
+        f"   📊 Stats: {c(stats, 'slate')}",
+    ]
     if getattr(player, "abilities", None):
         ab_str = " | ".join(f"{a.name} ({a.current_uses}/{a.max_uses})" for a in player.abilities)
-        print(f"   ✨ Abilities: [{ab_str}]")
-    print(f"   🎒 Bag:   [{inventory}]")
-    print("─"*56)
-    print("TARGETS:")
+        lines.append(f"   ✨ Abilities: [{c(ab_str, 'violet')}]")
+    lines.append(f"   🎒 Bag: [{inventory}]")
+    lines.append("---")
+
+    # Visual 3-zone strip
+    lines.append(c("🔱 ZONES (1 step per MOVE):", "gold", "bold"))
+    for z in (Zone.NEAR, Zone.MID, Zone.FAR):
+        allies_here = [p.name for p in party if p.zone == z and p.condition != Condition.DEAD]
+        foes_here = [
+            f"[{e.id}] {e.name}"
+            for e in enemies
+            if e.zone == z and e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]
+        ]
+        ally_txt = c(f"★ {', '.join(allies_here)}", "emerald", "bold") if allies_here else c("·", "slate")
+        foe_txt = c(", ".join(foes_here), "crimson" if foes_here else "slate") if foes_here else c("·", "slate")
+        lines.append(f"   {pad_right(zone_badge(z.name), 7)} Hero: {pad_right(ally_txt, 16)} |  Foes: {foe_txt}")
+
+    lines.append("---")
+    lines.append(c("🎯 TARGETS (use [e1], [e2] IDs or names):", "gold", "bold"))
     for e in enemies:
         if e.condition not in [Condition.DEAD]:
             role_low = (e.role or "").lower()
-            if role_low == "boss":
-                status_icon = "👑"
-            elif role_low in ("monster", "minion", "skirmisher", "brute", "enemy", "villain"):
-                status_icon = "👹"
-            else:
-                status_icon = "👽"
+            status_icon = "👑" if role_low == "boss" else ("👹" if role_low in ("monster", "minion", "skirmisher", "brute", "enemy", "villain") else "👽")
             health_status = e.get_health_status()
-            cond_tag = e.condition.name if e.condition != Condition.NORMAL else ""
-            id_label = f"[{e.id}]"
-            print(f"   {status_icon} {id_label:<5} {e.name:<24} {health_status:<10} [{e.zone.name}] {cond_tag}".rstrip())
-    print("─"*56)
+            e_bar = hp_bar(e.hp, e.max_hp, width=8) if e.max_hp > 0 else hp_bar(0, 1, width=8)
+            cond_tag = f" {c(e.condition.name, 'amber', 'bold')}" if e.condition != Condition.NORMAL else ""
+            rng_tag = _distance_label(player.zone, e.zone) if e.condition != Condition.UNCONSCIOUS else c("Down", "slate")
+            id_label = c(f"[{e.id}]", "cyan", "bold")
+            lines.append(
+                f"   {status_icon} {id_label} {pad_right(e.name, 22)} {e_bar} {health_status:<10} {pad_right(zone_badge(e.zone.name), 7)} {rng_tag}{cond_tag}"
+            )
+
+    lines.append("---")
+    lines.append(c("Try:", "gold") + " attack e1 | cast bolt on e2 | throw bomb at e1 | move MID | flee | help | quit")
+
+    print()
+    print(panel("🔱 COMBAT DASHBOARD", lines, width=76, tone="crimson"))

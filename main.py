@@ -9,6 +9,7 @@ sys.path.append(os.getcwd())
 from src.engine.game_loop import start_combat_loop, start_hub_loop, resume_from_save
 from src.engine.startup import run_startup, ACTIVE_FILE
 from src.services.data_manager import DataManager
+from src.ui.theme import c, clear_screen
 
 BANNER = r"""
   ___ _____   ___  _   _ _  _  ___ ___ ___  _  _   __  __   _   ___ _____ ___ ___ 
@@ -51,10 +52,10 @@ def main():
     check_api_setup()
 
     while True:
-        os.system('cls' if os.name == 'nt' else 'clear')
-        print(BANNER)
-        print("\u26a0️  Type 'QUIT' at any time to save and exit.")
-        print("-" * 50)
+        clear_screen()
+        print(c(BANNER, "gold", "bold"))
+        print(c("  ⚠️  Type 'QUIT' at any time to save and exit cleanly.", "slate"))
+        print(c("  " + "─" * 64, "gold"))
 
         # 1. Run Pre-Game Flow (menu + character creation)
         ready, mode = run_startup()

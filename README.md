@@ -72,8 +72,9 @@ Across our **90-scenario automated benchmark (360 metric evaluations)**, DUALPAT
 4. **TOON Protocol & Dual-Track O(1) Memory (`src/models/toon_converter.py`, `src/services/data_manager.py`):**
    - Bidirectional TOON (`convert`, `convert_room`, `decode`) cuts combat payloads by **54.6%** (from 320 to 145 tokens/round) and prevents target hallucinations via `valid_enemy_ids`.
    - Active encounters reside in an $O(1)$ `collections.deque(maxlen=25)` combat buffer folded via post-combat **Context Collapse** into a `deque(maxlen=30)` `story_memory` alongside pinned prologue lore and quest-scoped `JOURNAL` clues.
-5. **Phase-Aware Save & Continue (`main.py`, `src/engine/game_loop.py`):**
-   - `resume_from_save()` restores exact saved state across `HUB`, `EXPLORATION` (preserving node position, visited clues, and quest progress), and mid-fight `COMBAT`.
+5. **Phase-Aware Save, Resume & TUI/UX (`main.py`, `src/engine/game_loop.py`, `src/ui/`):**
+   - `resume_from_save()` restores exact saved state across `HUB`, `EXPLORATION` (preserving node position, visited clues, and quest progress), and mid-fight `COMBAT`, with live campaign previews directly in the Main Menu (`Continue Campaign`).
+   - Zero-dependency Unicode + ANSI TUI (`src/ui/theme.py`, `exploration_ui.py`, `dashboard.py`) provides Fog-of-War `MAP` views, numbered `[1..N]` quick-exits, a 3-zone `NEAR / MID / FAR` tactical grid, contextual `HELP` (`?`), and framed DM narration.
 
 ---
 
@@ -199,10 +200,11 @@ DualPath-Core-TTRPG-engine/
 │   │   ├── quest_loader.py         # Read-only point-crawl quest graph loader & BFS state helper
 │   │   └── rag_service.py          # Reserved placeholder module for future RAG expansion
 │   └── ui/
-│       ├── menu.py                 # Interactive CLI menus & campaign selectors
-│       ├── dashboard.py            # Combat HUD renderer
-│       ├── exploration_ui.py       # Hub/Exploration node & exits renderer
-│       └── character_sheet.py      # Character sheet & world lore terminal renderers
+│       ├── theme.py                # Zero-dependency ANSI + Unicode box-drawing TUI helpers
+│       ├── menu.py                 # Interactive CLI menus, campaign selectors & save preview
+│       ├── dashboard.py            # 3-zone tactical Combat HUD & short-ID target roster
+│       ├── exploration_ui.py       # Hub/Exploration HUD, Fog-of-War Map, Journal & Help panels
+│       └── character_sheet.py      # Framed Character Sheet & World Lore terminal renderers
 │
 ├── data/
 │   ├── active/                     # Live campaign JSON, log & active world lore

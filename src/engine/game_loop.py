@@ -21,7 +21,22 @@ from src.router.exploration_router import (
     get_rest_rejection_message,
     get_move_rejection_message,
 )
-from src.ui.exploration_ui import render_exploration_dashboard, render_hub_dashboard, render_journal
+from src.ui.exploration_ui import (
+    render_dungeon_map,
+    render_exploration_dashboard,
+    render_help,
+    render_hub_dashboard,
+    render_journal,
+)
+from src.ui.theme import (
+    c,
+    clear_status_line,
+    diff_badge,
+    dm_speech,
+    hp_bar,
+    panel,
+    wrap_lines,
+)
 
 DEBUG_MODE = False
 
@@ -29,15 +44,51 @@ def debug_print(*args, **kwargs):
     if DEBUG_MODE:
         print(*args, **kwargs)
 
+
+def _print_status_panel(player) -> None:
+    """Renders a compact, scannable character status box in Hub/Exploration."""
+    lines = [
+        f"{c(player.name, 'white', 'bold')}  {c('[' + player.role + ']', 'cyan')}",
+        f"HP  {hp_bar(player.hp, player.max_hp)} {player.hp}/{player.max_hp}   |   AC  {c(str(player.ac), 'white', 'bold')}",
+        "---",
+        c("STATS", "slate", "bold") + "  " + "  |  ".join(
+            f"{(k.name if hasattr(k, 'name') else str(k).upper()[:4])}: {'+' if v >= 0 else ''}{v}"
+            for k, v in (player.stats or {}).items()
+        ),
+    ]
+    if player.abilities:
+        lines.append(
+            c("SKILLS", "slate", "bold") + "  " + "  |  ".join(
+                f"{a.name} ({a.current_uses}/{a.max_uses})" for a in player.abilities
+            )
+        )
+    if player.inventory:
+        lines.extend(wrap_lines(f"BAG     {', '.join(player.inventory)}", width=64))
+    else:
+        lines.append(c("BAG     (Empty)", "slate"))
+    print("\n" + panel("👤 CHARACTER STATUS", lines, width=68, tone="cyan") + "\n")
+
+
+def _print_inventory_panel(player) -> None:
+    """Renders the player's backpack items cleanly."""
+    if player.inventory:
+        lines = [f"[{idx}] {item}" for idx, item in enumerate(player.inventory, 1)]
+    else:
+        lines = [c("Your backpack is currently empty.", "slate")]
+    print("\n" + panel(f"🎒 {player.name.upper()}'S PACK", lines, width=64, tone="gold") + "\n")
+
 def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> str:
     """
     Main Combat Loop.
     Returns: "RESTART", "VICTORY", "DEFEAT", or "EXIT".
     """
     global DEBUG_MODE
-    print("\n" + "="*50)
-    print("🎮 AI DM PROTOTYPE: TWO-PATH ARCHITECTURE (PHASE 3)")
-    print("="*50)
+    print("\n" + panel(
+        "🔱 COMBAT ENCOUNTER",
+        [c("Fight for survival — use weapons, skills, or creative tactics. Type '?' for combat help.", "slate")],
+        width=68,
+        tone="crimson",
+    ))
     
     # --- 1. LOAD DATA FROM JSON ---
     data_manager = DataManager(data_path)
@@ -77,9 +128,10 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                 
             # --- DASHBOARD (FIBO UI) ---
             render_dashboard(party, enemies)
-            
-            print(f"[{current_actor.name}'s Turn]")
-            
+
+            turn_banner = f"[{current_actor.name}'s Turn]"
+            print(f"  {c(turn_banner, 'cyan', 'bold')}  {c('(Type ? for combat controls)', 'slate')}")
+
             # --- TURN LOGIC ---
             if current_actor in party:
                 if current_actor.condition == Condition.STUNNED:
@@ -90,29 +142,33 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                     TimeManager.advance_turn(global_state)
                     continue
 
-                print(f"Action > ", end="", flush=True)
+                print(f"   {c('Action >', 'emerald', 'bold')} ", end="", flush=True)
                 user_input = input()
-            
+
                 # RESTART LOGIC
-                if user_input.lower() == 'debug':
+                cmd_lower = user_input.lower().strip()
+                if cmd_lower == 'debug':
                     DEBUG_MODE = not DEBUG_MODE
                     print(f"   🔧 Debug Mode is now {'ON' if DEBUG_MODE else 'OFF'}")
                     continue
-                if user_input.lower() == 'restart': return "RESTART"
-                if user_input.lower() in ['exit', 'quit', 'q']: return "EXIT"
+                if cmd_lower in ['help', 'h', '?']:
+                    render_help("combat")
+                    continue
+                if cmd_lower == 'restart': return "RESTART"
+                if cmd_lower in ['exit', 'quit', 'q']: return "EXIT"
                 if not user_input.strip(): continue
 
                 # NEW: Write raw player action to campaign log
                 DataManager.append_to_log(f"[{current_actor.name}] {user_input}")
 
-                print("   Thinking...", end="\r", flush=True) # Loading effect
-                
+                print(f"   {c('🔮 Thinking...', 'slate')}", end="\r", flush=True)  # Loading effect
+
                 # 1. ROUTER: Decide Intent
                 current_toon_state = TOONConverter.convert(party, enemies, global_state)
                 decision = classify_intent(user_input, current_toon_state)
-                
+
                 # Clear loading line
-                print(" " * 20, end="\r")
+                clear_status_line()
                 
                 debug_print(f"🤖 Intent: {decision.get('type', 'ERROR').ljust(10)} | Command: {decision.get('command', 'N/A')}")
 
@@ -253,7 +309,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                             DataManager.append_to_log(f"   [SYSTEM] {log}")
                         
                         # Generate Narration
-                        print(f"   thinking...", end="\r")
+                        print(f"   {c('🎲 Resolving enemy turn...', 'slate')}", end="\r", flush=True)
                         
                         # Context for Narrator (Health Status and short-term memory)
                         toon_context = TOONConverter.convert(party, enemies, global_state)
@@ -268,7 +324,8 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                         combined_lore = (world_lore + player_context).strip()
                         narration = llm_service.narrate_combat_round(full_event_log, toon_context, combat_memory=combat_memory, story_memory=story_memory, world_lore=combined_lore, active_clues=active_clues, global_state=global_state)
                         
-                        print(f"   🗣️  DM: \"{narration}\"")
+                        clear_status_line()
+                        dm_speech(narration, label=f"DM — {current_actor.name}'s Turn")
                         
                         # NEW: Write the generated narrative to the campaign log
                         DataManager.append_to_log(f"[DM] ({current_actor.name}'s Turn) {narration}\n")
@@ -287,30 +344,34 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
             active_enemies = [e for e in enemies if e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS, Condition.PACIFIED]]
 
             if not active_players:
-                print("\n" + "💀"*20)
-                print("DEFEAT - The Party has fallen!")
-                print("💀"*20)
+                print("\n" + panel(
+                    "💀 DEFEAT — THE PARTY HAS FALLEN",
+                    [
+                        c("Darkness closes in as the last hero collapses.", "crimson"),
+                        c("Your campaign progress remains safely recorded.", "slate"),
+                    ],
+                    width=66,
+                    tone="crimson",
+                ) + "\n")
                 return "DEFEAT"
             
             if not active_enemies:
-                print("\n" + "🏆"*20)
-                print("VICTORY - All enemies defeated!")
-                print("🏆"*20)
-                
                 # --- AUTO-LOOT LOGIC ---
                 looted_items = []
                 for e in enemies:
                     if getattr(e, 'inventory', None):
                         looted_items.extend(e.inventory)
-                        e.inventory = [] # Clear enemy pockets
+                        e.inventory = []  # Clear enemy pockets
 
+                victory_lines = [c("All enemies in the encounter have been defeated!", "emerald", "bold")]
                 if looted_items and party:
                     main_player = party[0]
                     main_player.inventory.extend(looted_items)
-                    print(f"\n💰 [SYSTEM] Auto-Looted: [{', '.join(looted_items)}] from the fallen enemies!")
-                    
+                    victory_lines.append(f"💰 Auto-Looted: {', '.join(looted_items)}")
                     # Force a save to lock in the new fat inventory
                     data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+
+                print("\n" + panel("🏆 VICTORY — ENEMIES DEFEATED", victory_lines, width=66, tone="emerald") + "\n")
 
                 if combat_memory:
                     print(f"\n   [System] Summarizing combat for Story Memory...")
@@ -512,15 +573,21 @@ def start_exploration_loop(
                 resolved_node, world_lore,
                 story_memory=story_memory, active_clues=clues, global_state=global_state,
             )
-            print(" " * 30, end="\r")
-            print(f"\n   🗣️  DM: \"{cleared_narration}\"\n")
+            clear_status_line()
+            dm_speech(cleared_narration, label="DM — ROOM CLEARED")
             DataManager.append_to_log(f"[CLEARED] {resolved_node.get('name', active_node_id)}\n[DM] {cleared_narration}\n")
             data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 
             if QuestLoader.is_quest_complete(quest_data):
-                print(f"\n{'🏆'*26}")
-                print(f"  QUEST COMPLETE: {quest_name}")
-                print(f"{'🏆'*26}")
+                print("\n" + panel(
+                    "🏆 QUEST COMPLETE",
+                    [
+                        c(quest_name, "gold", "bold"),
+                        c("All objectives cleared! Returning to the Adventurer's Guild...", "slate"),
+                    ],
+                    width=68,
+                    tone="emerald",
+                ) + "\n")
                 data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
                 return "VICTORY"
         elif combat_res == "FLED":
@@ -533,18 +600,21 @@ def start_exploration_loop(
             data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
         return None
 
-    print(f"\n{'='*52}")
-    print(f"  🗺️  {'RESUMING' if saved_instance else 'ENTERING'}: {quest_name}")
-    print(f"{'='*52}")
+    q_diff = quest_data.get("difficulty") or quest_data.get("_meta", {}).get("difficulty", "normal")
+    mode_tag = "RESUMING QUEST" if saved_instance else "ENTERING DUNGEON"
+    print("\n" + panel(
+        f"🧭 {mode_tag}",
+        [f"{c(quest_name, 'white', 'bold')}  {diff_badge(q_diff)}"],
+        width=68,
+        tone="cyan",
+    ))
 
     DataManager.append_phase_header("EXPLORATION", quest_name)
     previous_node_id = None
 
     # ── Resume Mid-Combat Immediately If Saved During Fight ────
     if resume_in_combat and enemies:
-        print(f"\n{'⚔️ '*26}")
         combat_result = start_combat_loop(data_path=data_path)
-        print(f"{'⚔️ '*26}\n")
         outcome = _apply_combat_resolution(combat_result, current_node_id, previous_node_id)
         if outcome:
             return outcome
@@ -559,12 +629,13 @@ def start_exploration_loop(
 
         active_clues = QuestLoader.get_discovered_lore(quest_data)
         if current_node:
-            print("   Generating room description...")
+            print(f"   {c('✨ Narrating room...', 'slate')}", end="\r", flush=True)
             narration = llm_service.narrate_room_entry(
                 current_node, world_lore, story_memory, quest_data=quest_data,
                 active_clues=active_clues, global_state=global_state,
             )
-            print(f"\n   🗣️  DM: \"{narration}\"\n")
+            clear_status_line()
+            dm_speech(narration, label=f"DM — {current_node.get('name', 'Entrance')}")
             DataManager.append_to_log(f"[EXPLORATION] Entered: {current_node.get('name')}\n[DM] {narration}\n")
 
         data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
@@ -579,8 +650,15 @@ def start_exploration_loop(
                 return "EXIT"
 
             # ── HUD ──────────────────────────────────────────────
-            render_exploration_dashboard(party, current_node, global_state, quest_name, quest_data=quest_data)
-            print(f"   Action > ", end="", flush=True)
+            render_exploration_dashboard(
+                party,
+                current_node,
+                global_state,
+                quest_name,
+                quest_data=quest_data,
+                previous_node_id=previous_node_id,
+            )
+            print(f"   {c('Action >', 'emerald', 'bold')} ", end="", flush=True)
             user_input = input()
 
             if not user_input.strip():
@@ -588,22 +666,34 @@ def start_exploration_loop(
 
             DataManager.append_to_log(f"[{player.name}] {user_input}")
 
-            # ── Classify (Hybrid: Regex first, LLM fallback for UNKNOWN) ────
-            # Handle debug toggle before classification
-            if user_input.lower().strip() == 'debug':
+            # ── Classify (Exact shortcuts, numbered quick-exits, LLM fallback) ────
+            stripped = user_input.strip()
+            if stripped.lower() == 'debug':
                 DEBUG_MODE = not DEBUG_MODE
                 print(f"   🔧 Debug Mode is now {'ON' if DEBUG_MODE else 'OFF'}")
                 continue
 
-            print("   Thinking...", end="\r", flush=True)
-            intent = classify_exploration_intent_smart(
-                user_input,
-                current_node,
-                quest_data=quest_data,
-                settings=settings,
-                previous_node_id=previous_node_id,
-            )
-            print(" " * 20, end="\r")
+            if stripped.isdigit():
+                connected = current_node.get("connected_to", [])
+                choice_num = int(stripped)
+                if 1 <= choice_num <= len(connected):
+                    intent = {"type": "MOVE", "raw_target": connected[choice_num - 1]}
+                else:
+                    if connected:
+                        print(f"   ⚠️  Enter an exit number between 1 and {len(connected)}, or type 'help'.")
+                    else:
+                        print("   ⚠️  No numbered exits available here. Type 'help' to see commands.")
+                    continue
+            else:
+                print(f"   {c('🔮 Thinking...', 'slate')}", end="\r", flush=True)
+                intent = classify_exploration_intent_smart(
+                    user_input,
+                    current_node,
+                    quest_data=quest_data,
+                    settings=settings,
+                    previous_node_id=previous_node_id,
+                )
+                clear_status_line()
             intent_type = intent["type"]
             debug_print(f"   🤖 [Router] type:{intent_type} | target:{intent.get('raw_target', '')}")
 
@@ -629,15 +719,15 @@ def start_exploration_loop(
 
             # ─── LOOK / INSPECT ──────────────────────────────────
             elif intent_type == "LOOK":
-                print("   Describing the room...", end="\r")
+                print(f"   {c('🔍 Examining surroundings...', 'slate')}", end="\r", flush=True)
                 world_lore = data_manager.load_lore()
                 active_clues = QuestLoader.get_discovered_lore(quest_data)
                 narration = llm_service.narrate_exploration_look(
                     current_node, world_lore, quest_data=quest_data,
                     story_memory=story_memory, active_clues=active_clues, global_state=global_state,
                 )
-                print(" " * 30, end="\r")
-                print(f"\n   🗣️  DM: \"{narration}\"\n")
+                clear_status_line()
+                dm_speech(narration, label=f"DM — {current_node.get('name', 'Inspect')}")
                 DataManager.append_to_log(f"[LOOK] {narration}")
 
             # ─── REST ────────────────────────────────────────────
@@ -654,21 +744,11 @@ def start_exploration_loop(
 
             # ─── STATUS ──────────────────────────────────────────
             elif intent_type == "STATUS":
-                print(f"\n   👤 {player.name} [{player.role}]")
-                print(f"      HP: {player.hp}/{player.max_hp}")
-                print(f"      AC: {player.ac}")
-                if player.abilities:
-                    for a in player.abilities:
-                        print(f"      {a.name}: {a.current_uses}/{a.max_uses} charges")
-                if player.inventory:
-                    print(f"      Inventory: {', '.join(player.inventory)}")
+                _print_status_panel(player)
 
             # ─── INVENTORY ───────────────────────────────────────
             elif intent_type == "INVENTORY":
-                if player.inventory:
-                    print(f"   🎒 {player.name}'s Inventory: {', '.join(player.inventory)}")
-                else:
-                    print(f"   🎒 Your inventory is empty.")
+                _print_inventory_panel(player)
 
             # ─── JOURNAL / CODEX ─────────────────────────────────
             elif intent_type == "JOURNAL":
@@ -680,6 +760,14 @@ def start_exploration_loop(
                     global_state=global_state,
                     discovered_clues=clues,
                 )
+
+            # ─── MAP ─────────────────────────────────────────────
+            elif intent_type == "MAP":
+                render_dungeon_map(quest_data, global_state["current_node_id"])
+
+            # ─── HELP ────────────────────────────────────────────
+            elif intent_type == "HELP":
+                render_help("exploration")
 
             # ─── MOVE ────────────────────────────────────────────
             elif intent_type == "MOVE":
@@ -750,14 +838,14 @@ def start_exploration_loop(
                         story_memory.append(f"[ITEM] Found '{granted}' in {new_node['name']}.")
 
                 # ── Step 2: Room narration ──────────────────────────
-                print("   Narrating...", end="\r")
+                print(f"   {c('✨ Narrating room...', 'slate')}", end="\r", flush=True)
                 active_clues = QuestLoader.get_discovered_lore(quest_data)
                 room_narration = llm_service.narrate_room_entry(
                     new_node, world_lore, story_memory, quest_data=quest_data,
                     active_clues=active_clues, global_state=global_state,
                 )
-                print(" " * 20, end="\r")
-                print(f"\n   🗣️  DM: \"{room_narration}\"\n")
+                clear_status_line()
+                dm_speech(room_narration, label=f"DM — {new_node.get('name', 'Room')}")
                 DataManager.append_to_log(f"[MOVE] -> {new_node['name']}\n[DM] {room_narration}\n")
 
                 # ── Step 3: Event bridge check ───────────────────────
@@ -771,8 +859,15 @@ def start_exploration_loop(
                     obstacle = new_node.get("puzzle_obstacle", "An obstacle blocks your path.")
                     default_puzzle_dc = settings.get("exploration", {}).get("default_puzzle_dc", 14)
                     base_dc = new_node.get("puzzle_base_dc", default_puzzle_dc)
-                    print(f"\n   🧩 PUZZLE — \"{obstacle}\"")
-                    print(f"   💡 Describe how you solve it. (DC {base_dc})")
+                    print(panel(
+                        "🧩 OBSTACLE DETECTED",
+                        wrap_lines(obstacle, width=62) + [
+                            "---",
+                            c(f"Describe how you overcome it (Roll Check DC {base_dc}). Type 'back' or [exit#] to retreat.", "amber"),
+                        ],
+                        width=68,
+                        tone="amber",
+                    ))
                     DataManager.append_to_log(f"[PUZZLE] Encountered: {obstacle}")
                     data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 
@@ -796,13 +891,13 @@ def start_exploration_loop(
                         display_name = enemies[0].name
 
                     # Generate Initiative / Cold Open narration
-                    print("   Generating encounter...", end="\r")
+                    print(f"   {c('⚔️  Rolling initiative...', 'slate')}", end="\r", flush=True)
                     encounter_narration = llm_service.narrate_encounter_start(
                         new_node, display_name, world_lore,
                         story_memory=story_memory, active_clues=active_clues, global_state=global_state,
                     )
-                    print(" " * 30, end="\r")
-                    print(f"   ⚔️  DM: \"{encounter_narration}\"\n")
+                    clear_status_line()
+                    dm_speech(encounter_narration, label=f"⚔️ ENCOUNTER — {display_name}")
                     DataManager.append_to_log(f"[ENCOUNTER] {display_name} in {new_node['name']}\n[DM] {encounter_narration}\n")
 
                     # Shift phase to COMBAT and start party at default NEAR zone
@@ -817,9 +912,7 @@ def start_exploration_loop(
                     data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 
                     # ── Handoff to existing Combat Loop (UNTOUCHED) ────
-                    print(f"\n{'⚔️ '*26}")
                     combat_result = start_combat_loop(data_path=data_path)
-                    print(f"{'⚔️ '*26}\n")
 
                     # Reload state after combat (combat loop saves its own data)
                     party, enemies, combat_memory, story_memory, global_state = data_manager.load_game(settings=settings)
@@ -901,14 +994,20 @@ def start_exploration_loop(
                             current_node, world_lore, cleared_by="puzzle",
                             story_memory=story_memory, active_clues=active_clues, global_state=global_state,
                         )
-                        print(f"\n   🗣️  DM: \"{narration}\"\n")
+                        dm_speech(narration, label="DM — OBSTACLE CLEARED")
                         DataManager.append_to_log(f"[PUZZLE SOLVED] {action_desc} (Roll:{total} vs DC:{modified_dc})\n[DM] {narration}")
 
                         # Check full quest completion
                         if QuestLoader.is_quest_complete(quest_data):
-                            print(f"\n{'🏆'*26}")
-                            print(f"  QUEST COMPLETE: {quest_name}")
-                            print(f"{'🏆'*26}")
+                            print("\n" + panel(
+                                "🏆 QUEST COMPLETE",
+                                [
+                                    c(quest_name, "gold", "bold"),
+                                    c("All objectives cleared! Returning to the Adventurer's Guild...", "slate"),
+                                ],
+                                width=68,
+                                tone="emerald",
+                            ) + "\n")
                             data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
                             return "VICTORY"
                     else:
@@ -919,7 +1018,11 @@ def start_exploration_loop(
 
             # ─── UNKNOWN ─────────────────────────────────────────
             else:
-                print("   🤔 [SYSTEM] That's not something you can do here. Try: LOOK, MOVE [destination], REST, STATUS, INVENTORY, JOURNAL, or QUIT.")
+                print(
+                    f"   {c('🤔 [SYSTEM]', 'amber')} Not sure how to interpret that here. "
+                    f"Try {c('LOOK', 'white')}, {c('[1..N] exit', 'white')}, {c('MAP', 'white')}, "
+                    f"{c('JOURNAL', 'white')}, {c('REST', 'white')}, or {c('HELP', 'white')}."
+                )
 
         except KeyboardInterrupt:
             print("\n   Saving and shutting down...")
@@ -962,7 +1065,7 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
     global_state["current_node_id"] = "hub_main"
     global_state["is_in_combat"] = False
 
-    print("   Generating Guild welcome...", end="\r")
+    print(f"   {c('✨ Entering Guildhall...', 'slate')}", end="\r", flush=True)
     # Extract prologue from pinned global_state first, fallback to story_memory.
     prologue_text = str(global_state.get("prologue_summary", "") or "").strip()
     if not prologue_text and story_memory:
@@ -975,8 +1078,8 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
     welcome = llm_service.narrate_hub_welcome(
         player.name, world_lore, story_memory, prologue_text, global_state=global_state
     )
-    print(" " * 35, end="\r")
-    print(f"\n   🗣️  DM: \"{welcome}\"\n")
+    clear_status_line()
+    dm_speech(welcome, label="DM — ADVENTURER'S GUILD")
     DataManager.append_phase_header("HUB")
     DataManager.append_to_log(f"  🗣️ DM: {welcome}")
     data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
@@ -1032,21 +1135,21 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
 
             render_hub_dashboard(party, global_state, available_quests)
 
-            print("   Action > ", end="", flush=True)
+            print(f"   {c('Action >', 'emerald', 'bold')} ", end="", flush=True)
             user_input = input().strip()
 
             if not user_input:
                 continue
 
             lower = user_input.lower()
-            print("   Thinking...", end="\r", flush=True)
+            print(f"   {c('🔮 Thinking...', 'slate')}", end="\r", flush=True)
             hub_intent = classify_exploration_intent_smart(
                 user_input,
                 {"name": "The Adventurer's Guild", "event_type": "hub", "connected_to": [], "cleared": True},
                 quest_data=None,
                 settings=settings,
             )
-            print(" " * 20, end="\r")
+            clear_status_line()
             hub_type = hub_intent["type"]
             DataManager.append_to_log(f"[{player.name}] (Hub) {user_input}")
 
@@ -1064,20 +1167,11 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
 
             # ── Status ────────────────────────────────────────
             elif hub_type == "STATUS":
-                print(f"\n   👤 {player.name} [{player.role}]")
-                print(f"      HP: {player.hp}/{player.max_hp}  |  AC: {player.ac}")
-                if player.abilities:
-                    for a in player.abilities:
-                        print(f"      {a.name}: {a.current_uses}/{a.max_uses} charges")
-                if player.inventory:
-                    print(f"      Inventory: {', '.join(player.inventory)}")
+                _print_status_panel(player)
 
             # ── Inventory ─────────────────────────────────────
             elif hub_type == "INVENTORY":
-                if player.inventory:
-                    print(f"   🎒 {player.name}'s Inventory: {', '.join(player.inventory)}")
-                else:
-                    print("   🎒 Your inventory is empty.")
+                _print_inventory_panel(player)
 
             # ── Journal / Codex ───────────────────────────────
             elif hub_type == "JOURNAL":
@@ -1087,12 +1181,20 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                     global_state=global_state,
                 )
 
+            # ── Help / Controls ───────────────────────────────
+            elif hub_type == "HELP":
+                render_help("hub")
+
+            # ── Map (Hub hint) ────────────────────────────────
+            elif hub_type == "MAP":
+                print(f"   🗺️  You are in the Adventurer's Guild Safe Haven. Open the {c('QUEST BOARD', 'gold', 'bold')} to embark on a dungeon!")
+
             # ── Look Around Guild ─────────────────────────────
             elif hub_type == "LOOK":
-                print(
-                    f"\n   🗣️  DM: \"You glance around the Adventurer's Guildhall. "
-                    f"Warm torchlight flickers over scarred oak tables, a crackling hearth, "
-                    f"and the parchment-covered Quest Board ({len(available_quests)} posted quest(s)).\"\n"
+                dm_speech(
+                    f"You glance around the Adventurer's Guildhall. Warm torchlight flickers over scarred oak tables, "
+                    f"a crackling hearth, and the parchment-covered Quest Board ({len(available_quests)} posted quest(s)).",
+                    label="DM — GUILDHALL",
                 )
 
             # ── Quest Board ───────────────────────────────────────
@@ -1100,16 +1202,22 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                 if not available_quests:
                     print("   📋 No quests available right now.")
                     continue
-                print("\n   📋 QUEST BOARD:")
+                board_lines = []
                 for i, q in enumerate(available_quests, 1):
                     q_meta = (QuestLoader.load_quest(q["id"]) or {})
                     diff = q_meta.get("difficulty") or q_meta.get("_meta", {}).get("difficulty", "normal")
-                    tag = "\u2b50 Pre-made" if q["id"] == "sample_dungeon" else "\u2728 Generated"
-                    print(f"      [{i}] {q['name']}  ({tag} | {str(diff).upper()})")
-                    print(f"          {q.get('description', '')}")
-                print(f"      [0] Cancel")
+                    tag = "⭐ Pre-made" if q["id"] == "sample_dungeon" else "✨ Generated"
+                    board_lines.append(
+                        f"{c(f'[{i}]', 'cyan', 'bold')} {c(q['name'], 'white', 'bold')}  {diff_badge(diff)} {c(f'({tag})', 'slate')}"
+                    )
+                    for d_line in wrap_lines(q.get("description", ""), width=62):
+                        board_lines.append(f"    {c(d_line, 'slate')}")
+                    if i < len(available_quests):
+                        board_lines.append("")
+                board_lines.extend(["---", f"{c('[0]', 'slate', 'bold')} Cancel & return to Guildhall"])
+                print("\n" + panel("📋 ADVENTURER'S GUILD QUEST BOARD", board_lines, width=72, tone="gold"))
 
-                choice = input("\n   Choose quest (number): ").strip()
+                choice = input(f"\n   {c('Choose quest (number) >', 'emerald', 'bold')} ").strip()
                 if not choice.isdigit():
                     print("   ⚠️ Invalid quest selection — returning to the Guildhall.")
                     continue
@@ -1153,8 +1261,9 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                             quest_summary, world_lore, bestiary_tags
                         )
                         QuestLoader.save_generated_quest(chosen_id, full_map)
-                        print(" " * 50, end="\r")
+                        clear_status_line()
                     except Exception as e:
+                        clear_status_line()
                         print(f"   \u274c Map generation failed: {e}")
                         continue
 
@@ -1174,7 +1283,11 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                 # else HUB: just fall back to hub loop naturally
 
             else:
-                print("   🤔 [HUB] Try: QUEST BOARD | REST | STATUS | INVENTORY | JOURNAL | QUIT")
+                print(
+                    f"   {c('🤔 [HUB]', 'amber')} Try: {c('QUEST BOARD', 'white')} | {c('REST', 'white')} | "
+                    f"{c('STATUS', 'white')} | {c('INVENTORY', 'white')} | {c('JOURNAL', 'white')} | "
+                    f"{c('HELP', 'white')} | {c('QUIT', 'white')}"
+                )
 
         except KeyboardInterrupt:
             print("\n   Saving and shutting down...")

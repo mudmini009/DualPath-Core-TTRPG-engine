@@ -23,7 +23,7 @@ Linked Suites: [evaluation/](../../evaluation) &bull; [tests/](../../tests) &bul
 - **Models (`src/models/`):** [character.py](../../src/models/character.py) &bull; [game_state.py](../../src/models/game_state.py) &bull; [toon_converter.py](../../src/models/toon_converter.py)
 - **Router (`src/router/`):** [intent_router.py](../../src/router/intent_router.py) &bull; [intents.py](../../src/router/intents.py) &bull; [exploration_router.py](../../src/router/exploration_router.py)
 - **Services (`src/services/`):** [llm_service.py](../../src/services/llm_service.py) &bull; [data_manager.py](../../src/services/data_manager.py) &bull; [quest_loader.py](../../src/services/quest_loader.py) &bull; [rag_service.py](../../src/services/rag_service.py) *(reserved 1-line placeholder)*
-- **UI (`src/ui/`):** [menu.py](../../src/ui/menu.py) &bull; [dashboard.py](../../src/ui/dashboard.py) &bull; [exploration_ui.py](../../src/ui/exploration_ui.py) &bull; [character_sheet.py](../../src/ui/character_sheet.py)
+- **UI (`src/ui/`):** [theme.py](../../src/ui/theme.py) &bull; [menu.py](../../src/ui/menu.py) &bull; [dashboard.py](../../src/ui/dashboard.py) &bull; [exploration_ui.py](../../src/ui/exploration_ui.py) &bull; [character_sheet.py](../../src/ui/character_sheet.py)
 
 ### Data Assets (`data/`)
 - **Active State:** [campaign_active.json](../../data/active/campaign_active.json) &bull; [campaign_log.txt](../../data/active/campaign_log.txt) &bull; [world_lore.txt](../../data/active/world_lore.txt)
@@ -58,7 +58,7 @@ Linked Suites: [evaluation/](../../evaluation) &bull; [tests/](../../tests) &bul
 
 ---
 
-## 3. Automated Test Suite (`tests/`, 124 `pytest` Cases)
+## 3. Automated Test Suite (`tests/`, 126 `pytest` Cases)
 
 Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 
@@ -74,7 +74,7 @@ Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 | [test_memory_and_lore.py](../../tests/test_memory_and_lore.py) | Expanded `25/30` memory limits, pinned prologue, scoped clues, `JOURNAL` routing, `PUZZLE_ATTEMPT` Pass-2 context, condition persistence |
 | [test_multi_enemy.py](../../tests/test_multi_enemy.py) | Multi-enemy boss+minions spawning, TOON `valid_enemy_ids` anti-hallucination routing, zone melee/AoE bomb (`A-19`) math, `InitiativeQueue` & Path B ID targeting |
 | [test_flee.py](../../tests/test_flee.py) | Contested `Flee` roll & zone proximity bonuses |
-| [test_interactive_loops.py](../../tests/test_interactive_loops.py) | End-to-end Hub/Exploration/Combat loop execution (`journal`, multi-enemy victory, puzzle gates, mid-combat `Continue`) + adversarial QA regression guards |
+| [test_interactive_loops.py](../../tests/test_interactive_loops.py) | End-to-end Hub/Exploration/Combat loop execution (`journal`, `[1..N]` quick-exits, Fog-of-War `map`, `help`, save preview, ANSI/plain box alignment, puzzle gates, mid-combat `Continue`) + adversarial QA regression guards |
 | [test_pacified.py](../../tests/test_pacified.py) | `PACIFIED` condition handling in `EnemyAI` and victory loop |
 | [test_persistence.py](../../tests/test_persistence.py) | `DataManager` JSON save/load roundtrip and state migration |
 | [test_prologue.py](../../tests/test_prologue.py) | `LLMService.generate_prologue()` beat output |

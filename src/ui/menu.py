@@ -1,44 +1,79 @@
 import os
 import json
 import glob
+from src.ui.theme import c, panel, clear_screen as _clear_screen
+
 
 def clear_screen():
-    os.system('cls' if os.name == 'nt' else 'clear')
+    _clear_screen()
 
-def draw_header(title: str):
+
+def draw_header(title: str, subtitle: str = ""):
     clear_screen()
-    print("=" * 50)
-    print(f" {title.center(48)} ")
-    print("=" * 50)
+    print()
+    print(panel(title, [c("DualPath-Core TTRPG Engine", "slate")], width=58, tone="gold", subtitle=subtitle))
+
+
+def _load_save_preview(save_path: str = "data/active/campaign_active.json") -> str:
+    """Returns a concise one-line status preview of the active save, if any."""
+    if not os.path.exists(save_path):
+        return c("(No save file found)", "slate")
+    try:
+        with open(save_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        party = data.get("party") or []
+        if not party:
+            return c("(Save empty / corrupted)", "amber")
+        hero = party[0]
+        gs = data.get("global_state") or {}
+        phase = str(gs.get("current_phase") or "HUB").upper()
+        qid = gs.get("current_quest_id") or ""
+        loc = f" · Quest: {qid}" if qid and qid != "hub" else " · Guildhall"
+        return c(
+            f"{hero.get('name', 'Hero')} [{hero.get('role', '?')}] "
+            f"{hero.get('hp', '?')}/{hero.get('max_hp', '?')} HP · {phase}{loc}",
+            "cyan",
+        )
+    except Exception:
+        return c("(Save unreadable)", "crimson")
+
 
 def main_menu() -> str:
-    draw_header("MAIN MENU")
-    print("1. Start New Campaign    (Hub → Quest Board → Dungeon)")
-    print("2. Continue Campaign     (Resume from your last save)")
-    print("3. Quick Battle          (Dev mode: skip Hub, fight now)")
-    print("4. Exit")
-    print("-" * 50)
+    clear_screen()
+    save_summary = _load_save_preview()
+    lines = [
+        f"{c('[1]', 'gold', 'bold')} Start New Campaign   {c('(Hero -> World -> Prologue -> Guild)', 'slate')}",
+        f"{c('[2]', 'gold', 'bold')} Continue Campaign    {save_summary}",
+        f"{c('[3]', 'gold', 'bold')} Quick Battle         {c('(Skip straight into combat sandbox)', 'slate')}",
+        f"{c('[4]', 'gold', 'bold')} Exit",
+    ]
+    print()
+    print(panel("🏰 MAIN MENU", lines, width=68, tone="gold"))
 
     while True:
-        choice = input("Select an option (1-4): ").strip()
+        choice = input(f"  {c('Select an option (1-4):', 'gold')} ").strip()
         if choice == '1': return 'new'
         if choice == '2': return 'continue'
         if choice == '3': return 'quick_battle'
         if choice == '4': return 'exit'
-        print("Invalid choice. Try again.")
+        print(f"  {c('⚠️ Invalid choice. Enter 1, 2, 3, or 4.', 'amber')}")
     return 'exit'
 
+
 def recap_menu() -> bool:
-    draw_header("CONTINUE JOURNEY")
-    print("Save file found.")
-    print("Would you like the AI to summarize your previous adventure?")
-    print("-" * 50)
-    
+    save_summary = _load_save_preview()
+    lines = [
+        f"Active Save: {save_summary}",
+        "Would you like the Dungeon Master to summarize your journey so far?",
+    ]
+    print()
+    print(panel("📜 CONTINUE JOURNEY", lines, width=68, tone="cyan"))
+
     while True:
-        choice = input("Generate Recap? (Y/N): ").strip().lower()
+        choice = input(f"  {c('Generate Recap? (Y/N):', 'cyan')} ").strip().lower()
         if choice in ['y', 'yes', '1']: return True
         if choice in ['n', 'no', '0']: return False
-        print("Invalid choice. Try again.")
+        print(f"  {c('⚠️ Please enter Y or N.', 'amber')}")
     return False
 
 def character_creation_menu() -> tuple[str, str]:

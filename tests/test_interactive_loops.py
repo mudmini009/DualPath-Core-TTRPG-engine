@@ -270,3 +270,142 @@ def test_puzzle_blocks_forward_move_and_mid_combat_exit_preserves_combat(tmp_pat
     assert saved_gs["is_in_combat"] is True
     assert saved_gs["current_node_id"] == "node_02"
 
+
+def test_ux_quick_exit_map_help_and_fog_of_war(tmp_path, capsys):
+    """Verifies numbered [1..N] quick-exits, Fog-of-War map, help, status, inventory, and combat help."""
+    save_file = tmp_path / "ux_exp.json"
+    dm = DataManager(str(save_file))
+    hero = _make_paladin()
+    dm.save_game(
+        [hero],
+        [],
+        story_memory=deque(["Accepted Crypt Run"], maxlen=30),
+        global_state={"time": {"day": 1, "hour": 8, "phase": "Morning"}, "turn_counter": 0, "is_in_combat": False},
+    )
+
+    quest = {
+        "quest_id": "ux_q",
+        "name": "Fog Vault",
+        "difficulty": "hard",
+        "entrance_node": "n1",
+        "nodes": {
+            "n1": {
+                "node_id": "n1", "name": "Outer Hall", "event_type": "safe",
+                "visited": False, "cleared": True, "connected_to": ["n2"],
+                "base_description": "Entry hall.",
+            },
+            "n2": {
+                "node_id": "n2", "name": "Middle Passage", "event_type": "safe",
+                "visited": False, "cleared": True, "connected_to": ["n1", "n3"],
+                "base_description": "Damp passage.",
+            },
+            "n3": {
+                "node_id": "n3", "name": "Hidden Demon Sanctum", "event_type": "boss",
+                "visited": False, "cleared": False, "connected_to": ["n2"],
+                "base_description": "Secret boss room.",
+            },
+        },
+    }
+    mock_llm = MagicMock()
+    mock_llm.narrate_room_entry.return_value = "Torchlight flickers."
+
+    # Notice: "help", "map", out-of-range "9", valid quick-exit "1" -> moves n1 -> n2!
+    # Crucially, while standing in n1, "Hidden Demon Sanctum" (behind n2) must NEVER appear on HUD or map!
+    inputs = iter(["help", "map", "9", "1", "status", "inventory", "quit"])
+
+    with patch("src.engine.game_loop.LLMService", return_value=mock_llm), \
+         patch("src.engine.game_loop.QuestLoader.load_quest", return_value=quest), \
+         patch("src.router.exploration_router._llm_classify_exploration", return_value=None) as llm_router, \
+         patch("builtins.input", side_effect=lambda *a: next(inputs)):
+        res = start_exploration_loop(str(save_file), quest_id="ux_q")
+
+    assert res == "EXIT"
+    assert llm_router.call_count == 0  # Every UX command/quick-exit executed at 0 router tokens
+    _, _, _, _, gs = dm.load_game()
+    assert gs["current_node_id"] == "n2"
+
+    out = capsys.readouterr().out
+    assert "EXPLORATION HELP" in out
+    assert "DUNGEON MAP" in out
+    assert "CHARACTER STATUS" in out
+    assert "ASDFA'S PACK" in out
+    # Before entering n2, n3 was 2 hops away; after moving to n2, n3 becomes an adjacent (?) exit.
+    before_move, _ = out.split("Moving to: Middle Passage", 1)
+    assert "Hidden Demon Sanctum" not in before_move
+
+
+def test_ux_hub_help_board_and_panel_alignment(tmp_path, capsys, monkeypatch):
+    """Covers Hub help/look/map/board cancel, menu save preview, and ANSI/plain panel alignment."""
+    from src.ui.theme import visible_len, strip_ansi
+    from src.ui.menu import _load_save_preview
+    from src.ui.exploration_ui import render_hub_dashboard, render_exploration_dashboard, render_dungeon_map, render_help
+    from src.ui.dashboard import render_dashboard
+    from src.ui.character_sheet import render_character_sheet
+
+    save_file = tmp_path / "hub_ux.json"
+    dm = DataManager(str(save_file))
+    hero = _make_paladin()
+    dm.save_game(
+        [hero],
+        [],
+        story_memory=deque(["Reached Guild"], maxlen=30),
+        global_state={
+            "time": {"day": 2, "hour": 14, "phase": "Afternoon"},
+            "turn_counter": 5,
+            "current_phase": "EXPLORATION",
+            "current_quest_id": "sample_dungeon",
+            "is_in_combat": False,
+        },
+    )
+
+    preview = _load_save_preview(str(save_file))
+    assert "asdfa" in preview and "Paladin" in preview and "EXPLORATION" in preview
+    assert "No save file found" in _load_save_preview(str(tmp_path / "missing.json"))
+
+    mock_llm = MagicMock()
+    mock_llm.narrate_hub_welcome.return_value = "Welcome back."
+    inputs = iter(["help", "look", "map", "quest", "0", "quit"])
+
+    with patch("src.engine.game_loop.LLMService", return_value=mock_llm), \
+         patch("src.router.exploration_router._llm_classify_exploration", return_value=None), \
+         patch("builtins.input", side_effect=lambda *a: next(inputs)):
+        res = start_hub_loop(str(save_file))
+
+    assert res == "EXIT"
+    hub_out = capsys.readouterr().out
+    assert "GUILDHALL HELP" in hub_out
+    assert "ADVENTURER'S GUILD QUEST BOARD" in hub_out
+
+    # Verify ANSI-colored frame widths stay pixel-aligned across all major HUD renderers
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    e1 = Character(id="e1", name="Goblin Brute", role="Brute", hp=10, max_hp=15, ac=13, stats={Stat.PHYS: 2}, zone=Zone.MID)
+    sample_q = {
+        "quest_id": "q_box",
+        "name": "Box Check Vault",
+        "difficulty": "deadly",
+        "entrance_node": "a1",
+        "nodes": {
+            "a1": {"node_id": "a1", "name": "Gate", "event_type": "safe", "visited": True, "cleared": True, "connected_to": ["a2"]},
+            "a2": {"node_id": "a2", "name": "Throne", "event_type": "boss", "visited": False, "cleared": False, "connected_to": ["a1"]},
+        },
+    }
+    gs = {"time": {"day": 1, "hour": 14, "phase": "Afternoon"}, "turn_counter": 1}
+
+    render_character_sheet("asdfa", "paladin", {"hp": 12, "max_hp": 20, "ac": 16, "stats": hero.stats, "inventory": hero.inventory}, title="Oath")
+    render_hub_dashboard([hero], gs, [{"id": "q_box", "name": "Box Check Vault"}])
+    render_exploration_dashboard([hero], sample_q["nodes"]["a1"], gs, "Box Check Vault", quest_data=sample_q)
+    render_dungeon_map(sample_q, "a1")
+    render_dashboard([hero], [e1])
+    render_help("combat")
+
+    rendered = capsys.readouterr().out
+    assert "\x1b[" in rendered
+    cur_width = None
+    for line in rendered.splitlines():
+        plain = strip_ansi(line)
+        if plain.startswith("╭"):
+            cur_width = visible_len(plain)
+        elif plain.startswith(("│", "├", "╰")):
+            assert visible_len(plain) == cur_width
+
+

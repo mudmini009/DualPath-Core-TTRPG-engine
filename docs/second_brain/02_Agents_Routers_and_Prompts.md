@@ -44,7 +44,7 @@ classDiagram
   - `self.narrator_model`: uses `narrator_temperature` (`0.7` in `settings.json`) for open-ended prose narration.
 
 > [!IMPORTANT]
-> **Hardcoded Router Models Gotcha:** The two frontend routers ([intent_router.py](../../src/router/intent_router.py#L31) and [exploration_router.py](../../src/router/exploration_router.py#L146)) instantiate their own `genai.GenerativeModel` with hardcoded `MODEL_NAME = "gemini-2.5-flash-lite"` and `temperature = 0.1` instead of inheriting `BaseLLMProvider` or reading `settings.json["llm"]["arbiter_model"]`. If you change models later, update those two files too!
+> **Hardcoded Router Models Gotcha:** The two frontend routers ([intent_router.py](../../src/router/intent_router.py#L31) and [exploration_router.py](../../src/router/exploration_router.py#L170)) instantiate their own `genai.GenerativeModel` with hardcoded `MODEL_NAME = "gemini-2.5-flash-lite"` and `temperature = 0.1` instead of inheriting `BaseLLMProvider` or reading `settings.json["llm"]["arbiter_model"]`. If you change models later, update those two files too!
 
 ---
 
@@ -55,7 +55,7 @@ classDiagram
 | Module / Function | Model / Temp | Pass Structure | Input -> Output Schema | Fallback / Guardrail |
 | :--- | :--- | :--- | :--- | :--- |
 | [intent_router.py](../../src/router/intent_router.py) :: `classify_intent` | `gemini-2.5-flash-lite` (`T=0.1`) | LLM classification into TOON + Python target guard | `(user_input, TOON state)` -> 1-line TOON (`type:FIXED`, `FIXED_COMBO`, or `CREATIVE`) | Reads `valid_enemy_ids` (`e1:Name\|e2:Name`) and coerces matched combat targets to exact `eN` short IDs while leaving phantom creature names un-rewritten for Python rejection; greedy multi-actions route to `CREATIVE` |
-| [exploration_router.py](../../src/router/exploration_router.py) :: `classify_exploration_intent` | Pure Python Regex (`0 ms`, `0` tokens) | Pass 1 | `user_input` -> `{type, raw_target}` (`MOVE`, `LOOK`, `REST`, `STATUS`, `JOURNAL`, `INVENTORY`, `EXIT_HUB`, `QUIT`, `UNKNOWN`) | `_STATUS_KEYWORDS` excludes `inventory`; `_JOURNAL_KEYWORDS` handles `journal`/`codex`/`lore`/`clues`; `_EXIT_HUB_KEYWORDS` requires multi-word phrases |
+| [exploration_router.py](../../src/router/exploration_router.py) :: `classify_exploration_intent` | Pure Python Regex (`0 ms`, `0` tokens) | Pass 1 | `user_input` -> `{type, raw_target}` (`MOVE`, `LOOK`, `REST`, `STATUS`, `JOURNAL`, `INVENTORY`, `MAP`, `HELP`, `EXIT_HUB`, `QUIT`, `UNKNOWN`) | `_STATUS_KEYWORDS` excludes `inventory`; `_JOURNAL_KEYWORDS` handles `journal`/`codex`/`lore`/`clues`; `_MAP_KEYWORDS` & `_HELP_KEYWORDS` handle map/help overlays |
 | [exploration_router.py](../../src/router/exploration_router.py) :: `classify_exploration_intent_smart` | `gemini-2.5-flash-lite` (`T=0.1`) | Exact UI shortcuts -> LLM (`TOON` room + exits + puzzle) -> Offline keyword fallback | Multi-word natural language goes straight to Gemini with `room{name,type,cleared,exits}:` TOON + `previous_room` + `active_puzzle` (`_EXACT_SHORTCUTS` prevents regex from hijacking free speech); offline fallback only if LLM disabled/unavailable |
 
 ### B. Specialized `BaseLLMProvider` Agents (`src/agents/`)

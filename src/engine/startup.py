@@ -6,6 +6,7 @@ from src.ui.character_sheet import (
     clear_screen, print_slow,
     render_character_sheet, render_world_lore_preview,
 )
+from src.ui.theme import c, panel, wrap_lines, dm_speech
 from src.services.data_manager import DataManager
 from src.services.llm_service import LLMService
 from src.models.character import Character, Stat, Zone, Condition
@@ -115,16 +116,23 @@ def _select_premade_character() -> tuple:
 
     while True:
         clear_screen()
-        print("=" * 58)
-        print("   SELECT YOUR CLASS")
-        print("=" * 58)
+        class_lines = []
         for i, f in enumerate(files):
-            name = os.path.basename(f).replace(".json", "").capitalize()
-            print(f"   {i+1}. {name}")
-        print("   0. Back")
-        print("=" * 58)
+            arch_id = os.path.basename(f).replace(".json", "")
+            m = _load_archetype_math(arch_id)
+            ab_names = ", ".join(a.get("name", "?") for a in m.get("abilities", [])) or "Martial Mastery"
+            stats_s = m.get("stats", {})
+            best_stat = max(stats_s.items(), key=lambda kv: kv[1])[0].name if stats_s else "PHYS"
+            class_lines.append(
+                f"{c(f'[{i+1}]', 'gold', 'bold')} {c(arch_id.capitalize(), 'cyan', 'bold'):<10} "
+                f"HP {c(str(m.get('hp', '?')), 'emerald')} | AC {c(str(m.get('ac', '?')), 'gold')} "
+                f"| Focus: {best_stat} | Skill: {ab_names}"
+            )
+        class_lines.append(f"{c('[0]', 'slate')} Back")
+        print()
+        print(panel("⚔️  STEP 1/3 — CHOOSE YOUR CLASS", class_lines, width=68, tone="gold"))
 
-        choice = input("Choose a class (number): ").strip()
+        choice = input(f"  {c('Choose a class (number):', 'gold')} ").strip()
         if choice == "0":
             return None, "fighter"
         if not choice.isdigit() or not (1 <= int(choice) <= len(files)):
@@ -262,15 +270,22 @@ def _select_premade_lore() -> str:
 
     while True:
         clear_screen()
-        print("=" * 58)
-        print("   CHOOSE A PRESET WORLD")
-        print("=" * 58)
+        world_lines = []
         for i, f in enumerate(files):
             name = os.path.basename(f).replace(".txt", "").replace("_", " ").title()
-            print(f"   {i+1}. {name}")
-        print("   0. Back")
-        print("=" * 58)
-        choice = input("   Choose world (number): ").strip()
+            tagline = ""
+            try:
+                with open(f, "r", encoding="utf-8") as lf:
+                    first_lines = [ln.strip() for ln in lf.read().splitlines() if ln.strip() and not ln.strip().startswith("#")]
+                    if first_lines:
+                        tagline = first_lines[0][:44] + ("..." if len(first_lines[0]) > 44 else "")
+            except Exception:
+                pass
+            world_lines.append(f"{c(f'[{i+1}]', 'violet', 'bold')} {c(name, 'white', 'bold'):<20} {c(tagline, 'slate')}")
+        world_lines.append(f"{c('[0]', 'slate')} Back")
+        print()
+        print(panel("🌍 STEP 2/3 — CHOOSE A PRESET WORLD", world_lines, width=68, tone="violet"))
+        choice = input(f"  {c('Choose world (number):', 'violet')} ").strip()
         if choice == "0":
             return ""
         if not choice.isdigit() or not (1 <= int(choice) <= len(files)):
@@ -506,11 +521,18 @@ def initialize_new_game(llm_service: LLMService) -> bool:
     # ── STEP 8: NARRATE THE PROLOGUE ─────────────────────────
     cinematic = _load_cinematic_setting()
     clear_screen()
-    print("=" * 50)
-    print_slow(prologue_text.replace('\\n', '\n'), delay=0.005, cinematic=cinematic)
-    print("=" * 50)
-    print("\n[PRESS ENTER TO ENTER THE GUILD]")
-    input()
+    formatted_prologue = prologue_text.replace('\\n', '\n')
+    print()
+    print(c("  ╔═ 📜 STEP 3/3 — THE JOURNEY BEGINS ", "gold", "bold") + c("═" * 31, "gold"))
+    if cinematic:
+        wrapped_p = "\n".join("  " + ln for ln in wrap_lines(formatted_prologue, width=64))
+        print_slow(wrapped_p, delay=0.005, cinematic=True)
+    else:
+        for ln in wrap_lines(formatted_prologue, width=64):
+            print(c("  ║ ", "gold") + c(ln, "white"))
+    print(c("  ╚" + "═" * 66, "gold"))
+    print()
+    input(f"  {c('[Press ENTER to step into the Adventurer\'s Guild]', 'emerald', 'bold')}")
     return True
 
 
@@ -541,18 +563,21 @@ def run_continue_flow(llm_service: LLMService) -> bool:
         has_story = bool(story_memory or global_state.get("prologue_summary"))
 
         if has_story or logs:
-            print("\n[System] Generating Recap...")
+            print(f"\n  {c('✦ Generating adventure recap...', 'cyan')}")
             recap_text = llm_service.generate_recap(
                 logs, story_memory=story_memory, global_state=global_state
             )
             clear_screen()
-            print("=" * 50)
-            print("PREVIOUSLY ON YOUR ADVENTURE:")
-            cinematic = _load_cinematic_setting()
-            print_slow(recap_text, delay=0.005, cinematic=cinematic)
-            print("=" * 50)
-            print("\n[PRESS ENTER TO RESUME]")
-            input()
+            if cinematic := _load_cinematic_setting():
+                print()
+                print(c("  ╔═ 📜 PREVIOUSLY ON YOUR ADVENTURE ", "gold", "bold") + c("═" * 33, "gold"))
+                wrapped_r = "\n".join("  " + ln for ln in wrap_lines(recap_text, width=64))
+                print_slow(wrapped_r, delay=0.005, cinematic=True)
+                print(c("  ╚" + "═" * 66, "gold"))
+                print()
+            else:
+                dm_speech(recap_text, label="PREVIOUSLY ON YOUR ADVENTURE")
+            input(f"  {c('[Press ENTER to resume]', 'emerald', 'bold')}")
         else:
             print("No saved story or log history found to recap.")
             time.sleep(2)

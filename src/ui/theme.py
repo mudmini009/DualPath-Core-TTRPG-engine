@@ -1,0 +1,176 @@
+"""Shared zero-dependency ANSI + Unicode box-drawing TUI utilities.
+
+Automatically enables rich 256/ANSI terminal colors on interactive TTYs (unless
+NO_COLOR is set) and degrades cleanly to crisp plain-Unicode frames in piped
+logs and automated test capture. All box alignment computes visible character
+width (ignoring ANSI escapes and accounting for wide emoji variation).
+"""
+import os
+import re
+import sys
+import textwrap
+import unicodedata
+from typing import Iterable, List, Optional
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def _colors_enabled() -> bool:
+    if os.getenv("NO_COLOR"):
+        return False
+    if os.getenv("FORCE_COLOR"):
+        return True
+    try:
+        return sys.stdout.isatty()
+    except Exception:
+        return False
+
+
+_STYLES = {
+    "reset": "\x1b[0m",
+    "bold": "\x1b[1m",
+    "dim": "\x1b[2m",
+    "italic": "\x1b[3m",
+    "gold": "\x1b[38;5;220m",
+    "amber": "\x1b[38;5;214m",
+    "emerald": "\x1b[38;5;78m",
+    "cyan": "\x1b[38;5;81m",
+    "crimson": "\x1b[38;5;203m",
+    "violet": "\x1b[38;5;141m",
+    "slate": "\x1b[38;5;245m",
+    "white": "\x1b[97m",
+}
+
+
+def c(text: str, *styles: str) -> str:
+    """Applies ANSI styles when attached to an interactive TTY."""
+    s = str(text)
+    if not _colors_enabled() or not styles:
+        return s
+    prefix = "".join(_STYLES.get(st, "") for st in styles)
+    return f"{prefix}{s}{_STYLES['reset']}" if prefix else s
+
+
+def strip_ansi(text: str) -> str:
+    return _ANSI_RE.sub("", text)
+
+
+def _char_width(ch: str) -> int:
+    if unicodedata.combining(ch) or ord(ch) in (0xFE0E, 0xFE0F, 0x200D):
+        return 0
+    ea = unicodedata.east_asian_width(ch)
+    if ea in ("W", "F"):
+        return 2
+    return 1
+
+
+def visible_len(text: str) -> int:
+    """Computes display column width after stripping ANSI SGR sequences."""
+    plain = strip_ansi(text)
+    total = 0
+    for i, ch in enumerate(plain):
+        w = _char_width(ch)
+        if w == 1 and i + 1 < len(plain) and plain[i + 1] == "\ufe0f":
+            w = 2
+        total += w
+    return total
+
+
+def pad_right(text: str, width: int) -> str:
+    pad_count = max(0, width - visible_len(text))
+    return text + (" " * pad_count)
+
+
+def clear_status_line() -> None:
+    print("\r" + " " * 72 + "\r", end="", flush=True)
+
+
+def clear_screen() -> None:
+    if sys.stdout.isatty():
+        os.system("cls" if os.name == "nt" else "clear")
+
+
+def wrap_lines(text: str, width: int = 66) -> List[str]:
+    """Word-wraps multi-paragraph text while preserving intentional line breaks."""
+    cleaned = str(text or "").replace("\\n", "\n")
+    out: List[str] = []
+    for para in cleaned.splitlines():
+        stripped = para.strip()
+        if not stripped:
+            if out and out[-1] != "":
+                out.append("")
+            continue
+        out.extend(textwrap.wrap(stripped, width=width, break_long_words=False, break_on_hyphens=False))
+    return out or [""]
+
+
+def hp_bar(current: int, maximum: int, width: int = 12) -> str:
+    """Renders a color-coded Unicode HP bar."""
+    if maximum <= 0:
+        return "[" + c("?" * width, "slate") + "]"
+    ratio = max(0.0, min(1.0, current / maximum))
+    filled = int(round(ratio * width))
+    empty = width - filled
+    tone = "emerald" if ratio > 0.5 else ("amber" if ratio > 0.25 else "crimson")
+    bar_fill = c("█" * filled, tone, "bold")
+    bar_empty = c("░" * empty, "slate")
+    return f"[{bar_fill}{bar_empty}]"
+
+
+def diff_badge(difficulty: Optional[str]) -> str:
+    diff = str(difficulty or "normal").strip().upper()
+    tone_map = {
+        "EASY": "emerald",
+        "NORMAL": "cyan",
+        "HARD": "amber",
+        "DEADLY": "crimson",
+    }
+    return c(f"[{diff}]", tone_map.get(diff, "cyan"), "bold")
+
+
+def zone_badge(zone_name: str) -> str:
+    z = str(zone_name or "NEAR").upper()
+    tone = {"NEAR": "crimson", "MID": "amber", "FAR": "cyan"}.get(z, "white")
+    return c(f"[{z}]", tone, "bold")
+
+
+def panel(
+    title: str,
+    lines: Iterable[str],
+    width: int = 68,
+    tone: str = "gold",
+    subtitle: str = "",
+) -> str:
+    """Builds a framed Unicode box with accurate ANSI/emoji width alignment."""
+    inner = max(width, max((visible_len(l) for l in lines), default=0) + 4)
+    title_str = f" {title} " if title else ""
+    sub_str = f" ({subtitle}) " if subtitle else ""
+    header_label = title_str + sub_str
+    top_fill = max(2, inner - visible_len(header_label) - 1)
+    top = c("╭─", tone) + c(title_str, tone, "bold") + c(sub_str, "slate") + c("─" * top_fill + "╮", tone)
+    bottom = c("╰" + "─" * inner + "╯", tone)
+
+    body_lines: List[str] = []
+    for raw in lines:
+        if raw == "---":
+            body_lines.append(c("├" + "─" * inner + "┤", tone))
+            continue
+        padded = pad_right("  " + raw, inner)
+        body_lines.append(c("│", tone) + padded + c("│", tone))
+
+    return "\n".join([top, *body_lines, bottom])
+
+
+def dm_speech(text: str, label: str = "DUNGEON MASTER", width: int = 68) -> None:
+    """Renders DM prose cleanly word-wrapped inside an atmospheric story quote block."""
+    wrapped = wrap_lines(text, width=width - 4)
+    print()
+    print(c(f"  ╔═ 🎭 {label} ", "amber", "bold") + c("═" * max(8, width - len(label) - 9), "amber"))
+    for line in wrapped:
+        print(c("  ║ ", "amber") + c(line, "white"))
+    print(c("  ╚" + "═" * (width - 2), "amber"))
+    print()
+
+
+def system_msg(icon: str, text: str, tone: str = "cyan") -> None:
+    print(f"  {icon} {c(text, tone)}")

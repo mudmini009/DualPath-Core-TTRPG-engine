@@ -18,6 +18,8 @@ Intent Classifications:
   QUEST_BOARD    — player wants to see available quests (hub only)
   STATUS         — player wants to see their character sheet
   INVENTORY      — player wants to see their inventory
+  MAP            — player wants to inspect the explored dungeon map
+  HELP           — player wants to view controls and commands
   EXIT_HUB       — player wants to leave back to hub
   QUIT           — player wants to exit the game
   PUZZLE_ATTEMPT — player is trying to solve a puzzle creatively
@@ -67,6 +69,14 @@ _INVENTORY_KEYWORDS = re.compile(
 )
 _EXIT_HUB_KEYWORDS = re.compile(
     r"\b(leave dungeon|return to guild|go to hub|hub|guild|tavern|go back to guild|leave quest)\b",
+    re.IGNORECASE
+)
+_MAP_KEYWORDS = re.compile(
+    r"\b(map|minimap|atlas|layout|chart|where am i)\b",
+    re.IGNORECASE
+)
+_HELP_KEYWORDS = re.compile(
+    r"\b(help|commands|controls|tutorial|what can i do)\b",
     re.IGNORECASE
 )
 _QUIT_WORDS = {"quit", "exit game", "q", "quit game"}
@@ -123,6 +133,12 @@ def classify_exploration_intent(user_input: str) -> dict:
     if _EXIT_HUB_KEYWORDS.search(text):
         return {"type": "EXIT_HUB", "raw_target": ""}
 
+    if _MAP_KEYWORDS.search(text):
+        return {"type": "MAP", "raw_target": ""}
+
+    if _HELP_KEYWORDS.search(text):
+        return {"type": "HELP", "raw_target": ""}
+
     return {"type": "UNKNOWN", "raw_target": text}
 
 
@@ -165,6 +181,8 @@ VALID INTENT TYPES:
   STATUS         — player wants to check their HP, stats, or abilities
   JOURNAL        — player wants to check their journal, world lore, story recap, or clues
   INVENTORY      — player wants to check their bag / items / gear
+  MAP            — player wants to see the explored dungeon map or asks where they are
+  HELP           — player asks for commands, controls, or help on how to play
   EXIT_HUB       — player wants to leave the dungeon and return to the Guild
   QUIT           — player wants to exit/save-and-quit the game
   PUZZLE_ATTEMPT — player is trying to solve, pry, open, touch, or bypass an active puzzle obstacle
@@ -189,6 +207,8 @@ OUTPUT FORMAT (STRICT — 1 line, pipe-separated TOON, NO markdown):
   type:REST|target:
   type:STATUS|target:
   type:INVENTORY|target:
+  type:MAP|target:
+  type:HELP|target:
   type:EXIT_HUB|target:
   type:QUIT|target:
   type:UNKNOWN|target:
@@ -251,7 +271,7 @@ def _llm_classify_exploration(user_input: str, available_exits: List[str],
         # Validate: only accept known types
         valid_types = {
             "MOVE", "LOOK", "REST", "QUEST_BOARD", "STATUS", "JOURNAL",
-            "INVENTORY", "EXIT_HUB", "QUIT", "PUZZLE_ATTEMPT", "UNKNOWN",
+            "INVENTORY", "MAP", "HELP", "EXIT_HUB", "QUIT", "PUZZLE_ATTEMPT", "UNKNOWN",
         }
         if intent_type not in valid_types:
             return None
@@ -283,6 +303,11 @@ _EXACT_SHORTCUTS = {
     "board": ("QUEST_BOARD", ""),
     "hub": ("EXIT_HUB", ""),
     "leave": ("EXIT_HUB", ""),
+    "map": ("MAP", ""),
+    "m": ("MAP", ""),
+    "help": ("HELP", ""),
+    "h": ("HELP", ""),
+    "?": ("HELP", ""),
     "quit": ("QUIT", ""),
     "exit": ("QUIT", ""),
     "q": ("QUIT", ""),
