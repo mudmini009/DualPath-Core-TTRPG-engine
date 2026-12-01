@@ -1,9 +1,10 @@
 <div align="center">
   <h1>DUALPATH-CORE: A Multi-Agent Hybrid TTRPG Engine</h1>
-  <p><i>Accepted at IEEE iSAI-NLP 2026 (Paper ID: 39) &bull; FIBO Senior Thesis (2026), KMUTT</i></p>
+  <p><i>Presented at IEEE iSAI-NLP 2026 (Paper ID: 39, 19–21 Nov 2026) &bull; FIBO Senior Thesis (2026), KMUTT</i></p>
   <p><b>Pollapaat Suttimala</b>, <b>Suriya Natsupakpong</b>, and <b>Paisit Khanarsa*</b></p>
 
   [![Conference](https://img.shields.io/badge/IEEE_iSAI--NLP_2026-Paper_%2339-0A66C2?style=for-the-badge)](./docs/conference/IEEE_Paper39_Final_Manuscript.pdf)
+  [![Certificate](https://img.shields.io/badge/Certificate-iSAI--NLP_2026-2EA44F?style=for-the-badge)](./docs/conference/iSAI-NLP_39_Certificate.pdf)
   [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](./requirements.txt)
   [![Ruleset](https://img.shields.io/badge/Ruleset-Lite_5e-blueviolet?style=for-the-badge)](./LITE_5E_RULES.md)
   [![LLM](https://img.shields.io/badge/Default_Model-Gemini_2.5_Flash--Lite-4285F4?style=for-the-badge)](./data/config/settings.json)
@@ -26,11 +27,22 @@ Across our **90-scenario automated benchmark (360 metric evaluations)**, DUALPAT
 | Artifact | File Link | Description |
 | :--- | :--- | :--- |
 | **Conference Paper** | [docs/conference/IEEE_Paper39_Final_Manuscript.pdf](./docs/conference/IEEE_Paper39_Final_Manuscript.pdf) | Camera-ready IEEE iSAI-NLP 2026 manuscript |
+| **Participation Certificate** | [PDF](./docs/conference/iSAI-NLP_39_Certificate.pdf) &bull; [JPG](./docs/conference/iSAI-NLP_39_Certificate.jpg) | Official iSAI-NLP 2026 Certificate of Participation (19–21 Nov 2026, Verification: `RDKT-506X`) |
 | **Reviewer Responses** | [docs/conference/IEEE_Paper39_Responses_to_Reviewers.pdf](./docs/conference/IEEE_Paper39_Responses_to_Reviewers.pdf) | Point-by-point author responses to Reviewers 1–6 |
 | **Presentation Slides (PDF)** | [docs/conference/39-presentation.pdf](./docs/conference/39-presentation.pdf) | Final 24-slide conference deck (16 main + 5 backup Q&A slides) |
 | **Presentation Slides (PPTX)** | [docs/conference/39-presentation.pptx](./docs/conference/39-presentation.pptx) | Editable PowerPoint conference slide deck |
 | **Stage Script & Q&A Playbook** | [docs/conference/iSAI_NLP_2026_Speaking_Script_and_QA_Defense.md](./docs/conference/iSAI_NLP_2026_Speaking_Script_and_QA_Defense.md) | Word-for-word 10-minute presentation script, test suite refresher & 13-Q&A defense guide |
 | **Stage Q&A Booklet (PDF)** | [docs/conference/iSAI_NLP_2026_Stage_Script_and_QA_Booklet.pdf](./docs/conference/iSAI_NLP_2026_Stage_Script_and_QA_Booklet.pdf) | Presenter booklet formatted in vertical layout for tablets |
+
+<details>
+  <summary><b>Preview iSAI-NLP 2026 Certificate of Participation</b></summary>
+  <br>
+  <p align="center">
+    <a href="./docs/conference/iSAI-NLP_39_Certificate.pdf">
+      <img src="./docs/conference/iSAI-NLP_39_Certificate.jpg" alt="IEEE iSAI-NLP 2026 Certificate of Participation for Paper #39" width="760">
+    </a>
+  </p>
+</details>
 
 ### FIBO Senior Thesis & Technical Docs — `docs/` & Root Markdown
 
@@ -192,7 +204,7 @@ DualPath-Core-TTRPG-engine/
 │   └── quests/                     # Point-crawl quest graphs & _fallback_template.json
 │
 ├── docs/
-│   ├── conference/                 # IEEE iSAI-NLP 2026 Paper #39 manuscript, reviews, slides & Q&A
+│   ├── conference/                 # IEEE iSAI-NLP 2026 Paper #39 manuscript, certificate, reviews, slides & Q&A
 │   ├── 65340500046_Poster.pdf      # FIBO senior project poster
 │   ├── Thesis_Final.pdf            # FIBO senior defense slides
 │   ├── อ.โซ่-อ.ปอ-AI DM-FinalSenior.pdf     # Senior thesis manuscript
@@ -219,6 +231,7 @@ If you use **DUALPATH-CORE** or its 90-scenario evaluation benchmark in your res
   title     = {{DUALPATH-CORE: A Multi-Agent Hybrid TTRPG Engine}},
   booktitle = {2026 21st International Joint Symposium on Artificial Intelligence and Natural Language Processing (iSAI-NLP)},
   year      = {2026},
+  month     = nov,
   address   = {Bangkok, Thailand},
   note      = {Paper ID: 39}
 }

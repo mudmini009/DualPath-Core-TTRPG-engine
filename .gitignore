@@ -22,6 +22,7 @@ env/
 .vscode/
 *.swp
 .DS_Store
+*:Zone.Identifier
 .metadata
 
 # Logs
