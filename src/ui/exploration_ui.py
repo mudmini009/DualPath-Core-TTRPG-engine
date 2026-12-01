@@ -50,7 +50,9 @@ def render_exploration_dashboard(
         badge = _EVENT_TYPE_BADGES.get(event_type, f"[{event_type.upper()}]")
     node_name = node.get("name", "Unknown Location")
     if quest_name:
-        print(f"  📍 {quest_name}")
+        diff = quest_data.get("difficulty") if quest_data else None
+        diff_label = f" [{str(diff).upper()}]" if diff else ""
+        print(f"  📍 {quest_name}{diff_label}")
     print(f"  🗺️  {node_name}  {badge}")
 
     # ── Time ──────────────────────────────────────────────

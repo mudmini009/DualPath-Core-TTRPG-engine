@@ -71,6 +71,8 @@ class EnemyFactory:
         attack_flavor: str = "attacks",
         enemy_index: int = 1,
         extra_inventory: Optional[List[str]] = None,
+        difficulty_mult: float = 1.0,
+        ac_offset: int = 0,
     ) -> Character:
         """
         Creates a dynamically scaled enemy Character.
@@ -82,6 +84,8 @@ class EnemyFactory:
             attack_flavor: LLM-generated attack description.
             enemy_index: For the enemy ID (e1, e2, etc.).
             extra_inventory: Additional items to add to the enemy's inventory.
+            difficulty_mult: Multiplier from Python dungeon difficulty (default 1.0).
+            ac_offset: Armor class offset from dungeon difficulty (default 0).
 
         Returns:
             A fully constructed Character object ready for the combat loop.
@@ -94,8 +98,9 @@ class EnemyFactory:
         arch = ARCHETYPES[arch_key]
 
         # ── Python-controlled math ────────────────────────────
-        calculated_hp = max(MIN_ENEMY_HP, int(player.max_hp * arch["hp_mult"]))
-        calculated_ac = arch["ac_base"]
+        safe_mult = max(0.5, min(2.0, float(difficulty_mult)))
+        calculated_hp = max(MIN_ENEMY_HP, int(round(player.max_hp * arch["hp_mult"] * safe_mult)))
+        calculated_ac = max(8, arch["ac_base"] + int(ac_offset))
         stats = dict(arch["stat_spread"])  # copy so we don't mutate the template
 
         # Build inventory

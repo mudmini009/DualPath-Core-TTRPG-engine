@@ -652,11 +652,15 @@ def start_exploration_loop(
                     if enemy_name_from_node and enemy_archetype:
                         # New path: EnemyFactory (dynamic scaling)
                         display_name = enemy_name_from_node
+                        diff_mult = new_node.get("difficulty_mult", quest_data.get("difficulty_mult", 1.0))
+                        ac_off = new_node.get("ac_offset", quest_data.get("ac_offset", 0))
                         injected_enemy = EnemyFactory.create(
                             archetype=enemy_archetype,
                             player=player,
                             enemy_name=enemy_name_from_node,
                             attack_flavor=enemy_attack_flavor,
+                            difficulty_mult=diff_mult,
+                            ac_offset=ac_off,
                         )
                     else:
                         # Legacy path: bestiary.json (backward compat for sample_dungeon)
@@ -939,6 +943,7 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                             "_meta": {
                                 "generated": True,
                                 "theme": nq.get("theme", ""),
+                                "difficulty": nq.get("difficulty", "normal"),
                                 "enemy_tags": nq.get("enemy_tags", []),
                                 "num_nodes": nq.get("num_nodes", 4),
                             },
@@ -1004,8 +1009,10 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                     continue
                 print("\n   📋 QUEST BOARD:")
                 for i, q in enumerate(available_quests, 1):
+                    q_meta = (QuestLoader.load_quest(q["id"]) or {})
+                    diff = q_meta.get("difficulty") or q_meta.get("_meta", {}).get("difficulty", "normal")
                     tag = "\u2b50 Pre-made" if q["id"] == "sample_dungeon" else "\u2728 Generated"
-                    print(f"      [{i}] {q['name']}  ({tag})")
+                    print(f"      [{i}] {q['name']}  ({tag} | {str(diff).upper()})")
                     print(f"          {q.get('description', '')}")
                 print(f"      [0] Cancel")
 
@@ -1040,6 +1047,7 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                         "enemy_tags": meta.get("enemy_tags", ["goblin"]),
                         "num_nodes": meta.get("num_nodes", 4),
                         "theme": meta.get("theme", "adventure"),
+                        "difficulty": meta.get("difficulty", "normal"),
                     }
                     print("   🗺️  [SYSTEM] Generating dungeon map...", end="\r")
                     try:

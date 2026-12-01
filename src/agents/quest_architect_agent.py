@@ -8,6 +8,7 @@ Python validates the schema before returning.
 import json
 from typing import List, Dict, Any, Optional
 from src.agents.base import BaseLLMProvider
+from src.logic.dungeon_generator import normalize_difficulty
 from src.models.toon_converter import TOONConverter
 from src.services.data_manager import DataManager
 
@@ -20,6 +21,7 @@ _FALLBACK_BOARD = [
         "description": "The Guild's own cellar has been overrun by unusually aggressive rats. "
                        "Clear them out before they get into the food stores.",
         "theme": "vermin",
+        "difficulty": "easy",
         "enemy_tags": ["goblin"],
         "num_nodes": 3,
     },
@@ -29,8 +31,9 @@ _FALLBACK_BOARD = [
         "description": "Merchant caravans have reported armed bandits blocking the eastern road. "
                        "The Guild needs someone to clear the route.",
         "theme": "bandit",
+        "difficulty": "hard",
         "enemy_tags": ["bandit"],
-        "num_nodes": 4,
+        "num_nodes": 6,
     },
 ]
 
@@ -86,13 +89,14 @@ Each line must represent a single quest posting with the following keys:
 - name: a short quest title (e.g. "The Haunted Chapel")
 - description: 1-2 sentence hook for the quest board
 - theme: one word theme (e.g. "undead", "bandits", "beasts")
+- difficulty: choose one of easy | normal | hard | deadly
 - enemy_tags: array of 1-2 tags from the AVAILABLE ENEMY TYPES list above inside brackets (e.g. [skeleton,cultist])
-- num_nodes: integer between 3 and 5 (how many rooms/locations)
+- num_nodes: integer between 3 and 8 (matching difficulty scale)
 
 CRITICAL: Output EXACTLY {num_quests} lines. Do NOT write any code fences, introduction, or explanations. Use only pipe (|) delimiters.
 
 EXAMPLE OUTPUT:
-quest_id:burned_chapel|name:The Burned Chapel|description:Strange lights flicker in the ruins of the old chapel on Gallows Hill.|theme:undead|enemy_tags:[skeleton,cultist]|num_nodes:4
+quest_id:burned_chapel|name:The Burned Chapel|description:Strange lights flicker in the ruins of the old chapel on Gallows Hill.|theme:undead|difficulty:normal|enemy_tags:[skeleton,cultist]|num_nodes:5
 """
 
         for attempt in range(2):
@@ -128,7 +132,9 @@ quest_id:burned_chapel|name:The Burned Chapel|description:Strange lights flicker
                     if not q["enemy_tags"]:
                         q["enemy_tags"] = [bestiary_tags[0]]  # fallback to first tag
                     # Clamp num_nodes
-                    q["num_nodes"] = max(3, min(6, int(q.get("num_nodes", 4))))
+                    q["num_nodes"] = max(3, min(10, int(q.get("num_nodes", 4))))
+                    # Normalize difficulty tier
+                    q["difficulty"] = normalize_difficulty(q.get("difficulty", "normal"))
                     # Set theme default
                     if "theme" not in q:
                         q["theme"] = "adventure"

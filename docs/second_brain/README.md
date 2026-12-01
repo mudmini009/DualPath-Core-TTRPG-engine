@@ -20,10 +20,10 @@ This **Second Brain** is the complete architectural map of `DualPath-Core-TTRPG-
 | Note | Scope | Key Code Modules Linked |
 | :--- | :--- | :--- |
 | **[01 — Execution Flows & Loops](./01_Execution_Flows_and_Loops.md)** | Boot sequence, campaign setup, Hub loop, Exploration point-crawl, Combat initiative loop | [main.py](../../main.py), [startup.py](../../src/engine/startup.py), [game_loop.py](../../src/engine/game_loop.py) |
-| **[02 — Agents, Routers & Prompts](./02_Agents_Routers_and_Prompts.md)** | `BaseLLMProvider`, `LLMService` façade, all 6 agent classes, Two-Pass routers & BFS self-healing | [base.py](../../src/agents/base.py), [llm_service.py](../../src/services/llm_service.py), [intent_router.py](../../src/router/intent_router.py), [exploration_router.py](../../src/router/exploration_router.py) |
+| **[02 — Agents, Routers & Prompts](./02_Agents_Routers_and_Prompts.md)** | `BaseLLMProvider`, `LLMService` façade, all 6 agent classes, Two-Pass routers & procedural `DungeonGenerator` | [base.py](../../src/agents/base.py), [llm_service.py](../../src/services/llm_service.py), [intent_router.py](../../src/router/intent_router.py), [exploration_router.py](../../src/router/exploration_router.py), [dungeon_generator.py](../../src/logic/dungeon_generator.py) |
 | **[03 — Rules Engine & Combat Math](./03_Rules_Engine_and_Combat_Math.md)** | Attack/Spell/Ability/Escape/Item math, turn locks, `difflib` matching, `EnemyAI`, `EnemyFactory`, `TimeManager` | [rules_engine.py](../../src/logic/rules_engine.py), [intents.py](../../src/router/intents.py), [enemy_factory.py](../../src/logic/enemy_factory.py), [enemy_ai.py](../../src/logic/enemy_ai.py) |
 | **[04 — Data Models, TOON & Memory](./04_Data_Models_TOON_and_Memory.md)** | `Character` / `GameState` dataclasses, TOON pipe protocol, `O(1)` deques, atomic JSON/log saves & schemas | [character.py](../../src/models/character.py), [toon_converter.py](../../src/models/toon_converter.py), [data_manager.py](../../src/services/data_manager.py), [quest_loader.py](../../src/services/quest_loader.py) |
-| **[05 — Code Atlas, Tests & Evaluation](./05_Code_Atlas_Tests_and_Eval.md)** | Full clickable atlas of every file, 90-scenario eval harness, 98 pytest tests, playtests, diagrams & papers | [comprehensive_runner.py](../../evaluation/system_suite/comprehensive_runner.py), [tests/](../../tests), [diagrams/](../../diagrams), [conference/](../conference) |
+| **[05 — Code Atlas, Tests & Evaluation](./05_Code_Atlas_Tests_and_Eval.md)** | Full clickable atlas of every file, 90-scenario eval harness, 111 pytest tests, playtests, diagrams & papers | [comprehensive_runner.py](../../evaluation/system_suite/comprehensive_runner.py), [tests/](../../tests), [diagrams/](../../diagrams), [conference/](../conference) |
 
 ---
 
@@ -35,8 +35,8 @@ flowchart TD
     Startup -->|"Default Campaign"| Hub["game_loop.py :: start_hub_loop"]
     Startup -->|"mode == quick_battle"| Combat["game_loop.py :: start_combat_loop"]
 
-    Hub -->|"Board empty: auto_generate"| Architect["QuestArchitectAgent (TOON Board Stubs)"]
-    Hub -->|"Select stub quest"| Cartographer["QuestCartographerAgent + BFS Validator"]
+    Hub -->|"Board empty: auto_generate"| Architect["QuestArchitectAgent (TOON Board Stubs + Difficulty)"]
+    Hub -->|"Select stub quest"| Cartographer["DungeonGenerator (Python Skeleton) + QuestCartographerAgent (LLM Flesh + Verifier)"]
     Hub -->|"Enter Quest"| Explore["game_loop.py :: start_exploration_loop"]
 
     Explore -->|"Pass 1 Regex -> Pass 2 LLM -> Pass 3 Puzzle"| ExpSwitch{"Intent Type"}
@@ -65,7 +65,8 @@ flowchart TD
 | Change the router LLM model (`intent_router` / `exploration_router`) | **Also edit** [intent_router.py](../../src/router/intent_router.py#L31) and [exploration_router.py](../../src/router/exploration_router.py#L146) *(hardcoded independently of `settings.json`!)* | [Note 02](./02_Agents_Routers_and_Prompts.md) |
 | Change hit/damage dice, `Flee` proximity bonuses, `Smite`, or item healing HP | [rules_engine.py](../../src/logic/rules_engine.py) | [Note 03](./03_Rules_Engine_and_Combat_Math.md) |
 | Add a new playable class / starter kit | `HARDCODED_ARCHETYPES` in [startup.py](../../src/engine/startup.py#L25), a JSON file in [data/premade/characters/](../../data/premade/characters), `valid_archetypes` in [character_agent.py](../../src/agents/character_agent.py#L29), and dice switch in [rules_engine.py](../../src/logic/rules_engine.py#L193) | [Note 01](./01_Execution_Flows_and_Loops.md), [Note 03](./03_Rules_Engine_and_Combat_Math.md) |
-| Adjust enemy HP multipliers / archetype stats | `ARCHETYPES` in [enemy_factory.py](../../src/logic/enemy_factory.py#L25) and [bestiary.json](../../data/config/bestiary.json) | [Note 03](./03_Rules_Engine_and_Combat_Math.md) |
+| Adjust enemy HP multipliers / archetype stats / difficulty scaling | `ARCHETYPES` in [enemy_factory.py](../../src/logic/enemy_factory.py), `DIFFICULTY_PROFILES` in [dungeon_generator.py](../../src/logic/dungeon_generator.py), and [bestiary.json](../../data/config/bestiary.json) | [Note 03](./03_Rules_Engine_and_Combat_Math.md) |
+| Change dungeon topology generation / key-lock gating / playability verification | [dungeon_generator.py](../../src/logic/dungeon_generator.py) (`DungeonGenerator`) & narrative skinning in [quest_cartographer_agent.py](../../src/agents/quest_cartographer_agent.py) | [Note 02](./02_Agents_Routers_and_Prompts.md) |
 | Modify TOON wire protocol format or parser | [toon_converter.py](../../src/models/toon_converter.py) (`convert` and `decode`) | [Note 04](./04_Data_Models_TOON_and_Memory.md) |
 | Add a hand-crafted quest or edit the fallback map | [data/quests/](../../data/quests) ([sample_dungeon.json](../../data/quests/sample_dungeon.json), [_fallback_template.json](../../data/quests/_fallback_template.json)) + `PROTECTED_QUESTS` in [quest_loader.py](../../src/services/quest_loader.py) | [Note 04](./04_Data_Models_TOON_and_Memory.md) |
 | Modify `90`-scenario automated benchmark or baseline comparison | [generate_master_suite.py](../../evaluation/system_suite/generate_master_suite.py), [comprehensive_runner.py](../../evaluation/system_suite/comprehensive_runner.py), [error_analyzer.py](../../evaluation/system_suite/error_analyzer.py) | [Note 05](./05_Code_Atlas_Tests_and_Eval.md) |

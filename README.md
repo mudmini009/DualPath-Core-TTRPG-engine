@@ -169,8 +169,8 @@ DualPath-Core-TTRPG-engine/
 │   │   ├── campaign_agent.py       # Session prologue & campaign recap generation
 │   │   ├── character_agent.py      # Bio-to-archetype profiling & world lore expansion
 │   │   ├── narrator_agent.py       # Combat/outcome narration & Context Collapse summarizer
-│   │   ├── quest_architect_agent.py    # Procedural quest concept generation
-│   │   └── quest_cartographer_agent.py # Node-graph generation & schema checks
+│   │   ├── quest_architect_agent.py    # Procedural quest concept & difficulty tag generation
+│   │   └── quest_cartographer_agent.py # LLM narrative skinning over Python dungeon skeletons
 │   ├── engine/
 │   │   ├── startup.py              # Campaign load/new-game flow, char creation & prologue setup
 │   │   └── game_loop.py            # Hub, Exploration, and Turn-Based Combat loops
@@ -178,6 +178,7 @@ DualPath-Core-TTRPG-engine/
 │   │   ├── rules_engine.py         # Deterministic Path A attacks, checks, items, clamping
 │   │   ├── combat_manager.py       # InitiativeQueue turn ordering
 │   │   ├── dice_roller.py          # Dice expression parser (1d20, d8, modifiers)
+│   │   ├── dungeon_generator.py    # Procedural difficulty-scaled graph generator & playability verifier
 │   │   ├── enemy_ai.py             # Stateless tactical enemy behavior
 │   │   ├── enemy_factory.py        # Skeleton & Flesh proportional enemy scaling
 │   │   ├── time_manager.py         # Short/Long Rest ability & recovery handling

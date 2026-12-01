@@ -1,21 +1,32 @@
 """
-QuestCartographerAgent — generates a full node-map JSON graph for a selected quest.
+QuestCartographerAgent — Full-split Skeleton-and-Flesh dungeon map generator.
 
-Takes a quest summary (from the Architect) and produces the exact JSON schema
-that QuestLoader expects. Includes strict Python validation to catch LLM errors.
-
-Uses the Arbiter model (low temp) for structured output — generating valid JSON
-is more important than creative prose here.
+Architecture:
+  1. PYTHON (DungeonGenerator) builds the entire topology, branching corridors,
+     bidirectional edges, difficulty scaling, enemy archetypes, puzzle DCs, and
+     key-lock dependencies (verified via inventory-aware fixed-point BFS).
+  2. LLM (Cartographer) ONLY skins narrative "Flesh" fields (room names, flavor
+     descriptions, lore fragments, puzzle prose, enemy display names/attacks).
+  3. PYTHON verifies final playability before returning.
 """
 import json
 import os
 from typing import Dict, Any, List, Optional
 from collections import deque
 from src.agents.base import BaseLLMProvider
+from src.logic.dungeon_generator import DungeonGenerator
 from src.logic.enemy_factory import EnemyFactory
 from src.models.toon_converter import TOONConverter
 
 _FALLBACK_PATH = os.path.join("data", "quests", "_fallback_template.json")
+_FLESH_FIELDS = (
+    "name",
+    "base_description",
+    "lore_fragment",
+    "puzzle_obstacle",
+    "enemy_name",
+    "enemy_attack_flavor",
+)
 
 
 class QuestCartographerAgent(BaseLLMProvider):
@@ -28,158 +39,124 @@ class QuestCartographerAgent(BaseLLMProvider):
         sample_quest_path: str = "data/quests/sample_dungeon.json",
     ) -> Dict[str, Any]:
         """
-        Generates a complete quest node-map JSON matching the QuestLoader schema.
-
-        Validation pipeline:
-          1. Parse JSON
-          2. Check required keys (quest_id, entrance_node, nodes)
-          3. Validate all connected_to references resolve
-          4. Validate all enemy_tags exist in bestiary
-          5. Validate at least one combat/boss node
-          6. Validate graph is fully connected from entrance
-
-        On failure: retries once with error feedback, then falls back to template.
+        Generates a complete, mathematically verified quest map:
+          1. Python Skeleton via DungeonGenerator.generate()
+          2. Optional LLM Flesh skinning (strictly prose fields on locked node IDs)
+          3. Final Python playability verification gate
         """
-        # Load sample quest as one-shot example for the prompt
-        sample_json = ""
-        try:
-            with open(sample_quest_path, "r", encoding="utf-8") as f:
-                sample_json = f.read()
-        except Exception:
-            pass
-
         quest_id = quest_summary.get("quest_id", "generated_quest")
         quest_name = quest_summary.get("name", "Unknown Quest")
         quest_desc = quest_summary.get("description", "")
-        enemy_tags = quest_summary.get("enemy_tags", ["goblin"])
-        num_nodes = quest_summary.get("num_nodes", 4)
-        tags_str = json.dumps(bestiary_tags)
+        difficulty = quest_summary.get("difficulty", "normal")
+        enemy_tags = quest_summary.get("enemy_tags") or (bestiary_tags[:2] if bestiary_tags else ["goblin"])
+        num_nodes = quest_summary.get("num_nodes")
 
-        prompt = self._build_prompt(
-            quest_id, quest_name, quest_desc, enemy_tags, num_nodes,
-            world_lore, tags_str, sample_json, error_feedback=""
+        # Step 1: Pure-Python verified skeleton
+        quest_data = DungeonGenerator.generate(
+            quest_id=quest_id,
+            quest_name=quest_name,
+            description=quest_desc,
+            difficulty=difficulty,
+            enemy_tags=enemy_tags,
+            num_nodes=num_nodes,
         )
 
-        for attempt in range(2):
-            try:
-                response = self.model.generate_content(prompt)
-                raw = response.text.strip()
+        # Step 2: Narrative flesh only (LLM has zero access to topology, locks, or math)
+        self._skin_with_llm(quest_data, quest_summary, world_lore)
 
-                # Parse lines
-                lines = [line.strip() for line in raw.split('\n') if line.strip()]
-                # Strip ``` if present
-                lines = [line for line in lines if not line.startswith("```")]
+        # Step 3: Final Python playability guardrail
+        errors = DungeonGenerator.verify_playability(quest_data, require_bidirectional=True)
+        if errors:
+            quest_data = DungeonGenerator.generate(
+                quest_id=quest_id,
+                quest_name=quest_name,
+                description=quest_desc,
+                difficulty=difficulty,
+                enemy_tags=enemy_tags,
+                num_nodes=num_nodes,
+            )
 
-                quest_data = {
-                    "quest_id": quest_id,
-                    "name": quest_name,
-                    "description": quest_desc,
-                    "nodes": {}
-                }
+        return quest_data
 
-                for line in lines:
-                    if line.startswith("entrance_node:"):
-                        quest_data["entrance_node"] = line.split(":", 1)[1].strip()
-                    elif line.startswith("node:"):
-                        node_data = TOONConverter.decode(line)
-                        node_id = node_data.get("node")
-                        if node_id:
-                            # clean node keys/values
-                            node_data["node_id"] = node_id
-                            # Remove the temporary key 'node'
-                            node_data.pop("node", None)
-                            quest_data["nodes"][node_id] = node_data
+    def _skin_with_llm(
+        self,
+        quest_data: Dict[str, Any],
+        quest_summary: Dict[str, Any],
+        world_lore: str,
+    ) -> None:
+        """Asks the LLM to write atmospheric room names, descriptions, and enemy flavor only."""
+        outline_lines = []
+        for nid, node in quest_data.get("nodes", {}).items():
+            etype = node.get("event_type", "safe")
+            extras = []
+            if node.get("required_item"):
+                extras.append(f"locked_by={node['required_item']}")
+            if node.get("grants_item"):
+                extras.append(f"holds_item={node['grants_item']}")
+            if etype in ("combat", "boss"):
+                extras.append(f"enemy_archetype={node.get('enemy_archetype', 'skirmisher')}")
+                extras.append(f"enemy_tag={node.get('enemy_tag', 'goblin')}")
+            if etype == "puzzle":
+                extras.append(f"puzzle_dc={node.get('puzzle_base_dc', 14)}")
+            info = ", ".join(extras) if extras else "exploration"
+            outline_lines.append(f"- {nid} ({etype}): {info}")
 
-                # Force correct quest_id
-                quest_data["quest_id"] = quest_id
-                quest_data["name"] = quest_name
-                quest_data["description"] = quest_desc
+        prompt = f"""You are a TTRPG narrative designer skinning a pre-built dungeon layout.
+Do NOT change rooms, exits, event types, keys, or stats — ONLY write vivid story text matching the world lore.
 
-                errors = self._validate_quest_schema(quest_data, bestiary_tags)
-                if not errors:
-                    return quest_data
-
-                # Retry with error feedback
-                if attempt == 0:
-                    error_str = "\n".join(f"- {e}" for e in errors)
-                    print(f"   ⚠️ Map validation failed (attempt 1), retrying...")
-                    prompt = self._build_prompt(
-                        quest_id, quest_name, quest_desc, enemy_tags, num_nodes,
-                        world_lore, tags_str, sample_json,
-                        error_feedback=f"\n\nYOUR PREVIOUS OUTPUT HAD THESE ERRORS:\n{error_str}\nFix them and try again in the same TOON format."
-                    )
-                    continue
-
-            except Exception as e:
-                if attempt == 0:
-                    print(f"   ⚠️ Map generation error (attempt 1): {e}")
-                    continue
-                print(f"   ❌ Map generation failed: {e}")
-
-        # Fallback
-        print("   📋 [SYSTEM] Using fallback quest template.")
-        return self._load_fallback(quest_id, quest_name, quest_desc, enemy_tags)
-
-    def _build_prompt(
-        self, quest_id, quest_name, quest_desc, enemy_tags, num_nodes,
-        world_lore, tags_str, sample_json, error_feedback=""
-    ) -> str:
-        return f"""You are a dungeon map architect for a dark-fantasy TTRPG.
-Generate a complete dungeon/quest map in TOON syntax. Do NOT output JSON or XML.
-
-QUEST DETAILS:
-- Quest ID: {quest_id}
-- Quest Name: {quest_name}
-- Description: {quest_desc}
-- Enemy Types to use: {json.dumps(enemy_tags)}
-- Target number of rooms/nodes: {num_nodes}
+QUEST: {quest_summary.get('name', 'Quest')} — {quest_summary.get('description', '')}
+DIFFICULTY: {quest_data.get('difficulty', 'normal').upper()}
 
 WORLD LORE:
-{world_lore}
+{world_lore[:1500]}
 
-AVAILABLE ENEMY ARCHETYPES (use ONLY these in enemy_archetype fields):
-["minion", "skirmisher", "brute", "boss"]
+FIXED DUNGEON NODES (skin every node ID below):
+{chr(10).join(outline_lines)}
 
-TOON SYNTAX RULES (CRITICAL — follow EXACTLY):
-1. The first line MUST be: entrance_node:<node_id> (e.g. entrance_node:node_01)
-2. Every subsequent line must represent a single room/node starting with `node:<node_id>` (e.g. node:node_01|name:Room Name|...)
-3. Each node line MUST contain all of these keys separated by pipes:
-   - name: string (display name like "Dark Corridor")
-   - base_description: string (2-3 sentences describing the room)
-   - connected_to: array of node_id strings inside brackets (e.g. [node_02,node_03], referencing real node keys)
-   - event_type: one of "safe", "combat", "boss", "puzzle"
-   - visited: false (ALWAYS false)
-   - cleared: true if event_type is "safe", false otherwise
-   - lore_fragment: string (2-3 sentences of discoverable world lore)
-   - grants_item: string or null (item found in this room on first visit, e.g. "Rusty Key")
-   - required_item: string or null (item needed to enter this room, e.g. "Rusty Key")
+OUTPUT FORMAT (STRICT TOON — 1 LINE PER NODE, NO CODE BLOCKS):
+For every node_id, output:
+node:<node_id>|name:<Room Name>|base_description:<2 sentences>|lore_fragment:<1-2 sentences>|puzzle_obstacle:<obstacle text or null>|enemy_name:<themed name or null>|enemy_attack_flavor:<attack text or null>
+Note: Replace commas inside field values with semicolons so delimiters stay clean.
+"""
+        try:
+            response = self.model.generate_content(prompt)
+            raw = response.text.strip()
+            lines = [line.strip() for line in raw.split("\n") if line.strip() and not line.startswith("```")]
+            nodes = quest_data.get("nodes", {})
 
-4. FOR COMBAT/BOSS NODES (event_type "combat" or "boss"), also include:
-   - enemy_name: string (creative enemy name matching the room theme, e.g. "Crystal-Infected Miner")
-   - enemy_archetype: one of "minion", "skirmisher", "brute", "boss"
-   - enemy_attack_flavor: string (attack description, e.g. "Poisoned Pickaxe Smash")
-   - enemy_tag: string from quest enemy types list (fallback tag)
-   Use "minion" or "skirmisher" for combat nodes, "boss" for boss nodes.
+            for line in lines:
+                if not line.startswith("node:"):
+                    continue
+                parsed = TOONConverter.decode(line)
+                nid = str(parsed.get("node", "")).strip()
+                if nid not in nodes:
+                    continue
+                target_node = nodes[nid]
+                etype = target_node.get("event_type", "safe")
 
-5. FOR PUZZLE NODES (event_type "puzzle"), also include:
-   - puzzle_obstacle: string (describe the obstacle, e.g. "A collapsed bridge spans a dark chasm")
-   - puzzle_base_dc: integer between 10 and 16 (difficulty class)
-
-6. entrance_node MUST be one of the node keys, and that node MUST be event_type "safe"
-7. The LAST node should be event_type "boss"
-8. Every connected_to reference MUST exist as a node key — NO dangling references
-9. The graph MUST be fully connected — every node reachable from entrance_node
-10. You must have at least ONE combat node and exactly ONE boss node
-11. Include at least ONE puzzle node for variety
-12. If a puzzle node has "required_item", an earlier safe/combat node MUST have a matching "grants_item"
-
-Return ONLY the TOON lines. Do NOT write any markdown code blocks, HTML, or explanations.
-
-EXAMPLE OUTPUT:
-entrance_node:node_01
-node:node_01|name:Entrance|base_description:A cold stone doorway leading underground.|connected_to:[node_02]|event_type:safe|visited:false|cleared:true|lore_fragment:The chapel above has long been abandoned.|grants_item:null|required_item:null
-node:node_02|name:The Shadow Crypt|base_description:Skeletons rattle in their alcoves.|connected_to:[node_01]|event_type:boss|visited:false|cleared:false|lore_fragment:The tomb is cursed.|grants_item:null|required_item:null|enemy_name:Gravekeeper Skeleton|enemy_archetype:boss|enemy_attack_flavor:Rusty Scythe Sweep|enemy_tag:skeleton
-{error_feedback}"""
+                for field in _FLESH_FIELDS:
+                    val = parsed.get(field)
+                    if not isinstance(val, str) or not val.strip():
+                        continue
+                    if field == "name":
+                        candidate = val.strip()
+                        existing_names = {
+                            str(n.get("name", "")).lower()
+                            for k, n in nodes.items()
+                            if k != nid
+                        }
+                        if candidate.lower() in existing_names:
+                            continue
+                        target_node[field] = candidate
+                        continue
+                    if field == "puzzle_obstacle" and etype != "puzzle":
+                        continue
+                    if field in ("enemy_name", "enemy_attack_flavor") and etype not in ("combat", "boss"):
+                        continue
+                    target_node[field] = val.strip()
+        except Exception:
+            # Default Python flesh already populated on skeleton; keep playable dungeon seamlessly
+            pass
 
     @staticmethod
     def _validate_quest_schema(quest_data: dict, bestiary_tags: List[str]) -> List[str]:
@@ -284,6 +261,14 @@ node:node_02|name:The Shadow Crypt|base_description:Skeletons rattle in their al
             unreachable = node_ids - visited
             if unreachable:
                 errors.append(f"Unreachable nodes from entrance: {unreachable}")
+            else:
+                # Key-lock solvability check (catches keys locked behind their own doors)
+                playability_errors = DungeonGenerator.verify_playability(
+                    quest_data, require_bidirectional=False
+                )
+                for pe in playability_errors:
+                    if "Unsolvable" in pe or "required_item" in pe:
+                        errors.append(pe)
 
         return errors
 
