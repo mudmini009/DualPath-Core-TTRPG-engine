@@ -66,6 +66,7 @@ class Character:
     stat_justification: str = ""
     has_acted: bool = False
     has_moved: bool = False
+    used_last_stand: bool = False
 
     def reset_turn(self):
         self.has_acted = False
@@ -103,6 +104,7 @@ class Character:
             "gold": getattr(self, 'gold', 0),
             "attack_bonus": getattr(self, 'attack_bonus', 0),
             "spell_bonus": getattr(self, 'spell_bonus', 0),
+            "used_last_stand": bool(getattr(self, 'used_last_stand', False)),
             "lore": getattr(self, 'lore', ""),
             "title": getattr(self, 'title', ""),
             "stat_justification": getattr(self, 'stat_justification', "")

@@ -14,10 +14,12 @@ from src.router.intents import execute_fixed_action, handle_creative_intent
 from src.logic.rules_engine import RulesEngine
 from src.logic.time_manager import TimeManager
 from src.logic.progression import (
+    apply_hub_rescue,
     award_xp_and_gold,
     calculate_encounter_rewards,
     calculate_puzzle_reward,
     calculate_quest_bounty,
+    get_last_stand_dc,
     xp_for_next_level,
 )
 from src.logic.merchant import (
@@ -39,7 +41,9 @@ from src.ui.exploration_ui import (
     render_exploration_dashboard,
     render_help,
     render_hub_dashboard,
+    render_hub_rescue_banner,
     render_journal,
+    render_last_stand_banner,
     render_level_up_banner,
     render_merchant_shop,
 )
@@ -273,6 +277,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                     print(f"   🔄 Extricating from combat...")
                     for p in party:
                         p.reset_turn()
+                        p.used_last_stand = False
                     if combat_memory:
                         print(f"   [System] Summarizing combat for Story Memory...")
                         summary = llm_service.summarize_combat(combat_memory)
@@ -329,7 +334,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                     debug_print(f"   [SYSTEM] Skipping non-active enemy {current_actor.name} ({current_actor.condition.name}).")
                 else:
                     print(f"   🔻 Enemy Turn:")
-                    enemy_logs = EnemyAI.take_single_turn(current_actor, party)
+                    enemy_logs = EnemyAI.take_single_turn(current_actor, party, round_number=queue.round_number)
                     
                     if not enemy_logs:
                         debug_print("   (No active targets)")
@@ -337,7 +342,10 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                         # Collect event log for narration
                         full_event_log = ""
                         for log in enemy_logs:
-                            debug_print(f"   [SYSTEM] {log}")
+                            if log.startswith("🎲 [SAVING THROW]"):
+                                print(f"   {c(log, 'amber')}")
+                            else:
+                                debug_print(f"   [SYSTEM] {log}")
                             full_event_log += log + " "
                             DataManager.append_to_log(f"   [SYSTEM] {log}")
                         
@@ -364,6 +372,19 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                         DataManager.append_to_log(f"[DM] ({current_actor.name}'s Turn) {narration}\n")
                         
                         combat_memory.append(f"Enemy phase: {full_event_log.strip()}")
+
+            # --- 4.4 SOLO LAST STAND SAVE (1x per combat at 0 HP) ---
+            q_src_ls = active_qdata or (
+                QuestLoader.load_quest(active_qid) if active_qid and active_qid != "hub" else {}
+            ) or {}
+            ls_diff = q_src_ls.get("difficulty") or q_src_ls.get("_meta", {}).get("difficulty", "normal")
+            ls_dc = get_last_stand_dc(ls_diff)
+            for p in party:
+                if p.hp <= 0 and p.condition == Condition.UNCONSCIOUS and not getattr(p, "used_last_stand", False):
+                    ls_res = RulesEngine.resolve_last_stand(p, dc=ls_dc)
+                    render_last_stand_banner(p, ls_res)
+                    combat_memory.append(f"Last Stand ({p.name}): {ls_res['message']}")
+                    DataManager.append_to_log(f"[LAST STAND] {ls_res['message']}")
 
             queue.advance_turn()
             from src.logic.time_manager import TimeManager
@@ -432,6 +453,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
 
                 for p in party:
                     p.reset_turn()
+                    p.used_last_stand = False
                 enemies.clear()
                 global_state["is_in_combat"] = False
                 data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
@@ -536,6 +558,25 @@ def _finalize_quest_victory(
     DataManager.append_to_log(f"[QUEST COMPLETE] {chosen_name} (Bounty: +{b_xp} XP, +{b_gold}g)")
 
 
+def _handle_hub_rescue(
+    quest_name: str,
+    data_manager: DataManager,
+    settings: dict,
+) -> None:
+    """Recovers a fallen solo hero back to the Guildhall with a bounded gold rescue fee."""
+    party, _, combat_memory, story_memory, global_state = data_manager.load_game(settings=settings)
+    rescue = apply_hub_rescue(party, global_state)
+    if party:
+        render_hub_rescue_banner(party[0], rescue, quest_name=quest_name)
+        story_memory.append(
+            f"[RESCUED] {party[0].name} was pulled back from {quest_name} to the Guildhall (-{rescue['gold_lost']}g)."
+        )
+        DataManager.append_to_log(
+            f"[RESCUED] Returned from {quest_name} (-{rescue['gold_lost']}g, HP {rescue['hp_restored_to']}/{rescue['max_hp']})"
+        )
+    data_manager.save_game(party, [], combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+
+
 def start_exploration_loop(
     data_path: str = "data/active/campaign_active.json",
     quest_id: str = "sample_dungeon",
@@ -610,6 +651,7 @@ def start_exploration_loop(
         if combat_res == "DEFEAT":
             global_state["current_phase"] = "COMBAT"
             global_state["is_in_combat"] = False
+            enemies = []
             data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
             return "DEFEAT"
         if combat_res == "RESTART":
@@ -618,6 +660,7 @@ def start_exploration_loop(
             for p in party:
                 p.zone = Zone.NEAR
                 p.reset_turn()
+                p.used_last_stand = False
             return None
 
         global_state["current_phase"] = "EXPLORATION"
@@ -625,6 +668,7 @@ def start_exploration_loop(
         for p in party:
             p.zone = Zone.NEAR
             p.reset_turn()
+            p.used_last_stand = False
 
         resolved_node = QuestLoader.get_node(quest_data, active_node_id) or {}
         if combat_res == "VICTORY":
@@ -970,10 +1014,11 @@ def start_exploration_loop(
                     dm_speech(encounter_narration, label=f"⚔️ ENCOUNTER — {display_name}")
                     DataManager.append_to_log(f"[ENCOUNTER] {display_name} in {new_node['name']}\n[DM] {encounter_narration}\n")
 
-                    # Shift phase to COMBAT and start party at default NEAR zone
+                    # Shift phase to COMBAT and start party at default NEAR zone (fresh combat resets Last Stand)
                     for p in party:
                         p.zone = Zone.NEAR
                         p.reset_turn()
+                        p.used_last_stand = False
                     global_state["current_phase"] = "COMBAT"
                     global_state["is_in_combat"] = True
                     DataManager.append_phase_header("COMBAT", display_name)
@@ -1463,7 +1508,7 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                 if result == "EXIT":
                     return "EXIT"
                 elif result == "DEFEAT":
-                    return "DEFEAT"
+                    _handle_hub_rescue(chosen["name"], data_manager, settings)
                 elif result == "VICTORY":
                     _finalize_quest_victory(chosen_id, chosen["name"], data_manager, settings)
                 # else HUB: just fall back to hub loop naturally
@@ -1511,8 +1556,11 @@ def resume_from_save(data_path: str = "data/active/campaign_active.json") -> str
                 starting_node_id=node_id,
                 resume_in_combat=in_combat,
             )
-            if res in ("EXIT", "DEFEAT"):
-                return res
+            if res == "EXIT":
+                return "EXIT"
+            if res == "DEFEAT":
+                _handle_hub_rescue(q_name, data_manager, settings)
+                return start_hub_loop(data_path=data_path)
             if res == "VICTORY":
                 _finalize_quest_victory(quest_id, q_name, data_manager, settings)
             return start_hub_loop(data_path=data_path)

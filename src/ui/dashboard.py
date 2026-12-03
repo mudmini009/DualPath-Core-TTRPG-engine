@@ -36,13 +36,19 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
     inventory = " | ".join(inv_items) if inv_items else "Empty"
     p_bar = hp_bar(player.hp, player.max_hp, width=12)
 
+    last_stand_badge = (
+        c("⚡ Last Stand: Ready", "emerald")
+        if not getattr(player, "used_last_stand", False)
+        else c("💀 Last Stand: Spent", "amber")
+    )
+
     lines: List[str] = [
         (
             f"⚡ {c(player.name.upper(), 'white', 'bold')} [Lv.{getattr(player, 'level', 1)} {player.role}]  "
             f"{p_bar} {player.hp}/{player.max_hp}  AC:{c(str(player.ac), 'gold', 'bold')}  "
             f"Zone:{zone_badge(player.zone.name)}  Cond:{player.condition.name}"
         ),
-        f"   📊 Stats: {c(stats, 'slate')}",
+        f"   📊 Stats: {c(stats, 'slate')}   |   {last_stand_badge}",
     ]
     if getattr(player, "abilities", None):
         ab_str = " | ".join(f"{a.name} ({a.current_uses}/{a.max_uses})" for a in player.abilities)

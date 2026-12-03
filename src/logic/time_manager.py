@@ -17,14 +17,22 @@ class TimeManager:
             return "Night"
 
     @staticmethod
+    def advance_hours(global_state: Dict[str, Any], hours: int) -> None:
+        """Advances in-game clock by N hours, wrapping days and refreshing phase."""
+        if not isinstance(global_state, dict):
+            return
+        safe_hours = max(0, int(hours))
+        time_data = global_state.setdefault("time", {"day": 1, "hour": 8, "phase": "Morning"})
+        time_data["hour"] = int(time_data.get("hour", 8)) + safe_hours
+        if time_data["hour"] >= 24:
+            time_data["day"] = int(time_data.get("day", 1)) + (time_data["hour"] // 24)
+            time_data["hour"] = time_data["hour"] % 24
+        time_data["phase"] = TimeManager._update_phase(time_data["hour"])
+
+    @staticmethod
     def apply_short_rest(party: List[Character], global_state: Dict[str, Any]) -> str:
         # Advance time by 1 hour
-        time_data = global_state.setdefault("time", {"day": 1, "hour": 8, "phase": "Morning"})
-        time_data["hour"] += 1
-        if time_data["hour"] >= 24:
-            time_data["hour"] = 0
-            time_data["day"] += 1
-        time_data["phase"] = TimeManager._update_phase(time_data["hour"])
+        TimeManager.advance_hours(global_state, 1)
 
         logs = []
         for p in party:
@@ -50,12 +58,7 @@ class TimeManager:
     @staticmethod
     def apply_long_rest(party: List[Character], global_state: Dict[str, Any]) -> str:
         # Advance time by 8 hours
-        time_data = global_state.setdefault("time", {"day": 1, "hour": 8, "phase": "Morning"})
-        time_data["hour"] += 8
-        if time_data["hour"] >= 24:
-            time_data["hour"] = time_data["hour"] % 24
-            time_data["day"] += 1
-        time_data["phase"] = TimeManager._update_phase(time_data["hour"])
+        TimeManager.advance_hours(global_state, 8)
 
         logs = []
         for p in party:

@@ -415,6 +415,7 @@ class DataManager:
             gold=max(0, int(data.get("gold", 0))),
             attack_bonus=int(data.get("attack_bonus", 0)),
             spell_bonus=int(data.get("spell_bonus", 0)),
+            used_last_stand=bool(data.get("used_last_stand", False)),
             lore=data.get("lore", ""),
             title=data.get("title", ""),
             stat_justification=data.get("stat_justification", "")

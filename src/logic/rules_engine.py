@@ -540,3 +540,116 @@ class RulesEngine:
             'total': result['total'],
             'raw_rolls': result['rolls']
         }
+
+    @staticmethod
+    def resolve_saving_throw(
+        target: Character,
+        stat: Stat,
+        dc: int,
+        damage: int = 0,
+        half_on_save: bool = True,
+        on_fail_condition: Condition = None,
+        source_name: str = "Hazard",
+    ) -> dict:
+        """
+        Resolves a D&D-style Saving Throw (1d20 + Stat vs DC).
+        On save: halves damage (if half_on_save=True) or negates (if False) and evades condition.
+        On fail: full damage and applies optional Condition if still standing.
+        """
+        safe_dc = max(5, min(25, int(dc)))
+        base_damage = max(0, int(damage))
+        stat_bonus = target.stats.get(stat, 0)
+        r = roll(f"1d20{stat_bonus:+}")
+        raw_d20 = r["rolls"][0]
+        total = r["total"]
+        is_crit = r["is_critical"]
+        is_fumble = r["is_fumble"]
+
+        success = True if is_crit else (False if is_fumble else total >= safe_dc)
+        damage_taken = (base_damage // 2 if half_on_save else 0) if success else base_damage
+        if damage_taken > 0:
+            target.take_damage(damage_taken)
+
+        condition_applied = None
+        if (
+            not success
+            and on_fail_condition is not None
+            and target.condition not in (Condition.DEAD, Condition.UNCONSCIOUS)
+        ):
+            target.condition = on_fail_condition
+            condition_applied = on_fail_condition.name
+
+        outcome = "SAVE" if success else "FAIL"
+        cond_note = f" + {condition_applied}" if condition_applied else ""
+        msg = (
+            f"{target.name} {outcome} {stat.name} Save "
+            f"(d20:{raw_d20} {stat_bonus:+} = {total} vs DC {safe_dc}) "
+            f"vs {source_name} -> {damage_taken} dmg{cond_note}."
+        )
+        return {
+            "success": success,
+            "stat": stat.name,
+            "roll": raw_d20,
+            "bonus": stat_bonus,
+            "total": total,
+            "dc": safe_dc,
+            "is_crit": is_crit,
+            "is_fumble": is_fumble,
+            "original_damage": base_damage,
+            "damage_taken": damage_taken,
+            "half_on_save": bool(half_on_save),
+            "condition_applied": condition_applied,
+            "source_name": source_name,
+            "target_name": target.name,
+            "message": msg,
+        }
+
+    @staticmethod
+    def resolve_last_stand(character: Character, dc: int = 10) -> dict:
+        """
+        Solo Death Save ('Last Stand'): once per combat when dropping to 0 HP,
+        roll flat 1d20 vs DC (10+). Success rallies at 1 HP; failure collapses.
+        """
+        if getattr(character, "used_last_stand", False):
+            return {
+                "triggered": False,
+                "success": False,
+                "already_used": True,
+                "roll": 0,
+                "total": 0,
+                "dc": max(10, min(20, int(dc))),
+                "is_crit": False,
+                "is_fumble": False,
+                "hp_after": character.hp,
+                "message": f"{character.name} has already spent their Last Stand this combat.",
+            }
+
+        character.used_last_stand = True
+        safe_dc = max(10, min(20, int(dc)))
+        r = roll("1d20")
+        raw_d20 = r["rolls"][0]
+        is_crit = r["is_critical"]
+        is_fumble = r["is_fumble"]
+        success = True if is_crit else (False if is_fumble else raw_d20 >= safe_dc)
+
+        if success:
+            character.hp = 1
+            character.condition = Condition.NORMAL
+            msg = f"⚡ {character.name} rallies with a Last Stand Save ({raw_d20} vs DC {safe_dc}) and claws back to 1 HP!"
+        else:
+            character.hp = 0
+            character.condition = Condition.UNCONSCIOUS
+            msg = f"💀 {character.name} fails their Last Stand Save ({raw_d20} vs DC {safe_dc}) and falls unconscious."
+
+        return {
+            "triggered": True,
+            "success": success,
+            "already_used": False,
+            "roll": raw_d20,
+            "total": raw_d20,
+            "dc": safe_dc,
+            "is_crit": is_crit,
+            "is_fumble": is_fumble,
+            "hp_after": character.hp,
+            "message": msg,
+        }

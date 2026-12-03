@@ -108,10 +108,13 @@ flowchart TD
 ## 4. Enemy AI, Enemy Factory & Time Progression
 
 - **`InitiativeQueue` ([combat_manager.py](../../src/logic/combat_manager.py)):** Rolls `1d20 + PHYS` descending at combat start; `advance_turn()` skips `DEAD` / `UNCONSCIOUS` actors and increments `round_number` on wrap.
-- **`EnemyAI.take_single_turn()` ([enemy_ai.py](../../src/logic/enemy_ai.py)):**
+- **`EnemyAI.take_single_turn(..., round_number=1)` ([enemy_ai.py](../../src/logic/enemy_ai.py)):**
   - Skips if enemy is `DEAD`, `UNCONSCIOUS`, `STUNNED`, or `PACIFIED`.
   - Picks valid targets prioritized by **same zone first**, then **lowest HP** (random tiebreak).
-  - Steps **1 zone closer** if `distance > 0`, then calls `RulesEngine.resolve_attack(enemy, target)` if `distance == 0`.
+  - Steps **1 zone closer** if `distance > 0`, then on even rounds (`round >= 2`) fires Boss (`Tremor Slam` `PHYS` / `Dread Pulse` `MENT`, `DC 13`) or Brute (`Crushing Sweep` `PHYS`, `DC 12`) saving-throw attacks via `RulesEngine.resolve_saving_throw()`; otherwise calls `RulesEngine.resolve_attack(enemy, target)` if `distance == 0`.
+- **Saving Throws & Solo Last Stand (`resolve_saving_throw` / `resolve_last_stand` in `rules_engine.py`, `apply_hub_rescue` in `progression.py`):**
+  - `resolve_saving_throw(target, stat, dc, damage=0, half_on_save=True, on_fail_condition=None)`: `1d20 + Stat` vs `DC` (`5..25`; Nat `20` auto-saves, Nat `1` auto-fails); halves (or negates) damage and avoids debuff conditions on save.
+  - `resolve_last_stand(character, dc=10)`: 1x/combat flat `1d20` vs `DC` (`10` Easy/Normal, `12` Hard, `13` Deadly) at `0 HP` (`used_last_stand` persisted). Success restores `1 HP / NORMAL`; failure hands off to `apply_hub_rescue()` (`50%` HP, `+4h` via `TimeManager.advance_hours`, `25%` gold fee capped `[10..75]g` or `0g` if broke).
 - **`EnemyFactory.create()` ([enemy_factory.py](../../src/logic/enemy_factory.py)):** Scales enemy HP from player `max_hp` (`max(6, ceil(player.max_hp * hp_mult))`):
   - `minion`: `0.4x`, `AC 10`, `1d4`
   - `skirmisher`: `0.7x`, `AC 12`, `1d6`, `["rusty blade"]`

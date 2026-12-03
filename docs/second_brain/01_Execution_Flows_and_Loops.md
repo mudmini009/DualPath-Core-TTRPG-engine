@@ -74,6 +74,7 @@ Located at [game_loop.py](../../src/engine/game_loop.py#L1212-L1484):
      - If selected quest is a stub (`nodes` empty), calls `llm_service.generate_quest_map(...)` on-demand and overwrites `data/quests/{chosen_id}.json`.
      - Launches `start_exploration_loop(...)`.
      - On `"VICTORY"`, awards difficulty-scaled Quest Bounty XP/Gold (`_finalize_quest_victory`), triggers `render_level_up_banner()` on level-up, and calls `QuestLoader.delete_quest(chosen_id)` (protected quests `sample_dungeon`, `crypt_of_embers`, `hub`, and `_fallback_template` are never deleted!).
+     - On `"DEFEAT"`, calls `_handle_hub_rescue()` ([apply_hub_rescue()](../../src/logic/progression.py)), reviving the solo hero back at the Guildhall at `50%` HP (`+4h`, `25%` gold rescue fee bounded `[10..75]g`, waived at `0g`) so quest runs stay fair without harsh solo Game Over.
 
 ---
 
@@ -110,9 +111,10 @@ Located at [game_loop.py](../../src/engine/game_loop.py#L113-L450):
    - Calls `TOONConverter.convert(party, enemies, global_state)` -> `classify_intent(user_input, toon)` ([intent_router.py](../../src/router/intent_router.py)).
    - Routes `FIXED` (`ATTACK`, `CAST`, `ABILITY`, `MOVE`, `USE`, `FLEE`, `REST` blocked), `FIXED_COMBO` (iterates `decision["action_order"]` stopping cleanly if any step fails!), or `CREATIVE` (`handle_creative_intent`).
 3. Active **Enemy** turn:
-   - Delegates to `EnemyAI.take_single_turn(current_actor, party)` -> `narrate_combat_round(...)`.
-4. End-of-Turn Commit:
+   - Delegates to `EnemyAI.take_single_turn(current_actor, party, round_number=queue.round_number)` -> `narrate_combat_round(...)`. Even rounds (`round >= 2`) let `Boss` (`Tremor Slam` / `Dread Pulse`) and `Brute` (`Crushing Sweep`) foes trigger `RulesEngine.resolve_saving_throw()` attacks.
+4. Solo **Last Stand Save** & End-of-Turn Commit:
+   - Right BEFORE `queue.advance_turn()`, any unconscious hero at `0 HP` who has not spent `used_last_stand` rolls `RulesEngine.resolve_last_stand(p, dc=get_last_stand_dc(difficulty))` (`10` Easy/Normal, `12` Hard, `13` Deadly). Success rallies to `1 HP` / `NORMAL`; failure leaves `UNCONSCIOUS`.
    - `queue.advance_turn()` + `TimeManager.advance_turn(global_state)` + `data_manager.save_game(...)` (`os.fsync`).
 5. Win / Loss Check:
-   - All party down -> returns `"DEFEAT"`.
+   - All party down -> returns `"DEFEAT"` (handled cleanly via Hub Rescue during quests or direct `DEFEAT` in standalone Quick Battle).
    - All enemies `DEAD`, `UNCONSCIOUS`, or `PACIFIED` -> transfers non-empty enemy `inventory` to `party[0]` (**Auto-Loot**), awards difficulty-scaled encounter XP + gold via `award_xp_and_gold()` (rendering `render_level_up_banner()` on level-up), calls `llm_service.summarize_combat(combat_memory)` (**Context Collapse**), appends summary to `story_memory`, clears `combat_memory`, saves, and returns `"VICTORY"`.

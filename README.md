@@ -59,10 +59,10 @@ Across our **90-scenario automated benchmark (360 metric evaluations)**, DUALPAT
 ## Core Architecture
 
 1. **Two-Path Orchestrator (`src/router/` & `src/logic/`):**
-   - **Path A (Symbolic Rules Engine):** Standard mechanics (`ATTACK`, `MOVE`, `USE_ITEM`, `REST`, zone tactical modifiers across `NEAR / MID / FAR`) execute deterministically in `RulesEngine` and `DiceRoller` with zero LLM arithmetic.
+   - **Path A (Symbolic Rules Engine):** Standard mechanics (`ATTACK`, `MOVE`, `USE_ITEM`, `REST`, zone tactical modifiers across `NEAR / MID / FAR`, `d20 + Stat` **Saving Throws** with half/full damage & condition evasion, and 1x/combat solo **Last Stand** death saves) execute deterministically in `RulesEngine` and `DiceRoller` with zero LLM arithmetic.
    - **Path B (Creative LLM Arbitration):** Unscripted stunts and open-ended social/environmental actions are routed to `ArbiterAgent`, which returns strictly bounded Difficulty Classes (`DC`), target attributes (`PHYS / MENT / SOC`), and enum conditions before converging on Python validation.
 2. **Resolver-Mutator Decoupling & Guardrails:**
-   - Pre-execution guardrails enforce `has_acted` and `has_moved` turn-economy locks (including misses and `FIXED_COMBO` `FLEE`), status blocks (`UNCONSCIOUS`, `STUNNED`, `DEAD`), strict `valid_enemy_ids` short-ID targeting (`e1`, `e2`), inventory grounding via `_match_inventory_item()`, uncleared puzzle forward-movement gates, and non-negative HP clamping (`HP_new = max(0, HP_current - Damage)`).
+   - Pre-execution guardrails enforce `has_acted` and `has_moved` turn-economy locks (including misses and `FIXED_COMBO` `FLEE`), status blocks (`UNCONSCIOUS`, `STUNNED`, `DEAD`), strict `valid_enemy_ids` short-ID targeting (`e1`, `e2`), inventory grounding via `_match_inventory_item()`, uncleared puzzle forward-movement gates, solo **Guild Hub Rescue** (reviving defeated quest heroes back at the Guildhall for a bounded gold fee instead of harsh solo Game Over), and non-negative HP clamping (`HP_new = max(0, HP_current - Damage)`).
 3. **Task-Calibrated Runtime Sub-Agents & Session Initializers (`src/agents/`, `src/router/`):**
    - `Combat Intent Router` (`T=0.1`) & Natural-Language-First `Exploration & Hub Router` (`T=0.1` over `TOONConverter.convert_room()` with exact single-word shortcut fast-paths)
    - `ArbiterAgent` (`T=0.3` action/puzzle DCs on TOON state / `T=0.1` item categorization)

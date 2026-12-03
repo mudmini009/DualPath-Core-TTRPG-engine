@@ -345,6 +345,59 @@ def render_merchant_shop(
     print(panel("🪙 GUILD QUARTERMASTER — ARMORY & APOTHECARY", lines, width=78, tone="gold"))
 
 
+def render_last_stand_banner(player: Character, result: Dict[str, Any]) -> None:
+    """Renders the Solo Death Save ('Last Stand') outcome inside an aligned panel."""
+    raw_roll = result.get("roll", 0)
+    dc = result.get("dc", 10)
+    is_crit = bool(result.get("is_crit", False))
+    if result.get("success"):
+        crit_note = "  🔥 CRITICAL RALLY!" if is_crit else ""
+        lines = [
+            f"⚡ {c(player.name, 'white', 'bold')} {c('DEFIED DEATH!', 'emerald', 'bold')}{crit_note}",
+            f"   🎲 Last Stand Save: d20({c(str(raw_roll), 'gold', 'bold')})  vs  DC {dc}",
+            "---",
+            f"   💚 Returned to {c('1 HP', 'emerald', 'bold')}!  {c('(1/1 Last Stand spent for this combat)', 'slate')}",
+        ]
+        print()
+        print(panel("⚡ LAST STAND — DEFIED DEATH!", lines, width=68, tone="emerald"))
+    else:
+        lines = [
+            f"💀 {c(player.name, 'white', 'bold')} collapsed in battle!",
+            f"   🎲 Last Stand Save: d20({c(str(raw_roll), 'crimson', 'bold')})  vs  DC {dc}",
+            "---",
+            c("   Darkness closes in as Guild scouts move to recover you...", "slate"),
+        ]
+        print()
+        print(panel("💀 LAST STAND FAILED — COLLAPSED", lines, width=68, tone="crimson"))
+
+
+def render_hub_rescue_banner(
+    player: Character,
+    rescue: Dict[str, Any],
+    quest_name: str = "",
+) -> None:
+    """Renders the Guild Rescue aftermath when a solo hero falls in a dungeon."""
+    gold_lost = rescue.get("gold_lost", 0)
+    gold_left = rescue.get("gold_left", 0)
+    hp_now = rescue.get("hp_restored_to", player.hp)
+    max_hp = rescue.get("max_hp", player.max_hp)
+    hours = rescue.get("hours_passed", 4)
+    fee_line = (
+        f"🪙 Guild Rescue Fee : {c(f'-{gold_lost}g', 'crimson', 'bold')}  (Purse left: {c(f'{gold_left}g', 'gold')})"
+        if gold_lost > 0
+        else f"🪙 Guild Rescue Fee : {c('Waived (0g purse)', 'slate')}"
+    )
+    lines = [
+        f"🧭 Returned safely from: {c(quest_name or 'the dungeon', 'white', 'bold')}",
+        fee_line,
+        f"💚 Stabilized HP    : {c(f'{hp_now}/{max_hp} HP', 'emerald', 'bold')}  ·  ⏰ +{hours}h recovery",
+        "---",
+        c("💡 Tip: Type REST for full recovery or SHOP to upgrade gear before trying again.", "cyan"),
+    ]
+    print()
+    print(panel("🏥 GUILD RESCUE — CARRIED TO SAFETY", lines, width=68, tone="amber"))
+
+
 def render_journal(
     world_lore: str = "",
     story_memory=None,
@@ -409,6 +462,7 @@ def render_help(mode: str = "exploration") -> None:
             f"{c('Positioning:', 'gold')}     \"move MID\" / \"advance NEAR\" / \"fall back FAR\" (1 zone/turn)",
             f"{c('Combo Action:', 'gold')}    \"move MID and throw dagger at e1\"",
             f"{c('Creative Stunt:', 'gold')}  Any improvised tabletop idea (Arbiter sets DC & stat!)",
+            f"{c('Saves & Death:', 'gold')}   1d20 + Stat vs DC; at 0 HP roll 1x Last Stand (DC 10+) -> else Hub Rescue",
             f"{c('Other:', 'gold')}           \"flee\" (contested PHYS) · \"debug\" (math trace) · \"quit\" (saves fight)",
         ]
     elif m == "hub":

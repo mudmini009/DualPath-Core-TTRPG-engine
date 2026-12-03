@@ -54,12 +54,14 @@ Each stat has a **Modifier** ranging from **–2 to +5**, which is added to your
 
 ---
 
-## Hit Points (HP)
+## Hit Points (HP) & Solo Death Saves ("Last Stand")
 
-- All characters start with **20 HP** at Level 1.
-- Damage reduces HP.
-- **0 HP = Unconscious.**
-- If left untreated, reaching 0 HP can lead to death.
+- Starting HP varies by class (e.g., Fighter/Paladin **20**, Cleric **18**, Ranger **16**, Mage/Rogue **15**), increasing each level up.
+- Damage reduces HP (`HP_new = max(0, HP - Damage)`).
+- **Saving Throws (d20 + Stat vs DC):** Special monster abilities and traps trigger a Saving Throw (`PHYS`, `MENT`, or `SOC`). Succeeding halves incoming damage (or negates it when `half_on_save=False`) and avoids debuff conditions like `PRONE` or `BLINDED`. Natural 20 auto-saves; Natural 1 auto-fails.
+- **Solo Last Stand Save (1x per combat at 0 HP):** When your HP drops to **0** for the first time in an encounter, you roll a single flat `1d20` vs `DC 10+` (`10` Easy/Normal, `12` Hard, `13` Deadly).
+  - **Success:** You rally on the spot with **1 HP** and keep fighting (`Last Stand: Spent`).
+  - **Failure (or 0 HP a second time in the same combat):** You fall **Unconscious**. During a dungeon quest, Guild scouts rescue you back to the Guildhall at **50% HP** (`+4h` recovery) for a **25% gold fee** (`min 10g`, `max 75g`, waived if `0g`), sparing an immediate Game Over.
 
 ---
 
@@ -186,10 +188,7 @@ Our streamlined system simplifies resting and sleeping to prioritize smooth paci
 
 ---
 
-## Leveling Up
+## Leveling Up & Progression
 
-(Note: Optional design specification — not implemented in the current Python engine)
-
-- **+5 Max HP** per level.
-- **Choose between:** +1 to a Stat OR a new spell/ability use.
-- **Simple XP System:** 250 XP required per level.
+- **XP Thresholds (`Lv.1–10`):** Defeating enemies, solving exploration puzzles, and completing quests awards deterministic XP and gold.
+- **Level-Up Gains:** Each level grants class-based **Max HP (`+3` to `+5`)**, restores full HP and ability charges, awards milestone stat increases (`+1 PHYS/MENT/SOC`), and unlocks or upgrades class skills (`Lv.2`, `Lv.3`, `Lv.5`).

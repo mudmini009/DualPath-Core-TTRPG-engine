@@ -1,6 +1,7 @@
 import random
 from typing import List
 from src.models.character import Character, Condition, Stat
+from src.logic.dice_roller import roll
 from src.logic.rules_engine import RulesEngine
 
 class EnemyAI:
@@ -8,9 +9,19 @@ class EnemyAI:
     Stateless AI Logic for controlling Enemy Actions.
     Adopts a 'Side Initiative' approach where all enemies act after the player team.
     """
-    
+
     @staticmethod
-    def take_single_turn(enemy: Character, party: List[Character]) -> List[str]:
+    def _format_save_log(enemy_name: str, attack_name: str, save_res: dict) -> str:
+        cond = f" and became {save_res['condition_applied']}" if save_res.get("condition_applied") else ""
+        verb = "evaded part of" if save_res["success"] else "was struck by"
+        return (
+            f"🎲 [SAVING THROW] {enemy_name} unleashes {attack_name}! "
+            f"{save_res['target_name']} {verb} it ({save_res['stat']} Save "
+            f"{save_res['total']} vs DC {save_res['dc']}) for {save_res['damage_taken']} damage{cond}."
+        )
+
+    @staticmethod
+    def take_single_turn(enemy: Character, party: List[Character], round_number: int = 1) -> List[str]:
         """
         Executes the turn for a single enemy.
         Returns a list of log strings describing what happened.
@@ -67,8 +78,52 @@ class EnemyAI:
         enemy_idx = all_zones.index(enemy.zone)
         distance = abs(enemy_idx - target_idx)
             
-        # Target Selection (Assuming melee only for base enemies right now)
-        if distance == 0:
+        # Target Selection: Bosses & Brutes unleash Saving-Throw specials on even rounds (round >= 2)
+        used_special = False
+        role_low = str(getattr(enemy, "role", "") or "").strip().lower()
+        if round_number >= 2 and round_number % 2 == 0:
+            if role_low == "boss":
+                if distance == 0:
+                    dmg = max(1, roll("2d6")["total"] + enemy.stats.get(Stat.PHYS, 0))
+                    save_res = RulesEngine.resolve_saving_throw(
+                        target,
+                        Stat.PHYS,
+                        dc=13,
+                        damage=dmg,
+                        half_on_save=True,
+                        on_fail_condition=Condition.PRONE,
+                        source_name=f"{enemy.name}'s Tremor Slam",
+                    )
+                    logs.append(EnemyAI._format_save_log(enemy.name, "Tremor Slam", save_res))
+                else:
+                    dmg = max(1, roll("2d6")["total"] + enemy.stats.get(Stat.MENT, 0))
+                    save_res = RulesEngine.resolve_saving_throw(
+                        target,
+                        Stat.MENT,
+                        dc=13,
+                        damage=dmg,
+                        half_on_save=True,
+                        on_fail_condition=Condition.BLINDED,
+                        source_name=f"{enemy.name}'s Dread Pulse",
+                    )
+                    logs.append(EnemyAI._format_save_log(enemy.name, "Dread Pulse", save_res))
+                used_special = True
+            elif role_low == "brute" and distance == 0:
+                dmg = max(1, roll("1d8")["total"] + enemy.stats.get(Stat.PHYS, 0))
+                save_res = RulesEngine.resolve_saving_throw(
+                    target,
+                    Stat.PHYS,
+                    dc=12,
+                    damage=dmg,
+                    half_on_save=True,
+                    on_fail_condition=Condition.PRONE,
+                    source_name=f"{enemy.name}'s Crushing Sweep",
+                )
+                logs.append(EnemyAI._format_save_log(enemy.name, "Crushing Sweep", save_res))
+                used_special = True
+
+        # Standard melee attack when not using a special ability
+        if not used_special and distance == 0:
             # Now, attempt attack
             # Reusing the RulesEngine from Path A
             result = RulesEngine.resolve_attack(enemy, target)

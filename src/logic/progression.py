@@ -4,7 +4,8 @@ All numeric thresholds, XP/gold payouts, HP/stat increments, and class skill
 unlocks are deterministic Python tables — never delegated to an LLM.
 """
 from typing import Any, Dict, List, Optional, Tuple
-from src.models.character import Ability, Character, RechargeType, Stat
+from src.models.character import Ability, Character, Condition, RechargeType, Stat, Zone
+from src.logic.time_manager import TimeManager
 
 MAX_LEVEL = 10
 
@@ -237,4 +238,67 @@ def award_xp_and_gold(player: Character, xp_gain: int, gold_gain: int) -> Dict[s
         "new_level": player.level,
         "level_events": events,
         "xp_to_next": xp_for_next_level(player.level),
+    }
+
+
+LAST_STAND_DCS: Dict[str, int] = {
+    "easy": 10,
+    "normal": 10,
+    "hard": 12,
+    "deadly": 13,
+}
+
+RESCUE_GOLD_RATE = 0.25
+RESCUE_MIN_FEE = 10
+RESCUE_MAX_FEE = 75
+RESCUE_RECOVERY_HOURS = 4
+
+
+def get_last_stand_dc(difficulty: Optional[str] = "normal") -> int:
+    """Returns the solo Last Stand DC (10+) scaled by dungeon difficulty."""
+    return LAST_STAND_DCS[_norm_diff(difficulty)]
+
+
+def apply_hub_rescue(
+    party: List[Character],
+    global_state: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Revives a fallen solo hero back at the Guildhall, charging a bounded gold rescue fee."""
+    gold_lost = 0
+    gold_left = 0
+    hp_restored_to = 0
+    max_hp = 0
+
+    if party:
+        hero = party[0]
+        cur_gold = max(0, int(getattr(hero, "gold", 0)))
+        if cur_gold > 0:
+            raw_fee = int(round(cur_gold * RESCUE_GOLD_RATE))
+            gold_lost = min(cur_gold, min(RESCUE_MAX_FEE, max(RESCUE_MIN_FEE, raw_fee)))
+            hero.gold = cur_gold - gold_lost
+        gold_left = max(0, int(getattr(hero, "gold", 0)))
+
+        for p in party:
+            p.hp = max(1, int(p.max_hp) // 2)
+            p.condition = Condition.NORMAL
+            p.zone = Zone.NEAR
+            p.used_last_stand = False
+            p.reset_turn()
+
+        hp_restored_to = hero.hp
+        max_hp = hero.max_hp
+
+    if isinstance(global_state, dict):
+        TimeManager.advance_hours(global_state, RESCUE_RECOVERY_HOURS)
+        global_state["current_phase"] = "HUB"
+        global_state["current_quest_id"] = "hub"
+        global_state["current_node_id"] = "hub_main"
+        global_state["is_in_combat"] = False
+
+    return {
+        "gold_lost": gold_lost,
+        "gold_left": gold_left,
+        "hp_restored_to": hp_restored_to,
+        "max_hp": max_hp,
+        "hours_passed": RESCUE_RECOVERY_HOURS,
     }
