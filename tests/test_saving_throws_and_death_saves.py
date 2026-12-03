@@ -204,6 +204,13 @@ def test_combat_last_stand_rally_and_hub_rescue_on_quest_defeat(tmp_path, capsys
         global_state={"time": {"day": 1, "hour": 8, "phase": "HUB"}, "turn_counter": 0, "is_in_combat": False},
     )
     mock_llm.narrate_hub_welcome.return_value = "Welcome back."
+    mock_llm.generate_quest_map.return_value = {
+        "quest_id": "arc_ch1_outpost",
+        "name": "Ch. I: The Whispering Outpost",
+        "difficulty": "easy",
+        "entrance_node": "node_01",
+        "nodes": {"node_01": {"node_id": "node_01", "name": "Entry", "event_type": "safe", "visited": True, "cleared": True, "connected_to": []}},
+    }
 
     def fake_defeat_exploration(*args, **kwargs):
         # Simulate combat clearing to DEFEAT in saved state before returning DEFEAT

@@ -173,9 +173,42 @@ Our streamlined system simplifies resting and sleeping to prioritize smooth paci
 - **Duration & Limit:** **1 Hour**, usable only in cleared or safe rooms (capped at **2 Short Rests per dungeon delve**).
 - **Effect:** Restores **50% of Max HP**, clears non-dead debuffs/unconsciousness, and refreshes **Short Rest** abilities (e.g., `Second Wind`, `Power Strike`, `Arcane Surge`).
 
-### Long Rest (Adventurer's Guildhall)
-- **Duration:** **8 Hours** in the safe Guildhall Hub.
-- **Effect:** Completely restores **100% Max HP**, clears temporary conditions, and refreshes **all** Short Rest and Long Rest abilities (including `Spells`, `Smite`, `Meteor Shard`).
+- **Long Rest (Adventurer's Guildhall):**
+  - **Duration:** **8 Hours** in the safe Guildhall Hub.
+  - **Effect:** Completely restores **100% Max HP**, clears temporary conditions & delve Shrine blessings (`temp_buffs`), and refreshes **all** Short Rest and Long Rest abilities (including `Spells`, `Smite`, `Meteor Shard`).
+
+---
+
+## Interactive Dungeon Objects & Traps
+
+Dungeons beyond the entrance chamber may contain mechanical **Traps**, **Locked Treasure Chests**, and **Blessing Shrines**:
+
+- **Room Traps (`check_trap_on_entry` / `LOOK` / `DISARM`):**
+  - **Passive Notice:** Entering an unvisited/unspotted trapped room rolls `1d20 + MENT` vs Trap Detect DC (`11–14`). Success reveals the trap safely on the Exploration HUD; failure springs the trap immediately via a `PHYS` or `MENT` **Saving Throw** (`1d20 + Stat` vs Save DC, half damage & condition evasion on save; full damage + `PRONE`, `RESTRAINED`, or `BLINDED` on fail).
+  - **Search (`LOOK`) & Disarm (`DISARM`):** Inspecting a room with `LOOK` discovers hidden traps; typing `disarm` rolls `1d20 + max(PHYS, MENT)` vs Disarm DC for bonus XP and gold (failing springs the trap!).
+- **Locked Treasure Chests (`OPEN` / `PICK` vs `FORCE`):**
+  - **Two Approaches:** Finesse `open` / `pick` rolls `1d20 + max(MENT, SOC)` vs Lock DC; brute-force `force` / `smash` rolls `1d20 + PHYS` vs Force DC.
+  - **Trap Risk & Jamming:** Unopened chests hold consumables, gold, and XP (`+20..60 XP`), though some are rigged with a single-discharge dart/needle trap triggered on failure (`PHYS` Saving Throw). Failing **2 attempts** jams the mechanism shut permanently (`broken=True`).
+- **Blessing Shrines (`PRAY` / `SHRINE`):**
+  - Rolls `1d20 + max(MENT, SOC)` vs `DC 10` (`Shrine of Valor`, `Aegis`, `Clarity`, `Renewal`):
+    - **Success (`>= 10`):** Grants full delve-scoped temporary blessings (`+2 Attack/Spell Hit & Damage`, `+2 AC`, `+2 Saving Throws`, `50%` heal + debuff cleanse, or `+1` Ability charge) + `15 XP`.
+    - **Non-fumble Fail:** Grants a minor `+1` delve blessing (`+5 HP` on Renewal) + `5 XP`.
+    - **Nat 1 Fumble:** Inflicts psychic backlash (`1d4`, `MENT` Save vs `DC 10`).
+  - Temporary Shrine buffs persist across rooms and Short Rests for the current delve, and clear when returning to the Hub, Quest Victory, Hub Rescue, or Long Rest.
+
+---
+
+## Guildhall NPCs & Persistent Campaign Quest Chains
+
+While resting or preparing in **The Adventurer's Guild** Hub, speak with three lore-grounded residents (`TALK` / `guildmaster` / `bram` / `lyra`):
+
+- **`Guildmaster Varek`:** Tracks your campaign milestones via `story_memory` and briefs you on the **3-Chapter Persistent Campaign Arc (*The Shattered Signet Conspiracy*)**, which is always pinned at **`#1` on the Quest Board**:
+  1. *Ch. I: The Whispering Outpost* (`EASY`, `4` nodes)
+  2. *Ch. II: The Blighted Foundry* (`NORMAL`, `5` nodes)
+  3. *Ch. III: Sanctum of the Hollow Regent* (`HARD`, `7` nodes)
+- **`Quartermaster Bram`:** Trades consumable potions and Tier-1 -> Tier-2 permanent gear upgrades (`SHOP`).
+- **`Archivist Lyra`:** Interprets `world_lore.txt`, discovered dungeon clues, shrines, and ancient wards.
+- **Arc Finale Reward:** Clearing Chapter III awards normal quest bounties **plus** `+200 XP`, `+150g`, and unlocks the permanent title **`Champion of the Guild`**.
 
 ---
 

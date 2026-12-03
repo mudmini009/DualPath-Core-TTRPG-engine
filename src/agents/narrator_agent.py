@@ -428,3 +428,58 @@ class NarratorAgent(BaseLLMProvider):
             return text or fallbacks.get(event_type, fallbacks["greeting"])
         except Exception:
             return fallbacks.get(event_type, fallbacks["greeting"])
+
+    def narrate_npc_dialogue(
+        self,
+        player,
+        npc_spec: Dict[str, Any],
+        player_prompt: str = "",
+        world_lore: str = "",
+        story_memory=None,
+        global_state: Optional[Dict[str, Any]] = None,
+        active_chapter: Optional[Dict[str, Any]] = None,
+    ) -> str:
+        """
+        Generates grounded in-character Guildhall NPC dialogue over TOON + `story_memory`.
+        NPCs remember real past quests, rescues, level-ups, and active campaign chapters.
+        """
+        npc_toon = TOONConverter.convert_npc_context(player, npc_spec, global_state=global_state, active_chapter=active_chapter)
+        lore_ctx = DataManager.format_lore_and_clues(world_lore, None, lore_char_limit=1200)
+        story_block = DataManager.build_story_context(story_memory, global_state, recent_limit=12)
+        ctx_parts = [p for p in (lore_ctx, story_block) if p]
+        ctx_block = ("\n" + "\n\n".join(ctx_parts) + "\n") if ctx_parts else ""
+
+        npc_name = npc_spec.get("name", "Guild Ally")
+        npc_role = npc_spec.get("role", "Guild Member")
+        npc_persona = npc_spec.get("personality", "A helpful veteran of the Adventurer's Guild.")
+        chapter_note = (
+            f"\nACTIVE CAMPAIGN CONTRACT: {active_chapter['name']} — {active_chapter['description']}"
+            if isinstance(active_chapter, dict)
+            else "\nACTIVE CAMPAIGN STATUS: All chapters of The Shattered Signet Conspiracy are complete!"
+        )
+        ask_line = f"\nPLAYER SAYS TO {npc_name.upper()}: \"{player_prompt}\"" if str(player_prompt or "").strip() else "\nThe hero approaches to speak with you."
+
+        fallback_chapter = active_chapter["name"] if isinstance(active_chapter, dict) else "your celebrated deeds"
+        fallback = (
+            f"\"{player.name}, steady steel and sharp wits keep our Guild standing. "
+            f"When you're ready to face {fallback_chapter}, the banner waits on the Quest Board.\""
+        )
+
+        prompt = f"""
+        You are roleplaying as {npc_name} ({npc_role}) inside the Adventurer's Guildhall.
+        Persona: {npc_persona}
+        {ctx_block}
+        NPC & CAMPAIGN STATE (TOON):
+        {npc_toon}{chapter_note}{ask_line}
+
+        INSTRUCTIONS:
+        1. Respond in character in 2-3 vivid, grounded sentences (in quotes).
+        2. Reference real events from the story history above (completed quests, defeats/rescues, traps, shrines, level-ups) ONLY if present — NEVER invent unlogged victories, gold, or free items.
+        3. If relevant to {npc_name}'s role, naturally mention the active Campaign Chapter or Shop/Lore tips without quoting game mechanics, HP, or DC numbers.
+        """
+        try:
+            response = self.narrator_model.generate_content(prompt)
+            text = response.text.strip()
+            return text or fallback
+        except Exception:
+            return fallback

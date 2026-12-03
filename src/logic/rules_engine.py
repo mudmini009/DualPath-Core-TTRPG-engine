@@ -270,13 +270,15 @@ class RulesEngine:
             damage_dice_sides = 6
         
         stat_bonus = attacker.stats.get(attack_stat, 0)
-        
+        temp_atk = int((getattr(attacker, "temp_buffs", None) or {}).get("attack_bonus", 0))
+        effective_ac = target.ac + int((getattr(target, "temp_buffs", None) or {}).get("ac_bonus", 0))
+
         # Step 4: Disadvantage
         has_disadvantage = (attack_type != 'melee' and distance >= 2)
 
         # Step 5: Roll to Hit (Using Dice Engine)
         # We roll "1d20 + total_bonus"
-        total_hit_bonus = stat_bonus + tactical_bonus + weapon_bonus
+        total_hit_bonus = stat_bonus + tactical_bonus + weapon_bonus + temp_atk
         hit_expression = f"1d20{total_hit_bonus:+}"
         
         roll1 = roll(hit_expression)
@@ -293,7 +295,7 @@ class RulesEngine:
         is_crit = final_roll['is_critical']
         
         # Determine Hit
-        is_hit = is_crit or (attack_total >= target.ac)
+        is_hit = is_crit or (attack_total >= effective_ac)
 
         # Step 6: Apply Damage
         damage = 0
@@ -302,7 +304,7 @@ class RulesEngine:
         if is_hit:
             # Critical Hit: Double dice count
             final_dice_count = damage_dice_count * 2 if is_crit else damage_dice_count
-            total_bonus = stat_bonus + weapon_bonus
+            total_bonus = stat_bonus + weapon_bonus + temp_atk
             
             # Construct damage string: e.g. "1d8+5" or "1d6-1"
             dmg_expression = f"{final_dice_count}d{damage_dice_sides}{total_bonus:+}"
@@ -517,24 +519,26 @@ class RulesEngine:
         if caster.condition in [Condition.BLINDED, Condition.RESTRAINED]:
             tactical_bonus -= 5
 
-        # Spells always use MENT and 1d10 (+ purchased arcane focus spell_bonus)
+        # Spells always use MENT and 1d10 (+ purchased arcane focus spell_bonus + shrine temp_buffs)
         stat_bonus = caster.stats.get(Stat.MENT, 0)
         spell_bonus = getattr(caster, "spell_bonus", 0)
-        
-        hit_expression = f"1d20{stat_bonus + spell_bonus + tactical_bonus:+}"
+        temp_atk = int((getattr(caster, "temp_buffs", None) or {}).get("attack_bonus", 0))
+        effective_ac = target.ac + int((getattr(target, "temp_buffs", None) or {}).get("ac_bonus", 0))
+
+        hit_expression = f"1d20{stat_bonus + spell_bonus + temp_atk + tactical_bonus:+}"
         final_roll = roll(hit_expression)
         
         d20_roll = final_roll['rolls'][0]
         attack_total = final_roll['total']
         is_crit = final_roll['is_critical']
         
-        is_hit = is_crit or (attack_total >= target.ac)
+        is_hit = is_crit or (attack_total >= effective_ac)
 
         damage = 0
         
         if is_hit:
             dice_count = 2 if is_crit else 1
-            dmg_expression = f"{dice_count}d10{stat_bonus + spell_bonus:+}"
+            dmg_expression = f"{dice_count}d10{stat_bonus + spell_bonus + temp_atk:+}"
             damage_result = roll(dmg_expression)
             
             damage = damage_result['total']
@@ -603,7 +607,8 @@ class RulesEngine:
                 "message": f"{target.name} is already {target.condition.name} and cannot make a saving throw.",
             }
 
-        stat_bonus = target.stats.get(stat, 0)
+        temp_save = int((getattr(target, "temp_buffs", None) or {}).get("save_bonus", 0))
+        stat_bonus = target.stats.get(stat, 0) + temp_save
         r = roll(f"1d20{stat_bonus:+}")
         raw_d20 = r["rolls"][0]
         total = r["total"]

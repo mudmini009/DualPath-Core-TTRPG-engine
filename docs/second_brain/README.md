@@ -21,9 +21,9 @@ This **Second Brain** is the complete architectural map of `DualPath-Core-TTRPG-
 | :--- | :--- | :--- |
 | **[01 — Execution Flows & Loops](./01_Execution_Flows_and_Loops.md)** | Boot sequence, campaign setup, Hub loop, Exploration point-crawl, Combat initiative loop | [main.py](../../main.py), [startup.py](../../src/engine/startup.py), [game_loop.py](../../src/engine/game_loop.py) |
 | **[02 — Agents, Routers & Prompts](./02_Agents_Routers_and_Prompts.md)** | `BaseLLMProvider`, `LLMService` façade, all 6 agent classes, Two-Pass routers & procedural `DungeonGenerator` | [base.py](../../src/agents/base.py), [llm_service.py](../../src/services/llm_service.py), [intent_router.py](../../src/router/intent_router.py), [exploration_router.py](../../src/router/exploration_router.py), [dungeon_generator.py](../../src/logic/dungeon_generator.py) |
-| **[03 — Rules Engine & Combat Math](./03_Rules_Engine_and_Combat_Math.md)** | Attack/Spell/Ability/Escape/Item math, turn locks, `difflib` matching, `EnemyAI`, `EnemyFactory`, `TimeManager` | [rules_engine.py](../../src/logic/rules_engine.py), [intents.py](../../src/router/intents.py), [enemy_factory.py](../../src/logic/enemy_factory.py), [enemy_ai.py](../../src/logic/enemy_ai.py) |
+| **[03 — Rules Engine & Combat Math](./03_Rules_Engine_and_Combat_Math.md)** | Attack/Spell/Ability/Escape/Item math, turn locks, Saving Throws, `dungeon_objects`, `campaign_arcs` & `TimeManager` | [rules_engine.py](../../src/logic/rules_engine.py), [dungeon_objects.py](../../src/logic/dungeon_objects.py), [campaign_arcs.py](../../src/logic/campaign_arcs.py), [intents.py](../../src/router/intents.py), [enemy_factory.py](../../src/logic/enemy_factory.py), [enemy_ai.py](../../src/logic/enemy_ai.py) |
 | **[04 — Data Models, TOON & Memory](./04_Data_Models_TOON_and_Memory.md)** | `Character` / `GameState` dataclasses, TOON pipe protocol, `O(1)` deques, atomic JSON/log saves & schemas | [character.py](../../src/models/character.py), [toon_converter.py](../../src/models/toon_converter.py), [data_manager.py](../../src/services/data_manager.py), [quest_loader.py](../../src/services/quest_loader.py) |
-| **[05 — Code Atlas, Tests & Evaluation](./05_Code_Atlas_Tests_and_Eval.md)** | Full clickable atlas of every file, 90-scenario eval harness, 143 pytest tests, playtests, diagrams & papers | [comprehensive_runner.py](../../evaluation/system_suite/comprehensive_runner.py), [tests/](../../tests), [diagrams/](../../diagrams), [conference/](../conference) |
+| **[05 — Code Atlas, Tests & Evaluation](./05_Code_Atlas_Tests_and_Eval.md)** | Full clickable atlas of every file, 90-scenario eval harness, 150 pytest tests, playtests, diagrams & papers | [comprehensive_runner.py](../../evaluation/system_suite/comprehensive_runner.py), [tests/](../../tests), [diagrams/](../../diagrams), [conference/](../conference) |
 
 ---
 
@@ -36,12 +36,14 @@ flowchart TD
     Startup -->|"mode == quick_battle"| Combat["game_loop.py :: start_combat_loop"]
 
     Hub -->|"Board < 5: auto_generate"| Architect["QuestArchitectAgent (TOON Board Stubs + Difficulty)"]
+    Hub -->|"TALK (Varek/Bram/Lyra)"| HubNPC["campaign_arcs.py + NarratorAgent (story_memory + TOON)"]
     Hub -->|"SHOP / MERCHANT"| Shop["merchant.py + NarratorAgent (Python Prices + Quartermaster Voice)"]
-    Hub -->|"Select stub quest"| Cartographer["DungeonGenerator (Python Skeleton) + QuestCartographerAgent (LLM Flesh + Verifier)"]
+    Hub -->|"Select stub / Campaign Ch."| Cartographer["DungeonGenerator (Python Skeleton + Traps/Chests/Shrines) + QuestCartographerAgent"]
     Hub -->|"Enter Quest"| Explore["game_loop.py :: start_exploration_loop"]
 
     Explore -->|"Pass 1 Regex -> Pass 2 LLM -> Pass 3 Puzzle"| ExpSwitch{"Intent Type"}
-    ExpSwitch -->|"MOVE / LOOK / REST / STATUS / INV"| QuestLogic["QuestLoader + TimeManager"]
+    ExpSwitch -->|"MOVE / LOOK / REST / STATUS / INV"| QuestLogic["QuestLoader + TimeManager + Trap Check"]
+    ExpSwitch -->|"INTERACT (disarm/pick/force/pray)"| Objects["dungeon_objects.py + RulesEngine.resolve_saving_throw"]
     ExpSwitch -->|"PUZZLE_ATTEMPT"| ArbiterPuzzle["ArbiterAgent :: judge_puzzle_attempt + d20 Roll + XP/Gold"]
     ExpSwitch -->|"Uncleared combat/boss node"| EnemySpawn["EnemyFactory or bestiary.json"]
     EnemySpawn --> Combat
@@ -64,7 +66,7 @@ flowchart TD
 | :--- | :--- | :--- |
 | Change LLM models or temperatures (Arbiter / Narrator) | [data/config/settings.json](../../data/config/settings.json) & [base.py](../../src/agents/base.py) | [Note 02](./02_Agents_Routers_and_Prompts.md) |
 | Change the router LLM model (`intent_router` / `exploration_router`) | **Also edit** [intent_router.py](../../src/router/intent_router.py#L33) and [exploration_router.py](../../src/router/exploration_router.py#L177) *(hardcoded independently of `settings.json`!)* | [Note 02](./02_Agents_Routers_and_Prompts.md) |
-| Change XP curves, level-up class skills, bounties, or Merchant catalog/prices | [progression.py](../../src/logic/progression.py), [merchant.py](../../src/logic/merchant.py), and skill execution in [rules_engine.py](../../src/logic/rules_engine.py) | [Note 03](./03_Rules_Engine_and_Combat_Math.md) |
+| Change XP curves, level-up class skills, bounties, Merchant, Traps/Chests/Shrines, or Campaign Chains | [progression.py](../../src/logic/progression.py), [merchant.py](../../src/logic/merchant.py), [dungeon_objects.py](../../src/logic/dungeon_objects.py), [campaign_arcs.py](../../src/logic/campaign_arcs.py), and skill/save execution in [rules_engine.py](../../src/logic/rules_engine.py) | [Note 03](./03_Rules_Engine_and_Combat_Math.md) |
 | Change hit/damage dice, `Flee` proximity bonuses, `Smite`, or item healing HP | [rules_engine.py](../../src/logic/rules_engine.py) | [Note 03](./03_Rules_Engine_and_Combat_Math.md) |
 | Add a new playable class / starter kit | `HARDCODED_ARCHETYPES` in [startup.py](../../src/engine/startup.py#L26), a JSON file in [data/premade/characters/](../../data/premade/characters), `valid_archetypes` in [character_agent.py](../../src/agents/character_agent.py#L29), and dice switch in [rules_engine.py](../../src/logic/rules_engine.py#L226) | [Note 01](./01_Execution_Flows_and_Loops.md), [Note 03](./03_Rules_Engine_and_Combat_Math.md) |
 | Adjust enemy HP multipliers / archetype stats / difficulty scaling | `ARCHETYPES` in [enemy_factory.py](../../src/logic/enemy_factory.py), `DIFFICULTY_PROFILES` in [dungeon_generator.py](../../src/logic/dungeon_generator.py), and [bestiary.json](../../data/config/bestiary.json) | [Note 03](./03_Rules_Engine_and_Combat_Math.md) |

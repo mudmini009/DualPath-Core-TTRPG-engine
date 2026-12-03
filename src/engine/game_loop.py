@@ -23,6 +23,24 @@ from src.logic.progression import (
     get_last_stand_dc,
     xp_for_next_level,
 )
+from src.logic.dungeon_objects import (
+    check_trap_on_entry,
+    disarm_trap,
+    format_temp_buffs,
+    interact_chest,
+    interact_shrine,
+    reveal_room_trap,
+)
+from src.logic.campaign_arcs import (
+    HUB_NPCS,
+    advance_campaign_arc,
+    build_campaign_quest_summary,
+    ensure_campaign_arc,
+    get_active_campaign_chapter,
+    is_campaign_quest,
+    match_npc,
+    record_npc_met,
+)
 from src.logic.merchant import (
     KNOWN_MERCHANT_CONSUMABLES,
     buy_item,
@@ -39,6 +57,7 @@ from src.router.exploration_router import (
     get_move_rejection_message,
 )
 from src.ui.exploration_ui import (
+    render_campaign_arc_banner,
     render_dungeon_map,
     render_exploration_dashboard,
     render_help,
@@ -48,6 +67,8 @@ from src.ui.exploration_ui import (
     render_last_stand_banner,
     render_level_up_banner,
     render_merchant_shop,
+    render_object_result_banner,
+    render_trap_banner,
 )
 from src.ui.theme import (
     c,
@@ -76,6 +97,8 @@ def _print_status_panel(player) -> None:
     gold_val = getattr(player, "gold", 0)
     atk_b = getattr(player, "attack_bonus", 0)
     spl_b = getattr(player, "spell_bonus", 0)
+    title_str = str(getattr(player, "title", "") or "").strip()
+    buffs_str = format_temp_buffs(player)
 
     lines = [
         f"{c(player.name, 'white', 'bold')}  {c(f'[Lv.{lvl} {player.role}]', 'cyan')}   🪙 Gold: {c(f'{gold_val}g', 'gold', 'bold')}",
@@ -86,6 +109,10 @@ def _print_status_panel(player) -> None:
             for k, v in (player.stats or {}).items()
         ),
     ]
+    if title_str:
+        lines.insert(1, f"{c('TITLE', 'slate', 'bold')}  {c(title_str, 'violet', 'bold')}")
+    if buffs_str:
+        lines.append(f"{c('BLESS', 'slate', 'bold')}  {c(buffs_str, 'violet', 'bold')}")
     if atk_b > 0 or spl_b > 0:
         gear_parts = []
         if atk_b > 0:
@@ -656,7 +683,32 @@ def _finalize_quest_victory(
     for p in party:
         p.zone = Zone.NEAR
         p.reset_turn()
+        p.temp_buffs = {}
+        p.used_last_stand = False
     story_memory.append(f"[QUEST COMPLETE] Conquered {chosen_name} (+{b_xp} XP, +{b_gold}g).")
+
+    if is_campaign_quest(chosen_id):
+        arc_state = ensure_campaign_arc(global_state)
+        adv = advance_campaign_arc(global_state, chosen_id, player=party[0] if party else None)
+        if adv.get("advanced"):
+            render_campaign_arc_banner(arc_state, adv)
+            if adv.get("arc_completed") and party:
+                if adv.get("prog") and adv["prog"].get("leveled_up"):
+                    render_level_up_banner(party[0], adv["prog"])
+                    story_memory.append(f"[LEVEL UP] {party[0].name} reached Level {party[0].level}.")
+                    DataManager.append_to_log(f"[LEVEL UP] {party[0].name} reached Level {party[0].level}")
+                story_memory.append(
+                    f"[CAMPAIGN] Completed {arc_state.get('arc_name', 'The Shattered Signet Conspiracy')}! "
+                    f"(+{adv['finale_xp']} XP, +{adv['finale_gold']}g)"
+                )
+                DataManager.append_to_log(
+                    f"[CAMPAIGN COMPLETE] {arc_state.get('arc_name', '')} (+{adv['finale_xp']} XP, +{adv['finale_gold']}g)"
+                )
+            elif adv.get("next_chapter"):
+                nxt = adv["next_chapter"]
+                story_memory.append(f"[CAMPAIGN] Unlocked {nxt['name']} after clearing {chosen_name}.")
+                DataManager.append_to_log(f"[CAMPAIGN] Unlocked {nxt['name']}")
+
     data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
     data_manager.delete_quest_state(chosen_id)
     QuestLoader.delete_quest(chosen_id)
@@ -723,9 +775,10 @@ def start_exploration_loop(
 
     # Resolve starting node cleanly against quest_data["nodes"]
     nodes_dict = quest_data.get("nodes", {})
+    was_active_quest = (global_state.get("current_quest_id") == quest_id)
     saved_node = (
         global_state.get("current_node_id")
-        if global_state.get("current_quest_id") == quest_id
+        if was_active_quest
         else None
     )
     candidate_node = starting_node_id or saved_node or QuestLoader.get_entrance_node_id(quest_data)
@@ -816,8 +869,198 @@ def start_exploration_loop(
             data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
         return None
 
+    def _resolve_exploration_ko(source_label: str) -> Optional[str]:
+        """Resolves Solo Last Stand or Hub Rescue defeat if a trap/chest/shrine drops HP to 0."""
+        nonlocal party, enemies, combat_memory, story_memory, global_state
+        if player.hp > 0 and player.condition not in (Condition.UNCONSCIOUS, Condition.DEAD):
+            return None
+        q_diff_ls = quest_data.get("difficulty") or quest_data.get("_meta", {}).get("difficulty", "normal")
+        ls_dc = get_last_stand_dc(q_diff_ls)
+        if player.condition == Condition.UNCONSCIOUS and not getattr(player, "used_last_stand", False):
+            ls_res = RulesEngine.resolve_last_stand(player, dc=ls_dc)
+            render_last_stand_banner(player, ls_res)
+            story_memory.append(f"[LAST STAND] {ls_res['message']} ({source_label})")
+            DataManager.append_to_log(f"[LAST STAND] {ls_res['message']} ({source_label})")
+        if player.hp <= 0 or player.condition in (Condition.UNCONSCIOUS, Condition.DEAD):
+            global_state["is_in_combat"] = False
+            enemies = []
+            data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+            data_manager.save_quest_state(quest_id, quest_data)
+            return "DEFEAT"
+        return None
+
+    def _handle_exploration_interact(active_node: dict, interact_query: str) -> Optional[str]:
+        """Disarms traps, opens/forces locked chests, or prays at shrines inside `active_node`."""
+        low = str(interact_query or "").lower()
+        trap = active_node.get("trap") if isinstance(active_node.get("trap"), dict) else None
+        objs = [o for o in (active_node.get("interactables") or []) if isinstance(o, dict)]
+        chests = [o for o in objs if o.get("kind") == "chest"]
+        shrines = [o for o in objs if o.get("kind") == "shrine"]
+
+        trap_active = bool(trap and not trap.get("disarmed") and not trap.get("triggered"))
+        active_chest = next((c_obj for c_obj in chests if not c_obj.get("opened") and not c_obj.get("broken")), chests[0] if chests else None)
+        active_shrine = next((s_obj for s_obj in shrines if not s_obj.get("used")), shrines[0] if shrines else None)
+
+        wants_trap = any(w in low for w in ("disarm", "disable", "defuse", "trap", "wire", "vent", "glyph", "dart"))
+        if trap and str(trap.get("name", "")).lower() in low:
+            wants_trap = True
+        wants_shrine = any(w in low for w in ("shrine", "pray", "kneel", "bless", "altar", "touch"))
+        if shrines and any(str(s.get("name", "")).lower() in low for s in shrines):
+            wants_shrine = True
+        wants_chest = any(w in low for w in ("chest", "coffer", "lockbox", "crate", "reliquary", "strongbox", "open", "unlock", "pick", "force", "smash", "pry", "loot"))
+        if chests and any(str(ch.get("name", "")).lower() in low for ch in chests):
+            wants_chest = True
+
+        # Determine target action cleanly (explicit keyword first, else active object fallback)
+        action_kind = None
+        if wants_trap:
+            action_kind = "trap"
+        elif wants_shrine:
+            action_kind = "shrine"
+        elif wants_chest:
+            action_kind = "chest"
+        elif trap_active and trap.get("detected"):
+            action_kind = "trap"
+        elif active_chest and not active_chest.get("opened") and not active_chest.get("broken"):
+            action_kind = "chest"
+        elif active_shrine and not active_shrine.get("used"):
+            action_kind = "shrine"
+        elif chests:
+            action_kind = "chest"
+        elif shrines:
+            action_kind = "shrine"
+        elif trap:
+            action_kind = "trap"
+
+        if action_kind == "trap":
+            d_res = disarm_trap(player, active_node)
+            if d_res.get("outcome") == "none":
+                print(f"   💥 {c(d_res.get('message', 'There is no active trap here.'), 'slate')}")
+                return None
+            if d_res["outcome"] == "disarmed":
+                dxp_txt = f"+{d_res['xp']} XP"
+                dgld_txt = f"+{d_res['gold']}g"
+                body = [
+                    f"Trap     : {c(d_res['trap'].get('name', 'Dungeon Trap'), 'white', 'bold')}",
+                    f"Roll     : 1d20({d_res['roll']}) -> {c(str(d_res['total']), 'emerald', 'bold')} vs DC {d_res['dc']}",
+                    f"Reward   : {c(dxp_txt, 'cyan', 'bold')}  ·  🪙 {c(dgld_txt, 'gold', 'bold')} (Purse: {player.gold}g)",
+                ]
+                render_object_result_banner("💥 TRAP DISARMED", body, tone="emerald")
+                DataManager.append_to_log(f"[TRAP DISARMED] {d_res['trap'].get('name', 'Trap')} (+{d_res['xp']} XP, +{d_res['gold']}g)")
+                story_memory.append(f"[TRAP] Disarmed {d_res['trap'].get('name', 'trap')} in {active_node.get('name', 'room')}.")
+                if d_res.get("prog") and d_res["prog"].get("leveled_up"):
+                    render_level_up_banner(player, d_res["prog"])
+                    story_memory.append(f"[LEVEL UP] {player.name} reached Level {player.level}.")
+                data_manager.save_quest_state(quest_id, quest_data)
+                data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+                return None
+
+            # Triggered on failed disarm
+            render_trap_banner(player, d_res["trap"], {**d_res, "event": "triggered"})
+            sr = d_res.get("save_result") or {}
+            DataManager.append_to_log(
+                f"[TRAP TRIGGERED] Failed disarm of {d_res['trap'].get('name', 'Trap')} (-{sr.get('damage_taken', 0)} HP)"
+            )
+            story_memory.append(f"[TRAP] Failed to disarm {d_res['trap'].get('name', 'trap')} in {active_node.get('name', 'room')}.")
+            data_manager.save_quest_state(quest_id, quest_data)
+            data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+            return _resolve_exploration_ko(d_res["trap"].get("name", "Dungeon Trap"))
+
+        if action_kind == "chest":
+            if not active_chest:
+                print(f"   🧰 {c('There is no treasure chest in this room.', 'slate')}")
+                return None
+            mode = "force" if any(w in low for w in ("force", "smash", "pry", "break")) else "pick"
+            c_res = interact_chest(player, active_chest, mode=mode)
+            if c_res.get("reason") in ("opened", "broken", "invalid"):
+                print(f"   🧰 {c(c_res.get('message', 'Chest cannot be opened.'), 'slate')}")
+                return None
+            chest_name = active_chest.get("name", "Treasure Chest")
+            if c_res["ok"]:
+                loot_str = ", ".join(c_res["loot_items"]) if c_res["loot_items"] else "None"
+                cgld_txt = f"+{c_res['loot_gold']}g"
+                cxp_txt = f"+{c_res['xp']} XP"
+                body = [
+                    f"Action   : {mode.upper()} ({c_res['stat']}) · 1d20({c_res['roll']}) -> {c(str(c_res['total']), 'emerald', 'bold')} vs DC {c_res['dc']}",
+                    f"Loot     : 🎁 {c(loot_str, 'white', 'bold')}",
+                    f"Treasure : 🪙 {c(cgld_txt, 'gold', 'bold')}  ·  {c(cxp_txt, 'cyan', 'bold')} (Purse: {player.gold}g)",
+                ]
+                render_object_result_banner(f"🧰 {chest_name.upper()} OPENED", body, tone="gold")
+                DataManager.append_to_log(f"[CHEST OPENED] {chest_name}: {loot_str}, +{c_res['loot_gold']}g, +{c_res['xp']} XP")
+                story_memory.append(f"[LOOT] Unlocked {chest_name} in {active_node.get('name', 'room')} (+{c_res['loot_gold']}g).")
+                if c_res.get("prog") and c_res["prog"].get("leveled_up"):
+                    render_level_up_banner(player, c_res["prog"])
+                    story_memory.append(f"[LEVEL UP] {player.name} reached Level {player.level}.")
+                data_manager.save_quest_state(quest_id, quest_data)
+                data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+                return None
+
+            body = [
+                f"Attempt  : {mode.upper()} ({c_res['stat']}) · 1d20({c_res['roll']}) -> {c(str(c_res['total']), 'crimson', 'bold')} vs DC {c_res['dc']}",
+            ]
+            sr = c_res.get("save_result")
+            if sr:
+                save_tag = c("SAVED (Half Dmg)", "emerald") if sr.get("success") else c("FAILED SAVE", "crimson", "bold")
+                body.append(
+                    f"💥 Trap  : {save_tag} · {sr.get('stat', 'PHYS')} Save {sr.get('total', 0)} vs DC {sr.get('dc', 12)} (-{sr.get('damage_taken', 0)} HP, HP: {player.hp}/{player.max_hp})"
+                )
+            if c_res.get("jammed"):
+                body.append(c("🔒 The lock mechanism jams shut permanently!", "crimson", "bold"))
+            else:
+                body.append(c(f"Attempts used: {c_res['attempts']}/2 — try 'pick' or 'force' again.", "amber"))
+            tone = "crimson" if (sr or c_res.get("jammed")) else "amber"
+            render_object_result_banner(f"🧰 {chest_name.upper()} — FAILED", body, tone=tone)
+            DataManager.append_to_log(f"[CHEST FAILED] {chest_name} via {mode} ({c_res['total']} vs DC {c_res['dc']})")
+            data_manager.save_quest_state(quest_id, quest_data)
+            data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+            if sr:
+                return _resolve_exploration_ko(f"{chest_name} Trap")
+            return None
+
+        if action_kind == "shrine":
+            if not active_shrine:
+                print(f"   🔮 {c('There is no blessing shrine in this chamber.', 'slate')}")
+                return None
+            s_res = interact_shrine(player, active_shrine)
+            if s_res.get("reason") in ("used", "invalid"):
+                print(f"   🔮 {c(s_res.get('message', 'Shrine already used.'), 'slate')}")
+                return None
+            shrine_name = active_shrine.get("name", "Shrine")
+            if s_res["outcome"] == "backlash":
+                sr = s_res.get("save_result") or {}
+                body = [
+                    f"Communion : {s_res['stat']} check 1d20({s_res['roll']}) -> Critical Fumble!",
+                    f"Backlash  : MENT Save {sr.get('total', 0)} vs DC {sr.get('dc', 10)} (-{sr.get('damage_taken', 0)} HP, HP: {player.hp}/{player.max_hp})",
+                ]
+                render_object_result_banner(f"🔮 {shrine_name.upper()} — BACKLASH", body, tone="crimson")
+                DataManager.append_to_log(f"[SHRINE BACKLASH] {shrine_name} (-{sr.get('damage_taken', 0)} HP)")
+                data_manager.save_quest_state(quest_id, quest_data)
+                data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+                return _resolve_exploration_ko(shrine_name)
+
+            eff_str = " · ".join(s_res["effects"]) if s_res["effects"] else active_shrine.get("summary", "Divine Favor")
+            title_lbl = "✨ SHRINE BLESSING BESTOWED" if s_res["outcome"] == "blessing" else "✨ MINOR SHRINE FAVOR"
+            sxp_txt = f"+{s_res['xp']} XP"
+            body = [
+                f"Shrine    : {c(shrine_name, 'white', 'bold')}",
+                f"Devotion  : {s_res['stat']} 1d20({s_res['roll']}) -> {c(str(s_res['total']), 'emerald', 'bold')} vs DC {s_res['dc']}",
+                f"Blessings : {c(eff_str, 'violet', 'bold')}  ·  {c(sxp_txt, 'cyan', 'bold')}",
+            ]
+            render_object_result_banner(title_lbl, body, tone="violet")
+            DataManager.append_to_log(f"[SHRINE] {shrine_name}: {eff_str} (+{s_res['xp']} XP)")
+            story_memory.append(f"[SHRINE] Received {shrine_name}'s blessing ({eff_str}).")
+            if s_res.get("prog") and s_res["prog"].get("leveled_up"):
+                render_level_up_banner(player, s_res["prog"])
+                story_memory.append(f"[LEVEL UP] {player.name} reached Level {player.level}.")
+            data_manager.save_quest_state(quest_id, quest_data)
+            data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+            return None
+
+        print(f"   🤔 {c('There are no interactive traps, chests, or shrines to use here.', 'slate')}")
+        return None
+
     q_diff = quest_data.get("difficulty") or quest_data.get("_meta", {}).get("difficulty", "normal")
-    mode_tag = "RESUMING QUEST" if saved_instance else "ENTERING DUNGEON"
+    mode_tag = "RESUMING QUEST" if was_active_quest else "ENTERING DUNGEON"
     print("\n" + panel(
         f"🧭 {mode_tag}",
         [f"{c(quest_name, 'white', 'bold')}  {diff_badge(q_diff)}"],
@@ -927,6 +1170,9 @@ def start_exploration_loop(
                     global_state["current_phase"] = "HUB"
                     global_state["current_quest_id"] = "hub"
                     global_state["current_node_id"] = "hub_main"
+                    for p in party:
+                        p.temp_buffs = {}
+                        p.used_last_stand = False
                     data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
                     return "HUB"
                 else:
@@ -935,6 +1181,15 @@ def start_exploration_loop(
 
             # ─── LOOK / INSPECT ──────────────────────────────────
             elif intent_type == "LOOK":
+                revealed_trap = reveal_room_trap(current_node)
+                if revealed_trap:
+                    data_manager.save_quest_state(quest_id, quest_data)
+                    print(
+                        f"   💥 {c('[PERCEPTION]', 'amber', 'bold')} Your search uncovers a hidden trap: "
+                        f"{c(revealed_trap.get('name', 'Dungeon Trap'), 'white', 'bold')} "
+                        f"(Disarm DC {revealed_trap.get('disarm_dc', 12)} · type 'disarm' or watch your step)!"
+                    )
+                    DataManager.append_to_log(f"[TRAP SPOTTED] Search revealed {revealed_trap.get('name', 'Trap')} in {current_node.get('name', '')}")
                 print(f"   {c('🔍 Examining surroundings...', 'slate')}", end="\r", flush=True)
                 world_lore = data_manager.load_lore()
                 active_clues = QuestLoader.get_discovered_lore(quest_data)
@@ -946,6 +1201,14 @@ def start_exploration_loop(
                 clear_status_line()
                 dm_speech(narration, label=f"DM — {current_node.get('name', 'Inspect')}")
                 DataManager.append_to_log(f"[LOOK] {narration}")
+
+            # ─── INTERACT (Trap Disarm / Chest / Shrine) ─────────
+            elif intent_type == "INTERACT":
+                interact_res = _handle_exploration_interact(
+                    current_node, intent.get("raw_target", "") or stripped
+                )
+                if interact_res == "DEFEAT":
+                    return "DEFEAT"
 
             # ─── USE CONSUMABLE OUT OF COMBAT ────────────────────
             elif intent_type == "USE":
@@ -1085,6 +1348,28 @@ def start_exploration_loop(
                 clear_status_line()
                 dm_speech(room_narration, label=f"DM — {new_node.get('name', 'Room')}")
                 DataManager.append_to_log(f"[MOVE] -> {new_node['name']}\n[DM] {room_narration}\n")
+
+                # ── Step 2.5: Trap Check on Entry ───────────────────
+                trap_res = check_trap_on_entry(player, new_node)
+                if trap_res:
+                    render_trap_banner(player, trap_res["trap"], trap_res)
+                    data_manager.save_quest_state(quest_id, quest_data)
+                    if trap_res["event"] == "spotted":
+                        DataManager.append_to_log(
+                            f"[TRAP SPOTTED] {trap_res['trap'].get('name', 'Trap')} in {new_node['name']}"
+                        )
+                    elif trap_res["event"] == "triggered":
+                        sr = trap_res.get("save_result") or {}
+                        DataManager.append_to_log(
+                            f"[TRAP TRIGGERED] {trap_res['trap'].get('name', 'Trap')} in {new_node['name']} (-{sr.get('damage_taken', 0)} HP)"
+                        )
+                        story_memory.append(
+                            f"[TRAP] Triggered {trap_res['trap'].get('name', 'trap')} in {new_node['name']}."
+                        )
+                        data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+                        ko_res = _resolve_exploration_ko(trap_res["trap"].get("name", "Dungeon Trap"))
+                        if ko_res == "DEFEAT":
+                            return "DEFEAT"
 
                 # ── Step 3: Event bridge check ───────────────────────
                 event_type = new_node.get("event_type", "safe")
@@ -1279,8 +1564,8 @@ def start_exploration_loop(
             else:
                 print(
                     f"   {c('🤔 [SYSTEM]', 'amber')} Not sure how to interpret that here. "
-                    f"Try {c('LOOK', 'white')}, {c('[1..N] exit', 'white')}, {c('MAP', 'white')}, "
-                    f"{c('JOURNAL', 'white')}, {c('REST', 'white')}, or {c('HELP', 'white')}."
+                    f"Try {c('LOOK', 'white')}, {c('[1..N] exit', 'white')}, {c('DISARM/OPEN/PRAY', 'white')}, "
+                    f"{c('MAP', 'white')}, {c('JOURNAL', 'white')}, {c('REST', 'white')}, or {c('HELP', 'white')}."
                 )
 
         except KeyboardInterrupt:
@@ -1396,6 +1681,179 @@ def _run_hub_merchant(
 
         print(f"   {c(f'⚠️ Enter 1-{len(catalog)} to buy, S to sell loot, or 0 to leave.', 'amber')}")
         needs_redraw = False
+
+
+def _run_hub_npc_talk(
+    player: Character,
+    raw_target: str,
+    data_manager: DataManager,
+    llm_service: LLMService,
+    party: list,
+    enemies: list,
+    combat_memory,
+    story_memory,
+    global_state: dict,
+    world_lore: str,
+) -> Optional[str]:
+    """
+    Interactive Guildhall NPC conversation hub grounded in story_memory & active campaign arc.
+    Returns 'OPEN_SHOP' | 'START_CAMPAIGN' | None.
+    """
+    arc_state = ensure_campaign_arc(global_state)
+    active_chapter = get_active_campaign_chapter(global_state)
+
+    npc = match_npc(raw_target) if str(raw_target or "").strip() else None
+    if npc is None:
+        roster_lines = []
+        met_ids = set(arc_state.get("npc_met", []))
+        for idx, entry in enumerate(HUB_NPCS, 1):
+            badge = c("Spoken", "emerald") if entry["id"] in met_ids else c("New", "gold")
+            roster_lines.append(
+                f"  {c(f'[{idx}]', 'cyan', 'bold')} {entry['icon']} {c(entry['name'], 'white', 'bold')} "
+                f"{c(f'({entry['role']})', 'slate')}  [{badge}]"
+            )
+            roster_lines.append(f"      {c(entry['specialty'], 'slate')}")
+        if active_chapter:
+            roster_lines.extend([
+                "---",
+                f"  👑 {c('Active Campaign:', 'gold', 'bold')} {active_chapter['name']} {diff_badge(active_chapter['difficulty'])}",
+            ])
+        roster_lines.extend(["---", f"  {c('[0]', 'slate', 'bold')} Step away"])
+        print("\n" + panel("💬 GUILDHALL RESIDENTS", roster_lines, width=76, tone="cyan"))
+        pick = input(f"   {c('Speak with ([1-3], name, or 0 leave) >', 'emerald', 'bold')} ").strip()
+        if not pick or pick.lower() in ("0", "back", "leave", "exit", "quit", "q"):
+            return None
+        npc = match_npc(pick)
+        if npc is None:
+            print(f"   {c('⚠️ No Guildhall resident matched that name.', 'amber')}")
+            return None
+
+    record_npc_met(global_state, npc["id"])
+    print(f"   {c(npc['icon'] + ' Approaching ' + npc['name'] + '...', 'slate')}", end="\r", flush=True)
+    opening = llm_service.narrate_npc_dialogue(
+        player, npc, player_prompt="", world_lore=world_lore,
+        story_memory=story_memory, global_state=global_state, active_chapter=active_chapter,
+    )
+    clear_status_line()
+    dm_speech(opening, label=f"{npc['icon']} {npc['name'].upper()}")
+    DataManager.append_to_log(f"[NPC:{npc['name']}] {opening}")
+    data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+
+    while True:
+        hint = "Ask anything"
+        if npc["id"] == "guildmaster" and active_chapter:
+            hint += ", type 'start' for Campaign"
+        elif npc["id"] == "quartermaster":
+            hint += ", or type 'shop' to trade"
+        talk_prompt_lbl = f"Talk to {npc['name']} ({hint}, 0 leave) >"
+        prompt_str = input(f"   {c(talk_prompt_lbl, 'cyan', 'bold')} ").strip()
+        low = prompt_str.lower()
+        if not prompt_str or low in ("0", "back", "leave", "exit", "quit", "q", "bye", "goodbye"):
+            break
+
+        if npc["id"] == "quartermaster" and low in ("shop", "trade", "buy", "sell", "merchant"):
+            return "OPEN_SHOP"
+
+        if npc["id"] == "guildmaster" and active_chapter and any(
+            kw in low for kw in ("start", "accept", "embark", "begin", "ready")
+        ):
+            if "?" not in prompt_str and not any(q in low for q in ("tell", "what", "why", "who", "about", "explain", "ask")):
+                return "START_CAMPAIGN"
+
+        print(f"   {c(npc['icon'] + ' ' + npc['name'] + ' thinks...', 'slate')}", end="\r", flush=True)
+        reply = llm_service.narrate_npc_dialogue(
+            player, npc, player_prompt=prompt_str, world_lore=world_lore,
+            story_memory=story_memory, global_state=global_state, active_chapter=active_chapter,
+        )
+        clear_status_line()
+        dm_speech(reply, label=f"{npc['icon']} {npc['name'].upper()}")
+        DataManager.append_to_log(f"[{player.name} -> {npc['name']}] {prompt_str}\n[NPC:{npc['name']}] {reply}")
+
+        if npc["id"] == "guildmaster" and active_chapter and any(
+            w in low for w in ("mission", "campaign", "chapter", "signet", "report")
+        ):
+            print(f"   {c('💡 Tip: Type', 'slate')} {c('start', 'gold', 'bold')} {c('to embark on ' + active_chapter['name'] + ' directly!', 'slate')}")
+
+    return None
+
+
+def _launch_quest_from_hub(
+    chosen: dict,
+    data_manager: DataManager,
+    llm_service: LLMService,
+    settings: dict,
+    party: list,
+    enemies: list,
+    combat_memory,
+    story_memory,
+    global_state: dict,
+    world_lore: str,
+) -> Optional[str]:
+    """Accepts a quest board or campaign chapter entry, builds its dungeon map if needed, and runs exploration."""
+    chosen_id = chosen["id"]
+    print(f"\n   ✦ Accepting quest: {chosen['name']}")
+    DataManager.append_to_log(f"[QUEST ACCEPTED] {chosen['name']}")
+    story_memory.append(f"[QUEST] Accepted: {chosen['name']}")
+    data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+
+    # Reset any existing progress/save state for this quest so it plays fresh
+    data_manager.delete_quest_state(chosen_id)
+
+    if chosen.get("_is_campaign") or is_campaign_quest(chosen_id):
+        ch = chosen.get("_chapter") or get_active_campaign_chapter(global_state)
+        if ch:
+            quest_summary = build_campaign_quest_summary(ch)
+            print("   🗺️  [SYSTEM] Forging Campaign Chapter map...", end="\r")
+            try:
+                bestiary_tags = QuestLoader.list_bestiary_tags()
+                full_map = llm_service.generate_quest_map(quest_summary, world_lore, bestiary_tags)
+                if not isinstance(full_map, dict) or not isinstance(full_map.get("nodes"), dict):
+                    raise ValueError("Invalid generated quest map")
+                data_manager.save_quest_state(chosen_id, full_map)
+                clear_status_line()
+            except Exception as e:
+                clear_status_line()
+                print(f"   ❌ Map generation failed: {e}")
+                return None
+    else:
+        quest_file = QuestLoader.load_quest(chosen_id)
+        is_stub = not quest_file.get("nodes") if quest_file else True
+        if is_stub:
+            meta = quest_file.get("_meta", {}) if quest_file else {}
+            quest_summary = {
+                "quest_id": chosen_id,
+                "name": chosen["name"],
+                "description": chosen.get("description", ""),
+                "enemy_tags": meta.get("enemy_tags", ["goblin"]),
+                "num_nodes": meta.get("num_nodes", 4),
+                "theme": meta.get("theme", "adventure"),
+                "difficulty": meta.get("difficulty", "normal"),
+            }
+            print("   🗺️  [SYSTEM] Generating dungeon map...", end="\r")
+            try:
+                bestiary_tags = QuestLoader.list_bestiary_tags()
+                full_map = llm_service.generate_quest_map(quest_summary, world_lore, bestiary_tags)
+                if not isinstance(full_map, dict) or not isinstance(full_map.get("nodes"), dict):
+                    raise ValueError("Invalid generated quest map")
+                QuestLoader.save_generated_quest(chosen_id, full_map)
+                clear_status_line()
+            except Exception as e:
+                clear_status_line()
+                print(f"   \u274c Map generation failed: {e}")
+                return None
+
+    result = start_exploration_loop(
+        data_path=data_manager.data_path,
+        quest_id=chosen_id,
+        starting_node_id=None,
+    )
+    if result == "EXIT":
+        return "EXIT"
+    if result == "DEFEAT":
+        _handle_hub_rescue(chosen["name"], data_manager, settings)
+    elif result == "VICTORY":
+        _finalize_quest_victory(chosen_id, chosen["name"], data_manager, settings)
+    return None
 
 
 def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
@@ -1579,6 +2037,35 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                     llm_service=llm_service,
                 )
 
+            # ── Talk to Guildhall NPCs ────────────────────────
+            elif hub_type == "TALK":
+                talk_res = _run_hub_npc_talk(
+                    player, hub_intent.get("raw_target", ""),
+                    data_manager, llm_service, party, enemies,
+                    combat_memory, story_memory, global_state, world_lore,
+                )
+                if talk_res == "OPEN_SHOP":
+                    _run_hub_merchant(
+                        player, data_manager, llm_service, party, enemies,
+                        combat_memory, story_memory, global_state, world_lore,
+                    )
+                elif talk_res == "START_CAMPAIGN":
+                    active_ch = get_active_campaign_chapter(global_state)
+                    if active_ch:
+                        chosen_camp = {
+                            "id": active_ch["quest_id"],
+                            "name": active_ch["name"],
+                            "description": active_ch["description"],
+                            "_is_campaign": True,
+                            "_chapter": active_ch,
+                        }
+                        launch_res = _launch_quest_from_hub(
+                            chosen_camp, data_manager, llm_service, settings,
+                            party, enemies, combat_memory, story_memory, global_state, world_lore,
+                        )
+                        if launch_res == "EXIT":
+                            return "EXIT"
+
             # ── Merchant / Quartermaster Shop ────────────────
             elif hub_type == "MERCHANT":
                 _run_hub_merchant(
@@ -1588,22 +2075,46 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
 
             # ── Quest Board ───────────────────────────────────────
             elif hub_type == "QUEST_BOARD":
-                if not available_quests:
+                ensure_campaign_arc(global_state)
+                active_ch = get_active_campaign_chapter(global_state)
+                board_entries = []
+                if active_ch:
+                    board_entries.append({
+                        "id": active_ch["quest_id"],
+                        "name": active_ch["name"],
+                        "description": active_ch["description"],
+                        "_is_campaign": True,
+                        "_chapter": active_ch,
+                    })
+                for q in available_quests:
+                    if active_ch and q["id"] == active_ch["quest_id"]:
+                        continue
+                    board_entries.append(q)
+
+                if not board_entries:
                     print("   📋 No quests available right now.")
                     continue
                 board_lines = []
-                for i, q in enumerate(available_quests, 1):
-                    q_meta = (QuestLoader.load_quest(q["id"]) or {})
-                    diff = q_meta.get("difficulty") or q_meta.get("_meta", {}).get("difficulty", "normal")
-                    tag = "⭐ Pre-made" if q["id"] in QuestLoader._PROTECTED_QUESTS else "✨ Generated"
+                for i, q in enumerate(board_entries, 1):
+                    if q.get("_is_campaign"):
+                        ch = q["_chapter"]
+                        diff = ch.get("difficulty", "normal")
+                        stage_num = int(ch.get("stage", 0)) + 1
+                        tag = f"👑 Campaign Ch.{stage_num}/3"
+                        tag_col = "violet"
+                    else:
+                        q_meta = (QuestLoader.load_quest(q["id"]) or {})
+                        diff = q_meta.get("difficulty") or q_meta.get("_meta", {}).get("difficulty", "normal")
+                        tag = "⭐ Pre-made" if q["id"] in QuestLoader._PROTECTED_QUESTS else "✨ Generated"
+                        tag_col = "slate"
                     b_xp, b_gold = calculate_quest_bounty(diff)
                     board_lines.append(
                         f"{c(f'[{i}]', 'cyan', 'bold')} {c(q['name'], 'white', 'bold')}  {diff_badge(diff)} "
-                        f"{c(f'({tag})', 'slate')}  ·  {c(f'Bounty: +{b_xp} XP / +{b_gold}g', 'gold')}"
+                        f"{c(f'({tag})', tag_col)}  ·  {c(f'Bounty: +{b_xp} XP / +{b_gold}g', 'gold')}"
                     )
                     for d_line in wrap_lines(q.get("description", ""), width=64):
                         board_lines.append(f"    {c(d_line, 'slate')}")
-                    if i < len(available_quests):
+                    if i < len(board_entries):
                         board_lines.append("")
                 board_lines.extend(["---", f"{c('[0]', 'slate', 'bold')} Cancel & return to Guildhall"])
                 print("\n" + panel("📋 ADVENTURER'S GUILD QUEST BOARD", board_lines, width=76, tone="gold"))
@@ -1615,67 +2126,20 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                     continue
                 if choice_int == 0:
                     continue
-                if choice_int > len(available_quests):
-                    print(f"   ⚠️ No quest #{choice_int} on the board (choose 1–{len(available_quests)} or 0).")
+                if choice_int > len(board_entries):
+                    print(f"   ⚠️ No quest #{choice_int} on the board (choose 1–{len(board_entries)} or 0).")
                     continue
 
-                chosen = available_quests[choice_int - 1]
-                chosen_id = chosen["id"]
-                print(f"\n   ✦ Accepting quest: {chosen['name']}")
-                DataManager.append_to_log(f"[QUEST ACCEPTED] {chosen['name']}")
-                story_memory.append(f"[QUEST] Accepted: {chosen['name']}")
-                data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
-
-                # Reset any existing progress/save state for this quest so it plays fresh
-                data_manager.delete_quest_state(chosen_id)
-
-                # ── Generate map on-demand for procedural quests ──────
-                quest_file = QuestLoader.load_quest(chosen_id)
-                is_stub = not quest_file.get("nodes") if quest_file else True
-
-                if is_stub:
-                    # This is a generated quest stub — build the full map now
-                    meta = quest_file.get("_meta", {}) if quest_file else {}
-                    quest_summary = {
-                        "quest_id": chosen_id,
-                        "name": chosen["name"],
-                        "description": chosen.get("description", ""),
-                        "enemy_tags": meta.get("enemy_tags", ["goblin"]),
-                        "num_nodes": meta.get("num_nodes", 4),
-                        "theme": meta.get("theme", "adventure"),
-                        "difficulty": meta.get("difficulty", "normal"),
-                    }
-                    print("   🗺️  [SYSTEM] Generating dungeon map...", end="\r")
-                    try:
-                        bestiary_tags = QuestLoader.list_bestiary_tags()
-                        full_map = llm_service.generate_quest_map(
-                            quest_summary, world_lore, bestiary_tags
-                        )
-                        QuestLoader.save_generated_quest(chosen_id, full_map)
-                        clear_status_line()
-                    except Exception as e:
-                        clear_status_line()
-                        print(f"   \u274c Map generation failed: {e}")
-                        continue
-
-                # Launch exploration loop
-                result = start_exploration_loop(
-                    data_path=data_path,
-                    quest_id=chosen_id,
-                    starting_node_id=None,  # Use quest entrance
+                launch_res = _launch_quest_from_hub(
+                    board_entries[choice_int - 1], data_manager, llm_service, settings,
+                    party, enemies, combat_memory, story_memory, global_state, world_lore,
                 )
-
-                if result == "EXIT":
+                if launch_res == "EXIT":
                     return "EXIT"
-                elif result == "DEFEAT":
-                    _handle_hub_rescue(chosen["name"], data_manager, settings)
-                elif result == "VICTORY":
-                    _finalize_quest_victory(chosen_id, chosen["name"], data_manager, settings)
-                # else HUB: just fall back to hub loop naturally
 
             else:
                 print(
-                    f"   {c('🤔 [HUB]', 'amber')} Try: {c('QUEST BOARD', 'white')} | {c('SHOP', 'white')} | {c('REST', 'white')} | "
+                    f"   {c('🤔 [HUB]', 'amber')} Try: {c('QUEST BOARD', 'white')} | {c('TALK', 'white')} | {c('SHOP', 'white')} | {c('REST', 'white')} | "
                     f"{c('STATUS', 'white')} | {c('INVENTORY', 'white')} | {c('JOURNAL', 'white')} | "
                     f"{c('HELP', 'white')} | {c('QUIT', 'white')}"
                 )

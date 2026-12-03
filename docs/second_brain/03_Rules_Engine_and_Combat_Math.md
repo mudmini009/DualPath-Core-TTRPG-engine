@@ -117,8 +117,9 @@ flowchart TD
   - Picks valid targets prioritized by **same zone first**, then **lowest HP** (random tiebreak).
   - Steps **1 zone closer** if `distance > 0`, then on even rounds (`round >= 2`) fires Boss (`Tremor Slam` `PHYS` / `Dread Pulse` `MENT`, `1d8 + Stat`, `DC 13`) or Brute (`Crushing Sweep` `PHYS`, `1d6 + PHYS`, `DC 12`) saving-throw attacks via `RulesEngine.resolve_saving_throw()`; otherwise calls `RulesEngine.resolve_attack(enemy, target)` if `distance == 0`.
 - **Saving Throws & Solo Last Stand (`resolve_saving_throw` / `resolve_last_stand` in `rules_engine.py`, `apply_hub_rescue` in `progression.py`):**
-  - `resolve_saving_throw(target, stat, dc, damage=0, half_on_save=True, on_fail_condition=None)`: refuses already `DEAD`/`UNCONSCIOUS` targets; otherwise `1d20 + Stat` vs `DC` (`5..25`; Nat `20` auto-saves, Nat `1` auto-fails); halves (or negates) damage and avoids debuff conditions on save.
-  - `resolve_last_stand(character, dc=10)`: refuses `DEAD` targets; 1x/combat flat `1d20` vs `DC` (`10` Easy/Normal, `12` Hard, `13` Deadly) at `0 HP` (`used_last_stand` persisted). Success restores `1 HP / NORMAL`; failure hands off to `apply_hub_rescue()` (`50%` HP, `+4h` via `TimeManager.advance_hours`, `25%` gold fee capped `[10..75]g` or `0g` if broke).
+  - `resolve_attack()` & `resolve_spell()` also apply temporary delve buff modifiers from `player.temp_buffs` (`attack_bonus` on both hit and damage rolls, and defender `ac_bonus` added to `target.ac`), cleared upon Quest Victory, `EXIT_HUB`, Hub Rescue, or Long Rest.
+  - `resolve_saving_throw(target, stat, dc, damage=0, half_on_save=True, on_fail_condition=None)`: refuses already `DEAD`/`UNCONSCIOUS` targets; otherwise `1d20 + Stat + temp_buffs['save_bonus']` vs `DC` (`5..25`; Nat `20` auto-saves, Nat `1` auto-fails); halves (or negates) damage and avoids debuff conditions on save.
+  - `resolve_last_stand(character, dc=10)`: refuses `DEAD` targets; 1x/combat flat `1d20` vs `DC` (`10` Easy/Normal, `12` Hard, `13` Deadly) at `0 HP` (`used_last_stand` persisted). Success restores `1 HP / NORMAL`; failure hands off to `apply_hub_rescue()` (`50%` HP, `+4h` via `TimeManager.advance_hours`, clears `temp_buffs`, `25%` gold fee capped `[10..75]g` or `0g` if broke).
 - **`EnemyFactory.create()` ([enemy_factory.py](../../src/logic/enemy_factory.py)):** Uses damped solo scaling (`effective_hp = min(max_hp, 20) + max(0, max_hp - 20) * 0.45`, clamped `>= 6`):
   - `minion`: `0.35x`, `AC 10`, `1d4`
   - `skirmisher`: `0.65x`, `AC 12`, `1d6`, `["rusty blade"]`
@@ -126,7 +127,7 @@ flowchart TD
   - `boss`: `1.65x`, `AC 13`, `1d10`, `["boss trophy", "healing potion"]`
 - **`TimeManager` ([time_manager.py](../../src/logic/time_manager.py)):**
   - `apply_short_rest`: `+1h`, updates day/phase (`Morning 5–11`, `Afternoon 12–16`, `Evening 17–20`, `Night 21–4`), skips `DEAD`, restores **50% Max HP**, clears non-dead conditions -> `NORMAL`, resets `SHORT_REST` abilities.
-  - `apply_long_rest`: `+8h`, skips `DEAD`, restores **100% Max HP**, clears non-dead conditions -> `NORMAL`, resets **all** `SHORT_REST` and `LONG_REST` abilities.
+  - `apply_long_rest`: `+8h`, skips `DEAD`, restores **100% Max HP**, clears non-dead conditions -> `NORMAL`, clears delve `temp_buffs`, resets **all** `SHORT_REST` and `LONG_REST` abilities.
   - `advance_turn`: increments `global_state["turn_counter"]`.
 
 ---
@@ -141,3 +142,21 @@ flowchart TD
 - **Hub Quartermaster (`src/logic/merchant.py`):**
   - `MERCHANT_CATALOG` fixes base prices (`20g–160g`) and level gates (`Lv.1–3`) across 4 consumables (`Healing Potion`, `Greater Healing Potion`, `Antidote Vial`, `Alchemist Firebomb`) and 7 permanent gear upgrades (`weapon`, `focus`, `armor`, `relic_hp` groups tracked via `global_state["purchased_upgrades"]`); `get_effective_price()` grants full Tier-1 trade-in credit when upgrading to Tier 2 (`80g` weapon/focus, `90g` armor).
   - `sell_item()` computes deterministic resale values while blocking sale of quest key items (`key`, `seal`, `signet`, `sigil`, etc.), permanent upgrades, and starter weapons/armor.
+
+---
+
+## 6. Interactive Dungeon Objects & Persistent Campaign Chains (`dungeon_objects.py` & `campaign_arcs.py`)
+
+- **Traps ([dungeon_objects.py](../../src/logic/dungeon_objects.py)):**
+  - `TRAP_DIFFICULTY_SCALE` fixes DCs, dice & rewards across `easy` (`11/11/11`, `1d4+1`, `+15 XP/+5g`), `normal` (`12/12/12`, `1d6+2`, `+25 XP/+8g`), `hard` (`13/14/14`, `1d8+3`, `+35 XP/+12g`), and `deadly` (`14/15/15`, `2d6+3`, `+45 XP/+15g`).
+  - `check_trap_on_entry()`: rolls `1d20 + MENT` vs `detect_dc`; miss immediately triggers `RulesEngine.resolve_saving_throw(..., half_on_save=True)`.
+  - `reveal_room_trap()` exposes hidden traps on `LOOK`; `disarm_trap()` rolls `1d20 + max(PHYS, MENT)` vs `disarm_dc` (fail triggers Saving Throw).
+- **Locked Treasure Chests (`interact_chest`):**
+  - `CHEST_DIFFICULTY_SCALE` fixes `lock_dc` / `force_dc`, trap probability (`0.25–0.75`), gold ranges (`12–75g`), loot pools, and XP (`20–60`).
+  - `pick` rolls `1d20 + max(MENT, SOC)` vs `lock_dc`; `force` rolls `1d20 + PHYS` vs `force_dc`. Failed attempts trigger any armed chest trap once (`trapped=False`, `PHYS` Saving Throw); **2 failed attempts** jam the lock (`broken=True`).
+- **Blessing Shrines (`interact_shrine`):**
+  - Rolls `1d20 + max(MENT, SOC)` vs `DC 10` across `Shrine of Valor` (`+2 attack_bonus`), `Shrine of Aegis` (`+2 ac_bonus`), `Shrine of Clarity` (`+2 save_bonus` + `+1` ability charge), and `Shrine of Renewal` (`+2 save_bonus` + `50%` HP + cleanse).
+  - Non-fumble failure grants minor favor (`+1` buff / `+5 HP`, `+5 XP`); Nat `1` triggers `1d4` psychic backlash (`MENT` Save vs `DC 10`). Buffs persist across Short Rests and clear on Hub Rescue, Long Rest, `EXIT_HUB`, and Quest Victory.
+- **Persistent Campaign Arcs & Guildhall NPCs ([campaign_arcs.py](../../src/logic/campaign_arcs.py)):**
+  - `HUB_NPCS`: `Guildmaster Varek`, `Quartermaster Bram`, and `Archivist Lyra` (resolved cleanly via `match_npc()`).
+  - `CAMPAIGN_CHAPTERS`: 3 sequential chapters (`arc_ch1_outpost` `easy`, `arc_ch2_foundry` `normal`, `arc_ch3_sanctum` `hard`) tracked in `global_state["campaign_arc"]`. `advance_campaign_arc()` unlocks the next stage and grants **Arc Finale Rewards** (`CAMPAIGN_FINALE_XP = 200`, `CAMPAIGN_FINALE_GOLD = 150`, and permanent title **`Champion of the Guild`**) upon Chapter III completion.

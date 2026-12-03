@@ -24,6 +24,14 @@ class DataManager:
             "current_node_id": None,
             "prologue_summary": "",
             "purchased_upgrades": [],
+            "campaign_arc": {
+                "arc_id": "shattered_signet",
+                "arc_name": "The Shattered Signet Conspiracy",
+                "current_stage": 0,
+                "completed_stages": [],
+                "completed": False,
+                "npc_met": [],
+            },
         }
 
     def __init__(self, data_path: str = "data/active/campaign_active.json"):
@@ -85,6 +93,12 @@ class DataManager:
                 global_state["prologue_summary"] = pinned
             if not isinstance(global_state.get("purchased_upgrades"), list):
                 global_state["purchased_upgrades"] = []
+            if not isinstance(global_state.get("campaign_arc"), dict):
+                global_state["campaign_arc"] = dict(self._default_global_state()["campaign_arc"])
+            else:
+                arc_def = self._default_global_state()["campaign_arc"]
+                for k, v in arc_def.items():
+                    global_state["campaign_arc"].setdefault(k, list(v) if isinstance(v, list) else v)
 
             return party, enemies, combat_memory, story_memory, global_state
 
@@ -122,8 +136,9 @@ class DataManager:
         }
 
         try:
+            payload = json.dumps(data, indent=4)
             with open(self.data_path, 'w') as f:
-                json.dump(data, f, indent=4)
+                f.write(payload)
                 f.flush()
                 os.fsync(f.fileno())
 
@@ -143,8 +158,9 @@ class DataManager:
             if "quest_states" not in data:
                 data["quest_states"] = {}
             data["quest_states"][quest_id] = quest_data
+            payload = json.dumps(data, indent=4)
             with open(self.data_path, 'w') as f:
-                json.dump(data, f, indent=4)
+                f.write(payload)
                 f.flush()
                 os.fsync(f.fileno())
         except Exception as e:
@@ -174,8 +190,9 @@ class DataManager:
                 data = json.load(f)
             if "quest_states" in data and quest_id in data["quest_states"]:
                 del data["quest_states"][quest_id]
+                payload = json.dumps(data, indent=4)
                 with open(self.data_path, 'w') as f:
-                    json.dump(data, f, indent=4)
+                    f.write(payload)
                     f.flush()
                     os.fsync(f.fileno())
         except Exception as e:
@@ -402,6 +419,13 @@ class DataManager:
                 current_uses=int(a_data.get("current_uses") if a_data.get("current_uses") is not None else 1),
             ))
 
+        raw_temp_buffs = data.get("temp_buffs") or {}
+        temp_buffs = (
+            {str(k): int(v) for k, v in raw_temp_buffs.items() if isinstance(v, (int, float))}
+            if isinstance(raw_temp_buffs, dict)
+            else {}
+        )
+
         # 5. Create Object safely (coalesce null JSON fields to defaults)
         return Character(
             id=str(data.get("id") or "unknown"),
@@ -421,6 +445,7 @@ class DataManager:
             attack_bonus=int(data.get("attack_bonus") or 0),
             spell_bonus=int(data.get("spell_bonus") or 0),
             used_last_stand=bool(data.get("used_last_stand", False)),
+            temp_buffs=temp_buffs,
             lore=str(data.get("lore") or ""),
             title=str(data.get("title") or ""),
             stat_justification=str(data.get("stat_justification") or ""),

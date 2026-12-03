@@ -61,38 +61,43 @@ stateDiagram-v2
 
 ## 3. Loop 1 — Guild Hub (`start_hub_loop`)
 
-Located at [game_loop.py](../../src/engine/game_loop.py#L1212-L1484):
+Located at `start_hub_loop()` in [game_loop.py](../../src/engine/game_loop.py):
 
 1. Sets `current_phase="HUB"`, `current_quest_id="hub"`, `current_node_id="hub_main"`, `is_in_combat=False`.
 2. Extracts any `[PROLOGUE] ...` entry from `story_memory` and frames `llm_service.narrate_hub_welcome(...)` via `dm_speech`.
 3. Checks `available_quests = QuestLoader.list_available_quests()`. If `exploration.auto_generate_quests` is `True` and `len(available_quests) < quest_board_size` (`5` by default), calls `llm_service.generate_quest_board(...)` and saves lightweight stub quest JSONs (empty `nodes: {}` + `_meta`).
 4. Commands handled in the Hub (`help` / `h` / `?` opens [render_help("hub")](../../src/ui/exploration_ui.py)):
-   - `shop / merchant / store / buy / sell` -> Enters `_run_hub_merchant()` ([game_loop.py](../../src/engine/game_loop.py#L1114-L1209)), presenting hardcoded consumables & non-stacking gear upgrades ([merchant.py](../../src/logic/merchant.py)), loot resale, and Quartermaster LLM voice flavor.
-   - `rest / sleep / camp` -> `TimeManager.apply_long_rest(party, global_state)` (+8 hours, full HP, resets **all** `short_rest` and `long_rest` ability uses).
-   - `quest / board / job / mission / bounty` -> Displays a framed Quest Board panel (`sample_dungeon` & `crypt_of_embers` tagged pre-made; others tagged generated + difficulty badge + XP/Gold bounty):
+   - `talk / speak / guildmaster / varek / bram / lyra / archivist` -> Enters `_run_hub_npc_talk()` ([game_loop.py](../../src/engine/game_loop.py)), displaying the `HUB_NPCS` roster (`Guildmaster Varek`, `Quartermaster Bram`, `Archivist Lyra`), calling `record_npc_met(global_state, npc_id)`, and generating lore/memory-grounded responses via `llm_service.narrate_npc_dialogue()`. Typing `shop` with Bram transitions into `_run_hub_merchant()`; typing `start` / `accept` / `embark` with Varek directly returns `"START_CAMPAIGN"` to launch the active Campaign Chapter.
+   - `shop / merchant / store / buy / sell` -> Enters `_run_hub_merchant()` ([game_loop.py](../../src/engine/game_loop.py)), presenting hardcoded consumables & non-stacking gear upgrades ([merchant.py](../../src/logic/merchant.py)), loot resale, and Quartermaster LLM voice flavor.
+   - `rest / sleep / camp` -> `TimeManager.apply_long_rest(party, global_state)` (+8 hours, full HP, clears `temp_buffs`, resets **all** `short_rest` and `long_rest` ability uses).
+   - `quest / board / job / mission / bounty` -> Pins the active Campaign Chapter from [campaign_arcs.py](../../src/logic/campaign_arcs.py) at `#1` (`[👑 Campaign Ch.X/3]`), followed by `[2..N+1]` board quests (`sample_dungeon` & `crypt_of_embers` tagged pre-made; others tagged generated + difficulty badge + XP/Gold bounty), delegating launch to `_launch_quest_from_hub()`:
      - Calls `data_manager.delete_quest_state(chosen_id)` so replaying a quest resets visited/cleared progress cleanly.
-     - If selected quest is a stub (`nodes` empty), calls `llm_service.generate_quest_map(...)` on-demand and overwrites `data/quests/{chosen_id}.json`.
+     - For Campaign Chapters (`is_campaign_quest(chosen_id)`), validates and saves the generated map into `campaign_active.json["quest_states"][chosen_id]` (`save_quest_state`) rather than writing to `data/quests/`. For regular stub quests (`nodes` empty), calls `llm_service.generate_quest_map(...)` and saves to `data/quests/{chosen_id}.json`.
      - Launches `start_exploration_loop(...)`.
-- On `"VICTORY"`, awards difficulty-scaled Quest Bounty XP/Gold (`_finalize_quest_victory`, reading saved `quest_states` before deleting both `quest_states[chosen_id]` and disposable quest templates), triggers `render_level_up_banner()` on level-up (protected quests `sample_dungeon`, `crypt_of_embers`, `hub`, and `_fallback_template` are never deleted!).
-     - On `"DEFEAT"`, calls `_handle_hub_rescue()` ([apply_hub_rescue()](../../src/logic/progression.py)), reviving the solo hero back at the Guildhall at `50%` HP (`+4h`, `25%` gold rescue fee bounded `[10..75]g`, waived at `0g`) so quest runs stay fair without harsh solo Game Over. Standalone Quick Battle defeats also recover the save safely to Hub so `Continue` never resumes at `0 HP / UNCONSCIOUS`.
+   - On `"VICTORY"`, `_finalize_quest_victory()` awards difficulty-scaled Quest Bounty XP/Gold, clears delve-scoped `temp_buffs` & `used_last_stand`, advances `global_state["campaign_arc"]` via `advance_campaign_arc()` + `render_campaign_arc_banner()` if it was an active Campaign Chapter (awarding `+200 XP`, `+150g`, and **`Champion of the Guild`** upon Chapter III clear), triggers `render_level_up_banner()` on level-up, deletes `quest_states[chosen_id]` & disposable quest templates, and preserves protected templates.
+   - On `"DEFEAT"`, calls `_handle_hub_rescue()` ([apply_hub_rescue()](../../src/logic/progression.py)), reviving the solo hero back at the Guildhall at `50%` HP (`+4h`, clears `temp_buffs`, `25%` gold rescue fee bounded `[10..75]g`, waived at `0g`) so quest runs stay fair without harsh solo Game Over. Standalone Quick Battle defeats also recover the save safely to Hub so `Continue` never resumes at `0 HP / UNCONSCIOUS`.
 
 ---
 
 ## 4. Loop 2 — Point-Crawl Exploration (`start_exploration_loop`)
 
-Located at [game_loop.py](../../src/engine/game_loop.py#L539-L1112):
+Located at `start_exploration_loop()` in [game_loop.py](../../src/engine/game_loop.py):
 
-- **Template-vs-Instance Isolation:** Loads master graph from `data/quests/{quest_id}.json` via `QuestLoader.load_quest`, then overlays `data_manager.load_quest_state(quest_id)` if saved in `campaign_active.json["quest_states"]`. Master quest templates remain read-only.
+- **Template-vs-Instance Isolation:** Loads live quest state from `data_manager.load_quest_state(quest_id)` first (covering both saved delves and persistent Campaign Chapters), falling back to `QuestLoader.load_quest`. Master quest templates under `data/quests/` remain read-only. Tracks `was_active_quest` before assigning `global_state["current_quest_id"]` so fresh Campaign delves render `ENTERING DUNGEON`.
 - **Visited vs. Cleared Decoupling:**
   - `visited`: Flips `True` on first entry to a room, unlocks `QuestLoader.get_discovered_lore(quest_data)` active-dungeon clues without polluting `world_lore.txt`, displays `[CODEX]` notification, and grants `grants_item` into `player.inventory` once (`[ITEM]` beat in `story_memory`) — **except on uncleared `puzzle` rooms**, where `grants_item` is withheld until the player overcomes the obstacle.
   - `cleared`: Flips `True` *exclusively* after winning a combat node or passing a puzzle DC check. Safe rooms default to `cleared: true`. Cleared rooms show a `✅ CLEARED` badge.
-- **Two-Layer Navigation Guardrails & Commands (`[1..N]` quick-exits, `MAP`, `LOOK [target]`, `USE <item>`, `MOVE` / `back`, `REST`, `STATUS`, `INVENTORY`, `JOURNAL`, `HELP`, `QUIT`):**
+- **Entry Trap Checks & Interactive Objects ([dungeon_objects.py](../../src/logic/dungeon_objects.py)):**
+  - Right after room entry narration on `MOVE`, `check_trap_on_entry(player, new_node)` rolls `1d20 + MENT` vs `detect_dc`. Spotting renders `render_trap_banner(..., "spotted")`; missing springs the trap via `RulesEngine.resolve_saving_throw()`, persists state, and invokes `_resolve_exploration_ko()` (1x Solo Last Stand or `"DEFEAT"` -> Hub Rescue) before any combat/puzzle check runs.
+  - `LOOK` calls `reveal_room_trap(current_node)` before invoking `narrate_exploration_look()`, exposing hidden room traps cleanly.
+  - `INTERACT` delegates to `_handle_exploration_interact()`: `disarm` (`disarm_trap`), `open` / `pick` (`max(MENT, SOC)`) or `force` / `smash` (`PHYS`) on Locked Chests (`interact_chest` with 2-attempt jam & trapped single-discharge), and `pray` / `shrine` (`interact_shrine` granting delve-scoped `temp_buffs` or psychic backlash).
+- **Two-Layer Navigation Guardrails & Commands (`[1..N]` quick-exits, `INTERACT`, `MAP`, `LOOK [target]`, `USE <item>`, `MOVE` / `back`, `REST`, `STATUS`, `INVENTORY`, `JOURNAL`, `HELP`, `QUIT`):**
   1. **Zero-Token Quick-Exits & Fog-of-War Map:** Typing `1..N` resolves directly to connected room IDs with 0 router calls; `back` retreats to `previous_node_id` even inside an uncleared puzzle room; `map` (`m`) renders a Fog-of-War point-crawl map (`render_dungeon_map`).
-  2. **Out-of-Combat Consumables (`USE`) & Specific Inspection (`LOOK`):** `_handle_out_of_combat_use()` lets heroes drink healing, mana, or cure potions in Exploration & Hub (guarding against wasting potions at full HP/charges), while `LOOK <target>` passes `focus_target` to `narrate_exploration_look()`.
+  2. **Out-of-Combat Consumables (`USE`) & Specific Inspection (`LOOK`):** `_handle_out_of_combat_use()` lets heroes drink healing, mana, or cure potions in Exploration & Hub (guarding against wasting potions at full HP/charges), while `LOOK <target>` exposes hidden room traps (`reveal_room_trap`) and passes stripped `focus_target` to `narrate_exploration_look()`.
   3. **Adjacency & Key/Item Gating:** `QuestLoader.resolve_move_target()` resolves only against `current_node["connected_to"]` and blocks locked doors (`required_item`) or advancing forward past uncleared puzzles at 0 LLM tokens.
-  4. **Exit Hub Guard:** `EXIT_HUB` is permitted **only** when `current_node_id == entrance_node`.
-  5. **Rest Guard & 2-Rest Delve Cap:** `get_rest_rejection_message(current_node)` blocks `REST` in uncleared `combat`, `boss`, or `puzzle` rooms; permitted delves allow up to `2` Short Rests (`short_rests_remaining`, restoring `50%` HP + `SHORT_REST` skills, `+1h`).
-  6. **Puzzle Gate Guard:** `PUZZLE_ATTEMPT` executes **only** when `current_node["event_type"] == "puzzle"` and `not cleared`.
+  4. **Exit Hub Guard:** `EXIT_HUB` is permitted **only** when `current_node_id == entrance_node`, and clears temporary delve `temp_buffs` + `used_last_stand` cleanly on exit.
+  5. **Rest Guard & 2-Rest Delve Cap:** `get_rest_rejection_message(current_node)` blocks `REST` in uncleared `combat`, `boss`, or `puzzle` rooms; permitted delves allow up to `2` Short Rests (`short_rests_remaining`, restoring `50%` HP + `SHORT_REST` skills, `+1h`, preserving delve Shrine buffs).
+  6. **Puzzle Gate Guard:** `PUZZLE_ATTEMPT` executes **only** when `current_node["event_type"] == "puzzle"` and `not cleared`. Puzzle rooms without active traps/chests/shrines also reclassify stray `INTERACT` keywords (e.g., `"pry open grate"`) to `PUZZLE_ATTEMPT`.
 - **Puzzle Nodes (`PUZZLE_ATTEMPT`):** Saves node position immediately on move; Pass-2 Smart Router explicitly distinguishes puzzle attempts from exit travel. Calls `llm_service.judge_puzzle_attempt(...)` with active clues + full lore -> Python rolls `1d20 + Stat` vs `modified_dc`. On success, awards `calculate_puzzle_reward(base_dc)` XP/gold (checking for level-up), appends `[PUZZLE]` to `story_memory`, marks node cleared (`cleared_by="puzzle"`), and checks `QuestLoader.is_quest_complete(quest_data)`.
 - **Combat Bridge:** When moving into an uncleared `combat` or `boss` node:
   - Resets party to `Zone.NEAR` and refreshes turn locks before spawning enemies (`EnemyFactory.create(...)` or `_inject_enemy_from_bestiary`).

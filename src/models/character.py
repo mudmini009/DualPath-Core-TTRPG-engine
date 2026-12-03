@@ -67,6 +67,7 @@ class Character:
     has_acted: bool = False
     has_moved: bool = False
     used_last_stand: bool = False
+    temp_buffs: Dict[str, int] = field(default_factory=dict)
 
     def reset_turn(self):
         self.has_acted = False
@@ -105,6 +106,7 @@ class Character:
             "attack_bonus": getattr(self, 'attack_bonus', 0),
             "spell_bonus": getattr(self, 'spell_bonus', 0),
             "used_last_stand": bool(getattr(self, 'used_last_stand', False)),
+            "temp_buffs": dict(getattr(self, 'temp_buffs', None) or {}),
             "lore": getattr(self, 'lore', ""),
             "title": getattr(self, 'title', ""),
             "stat_justification": getattr(self, 'stat_justification', "")

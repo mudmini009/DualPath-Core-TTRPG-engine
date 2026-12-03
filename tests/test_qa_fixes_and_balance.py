@@ -239,7 +239,7 @@ def test_exploration_back_puzzle_loot_rest_cap_and_use_potion(tmp_path):
     p_end, _, _, _, _ = dm.load_game()
     assert "Ember Sigil" in p_end[0].inventory
     mock_llm.narrate_exploration_look.assert_called()
-    assert mock_llm.narrate_exploration_look.call_args.kwargs.get("focus_target") == "tapestry"
+    assert "tapestry" in (mock_llm.narrate_exploration_look.call_args.kwargs.get("focus_target") or "").lower()
 
     # Short rest heals 50% and clears UNCONSCIOUS (never DEAD); Long rest heals 100%
     gs_time = {"time": {"day": 1, "hour": 8, "phase": "Morning"}}

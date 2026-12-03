@@ -70,6 +70,7 @@ classDiagram
         +bool has_acted
         +bool has_moved
         +bool used_last_stand
+        +Dict~str,int~ temp_buffs
         +reset_turn()
         +take_damage(amount)
         +to_dict() Dict
@@ -105,7 +106,7 @@ enemies[1]{id,name,hp,zone,condition}:
   e1,Goblin,8/8(Unscathed),NEAR,NORMAL
 valid_enemy_ids: e1:Goblin
 ```
-*Room & merchant serialization rules:* `TOONConverter.convert()` includes carried `gold` (`25g`) so bribes/payments can be validated faithfully, and sanitizes `,`, `|`, and newlines across hero names, roles, titles, abilities, and inventory items via `_clean_field()`. `TOONConverter.convert_room()` serializes exploration nodes as `room{name,type,cleared,exits}:` with `node_XX` exits resolved to display names. `TOONConverter.convert_merchant_context()` serializes compact `hero{name,role,lvl,gold,hp}:` + `shop_event:` for the Quartermaster voice.
+*Room, merchant & NPC serialization rules:* `TOONConverter.convert()` includes carried `gold` (`25g`) so bribes/payments can be validated faithfully, and sanitizes `,`, `|`, and newlines across hero names, roles, titles, abilities, and inventory items via `_clean_field()`. `TOONConverter.convert_room()` serializes exploration nodes as `room{name,type,cleared,exits}:` (with `node_XX` exits resolved to display names) plus `objects: [trap:...|chest:...|shrine:...]` for detected traps, unopened chests, and unused shrines. `TOONConverter.convert_merchant_context()` serializes compact `hero{name,role,lvl,gold,hp}:` + `shop_event:` for Quartermaster voice. `TOONConverter.convert_npc_context()` serializes `hero{name,role,lvl,gold,hp,ac,atk,mag,title}:` + `npc{id,name,role}:` + `campaign{arc,stage,total,active_quest,completed}:` + `npc_met:` + `lore_stats:` for grounded Guildhall NPC conversations.
 
 ### Decoder (`TOONConverter.decode(toon_string)`)
 Parses `1`-line LLM outputs from Routers, Arbiter, Character, Campaign, and Quest Agents:
@@ -121,12 +122,12 @@ Parses `1`-line LLM outputs from Routers, Arbiter, Character, Campaign, and Ques
 1. **`combat_memory` (`collections.deque(maxlen=25)`):** Holds raw recent combat events during an encounter. Flushed upon `VICTORY` or `FLED` via **Context Collapse** (`NarratorAgent.summarize_combat`).
 2. **`story_memory` (`collections.deque(maxlen=30)`):** Stores episodic milestones across all phases (`[QUEST]`, `[ITEM]`, `[PUZZLE]`, `[STORY SUMMARY]`, `[QUEST COMPLETE]`), while **`global_state["prologue_summary"]`** permanently pins the opening prologue even after 30+ beats wrap.
 3. **Static World Bible + Scoped Quest Clues:** [world_lore.txt](../../data/active/world_lore.txt) remains clean as the base setting bible, while [QuestLoader.get_discovered_lore()](../../src/services/quest_loader.py) supplies room `lore_fragment` clues strictly from **visited nodes of the active quest** (avoiding cross-dungeon bloat and removing the old `world_lore[:500]` puzzle cliff).
-4. **Condition, Null-JSON & Progression Persistence:** `DataManager._create_char()` and `load_game()` safely coalesce `None` / null fields and restore `Condition`, `level`, `xp`, `gold`, `attack_bonus`, `spell_bonus`, and `used_last_stand` cleanly (with safe defaults for legacy saves, preventing quit-and-reload Last Stand resets), and `load_game()` ensures `global_state["purchased_upgrades"]` exists. `_finalize_quest_victory()` deletes `quest_states[quest_id]` on completion, and `save_game(..., clear_quest_states=True)` resets stale `quest_states` on New Game.
+4. **Condition, Null-JSON & Progression Persistence:** `DataManager._create_char()` and `load_game()` safely coalesce `None` / null fields and restore `Condition`, `level`, `xp`, `gold`, `attack_bonus`, `spell_bonus`, `temp_buffs`, and `used_last_stand` cleanly (with safe defaults for legacy saves), and `load_game()` ensures `global_state["purchased_upgrades"]` and `global_state["campaign_arc"]` (`{arc_id, arc_name, current_stage, completed_stages, completed, npc_met}`) exist for legacy save migration. `_finalize_quest_victory()` deletes `quest_states[quest_id]` on completion, and `save_game(..., clear_quest_states=True)` resets stale `quest_states` on New Game.
 
 ### Atomic Parity (`save_game` + `flush_log`)
 - `DataManager.append_to_log()` and `append_phase_header()` buffer log lines in `DataManager._log_buffer`.
-- `save_game()` preserves any existing `quest_states`, writes JSON with `f.flush()` + `os.fsync(f.fileno())`, and immediately calls `flush_log()` (also `os.fsync`-ed) to guarantee **100% atomic parity** between [campaign_active.json](../../data/active/campaign_active.json) and [campaign_log.txt](../../data/active/campaign_log.txt).
-- **Backward Compatibility:** `load_game()` injects missing `global_state` keys (`current_phase`, `current_quest_id`, `current_node_id`) for legacy saves.
+- `save_game()`, `save_quest_state()`, and `delete_quest_state()` pre-serialize `json.dumps(data, indent=4)` in memory before opening [campaign_active.json](../../data/active/campaign_active.json) for writing (preventing partial-write truncation if serialization fails), then flush with `os.fsync(f.fileno())`. `save_game()` immediately calls `flush_log()` (also `os.fsync`-ed) to guarantee **100% atomic parity** with [campaign_log.txt](../../data/active/campaign_log.txt).
+- **Backward Compatibility:** `load_game()` injects missing `global_state` keys (`current_phase`, `current_quest_id`, `current_node_id`, `campaign_arc`) for legacy saves.
 
 ### Template-vs-Instance Quest Separation ([quest_loader.py](../../src/services/quest_loader.py))
 - Master templates under [data/quests/](../../data/quests) are **read-only during exploration**.
@@ -148,4 +149,4 @@ Self-heals automatically in `DataManager.load_settings()` from [settings_backup.
 - **Bestiary ([data/config/bestiary.json](../../data/config/bestiary.json)):** Fixed stats/AC/inventory for legacy tags (`goblin`, `bandit`, `skeleton`, `wolf`, `cultist`, `goblin_ambusher`, `mine_boss`).
 - **Premade Characters ([data/premade/characters/](../../data/premade/characters)):** `fighter.json`, `mage.json`, `cleric.json`, `paladin.json` (plus `rogue` and `ranger` code templates in `startup.py`).
 - **Premade Lore ([data/premade/lore/](../../data/premade/lore)):** `classic_fantasy.txt`, `cyberpunk.txt`, `dark_fantasy.txt`, `thai_mythology.txt`.
-- **Quests ([data/quests/](../../data/quests)):** Node graphs (`entrance_node`, `nodes` with `node_id`, `name`, `base_description`, `connected_to`, `event_type`, `visited`, `cleared`, `grants_item`, `required_item`, `enemy_tag` / `enemy_archetype`, `puzzle_obstacle`, `puzzle_base_dc`, `lore_fragment`).
+- **Quests ([data/quests/](../../data/quests)):** Node graphs (`entrance_node`, `nodes` with `node_id`, `name`, `base_description`, `connected_to`, `event_type`, `visited`, `cleared`, `grants_item`, `required_item`, `enemy_tag` / `enemy_archetype`, `puzzle_obstacle`, `puzzle_base_dc`, `lore_fragment`, optional `trap` dict, and optional `interactables` list of chests/shrines; `crypt_of_embers.json` ships with `Ashen Strongbox`, `Scorching Floor Vent`, and `Shrine of Valor`). Campaign chapter maps (`arc_ch1_outpost`, `arc_ch2_foundry`, `arc_ch3_sanctum`) persist per-save inside `campaign_active.json["quest_states"]`.

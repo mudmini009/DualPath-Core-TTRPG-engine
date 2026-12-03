@@ -19,7 +19,7 @@ Linked Suites: [evaluation/](../../evaluation) &bull; [tests/](../../tests) &bul
 ### Source Package (`src/`)
 - **Agents (`src/agents/`):** [__init__.py](../../src/agents/__init__.py) &bull; [base.py](../../src/agents/base.py) &bull; [arbiter_agent.py](../../src/agents/arbiter_agent.py) &bull; [campaign_agent.py](../../src/agents/campaign_agent.py) &bull; [character_agent.py](../../src/agents/character_agent.py) &bull; [narrator_agent.py](../../src/agents/narrator_agent.py) &bull; [quest_architect_agent.py](../../src/agents/quest_architect_agent.py) &bull; [quest_cartographer_agent.py](../../src/agents/quest_cartographer_agent.py)
 - **Engine (`src/engine/`):** [startup.py](../../src/engine/startup.py) &bull; [game_loop.py](../../src/engine/game_loop.py)
-- **Logic (`src/logic/`):** [rules_engine.py](../../src/logic/rules_engine.py) &bull; [combat_manager.py](../../src/logic/combat_manager.py) &bull; [dice_roller.py](../../src/logic/dice_roller.py) &bull; [dungeon_generator.py](../../src/logic/dungeon_generator.py) &bull; [enemy_ai.py](../../src/logic/enemy_ai.py) &bull; [enemy_factory.py](../../src/logic/enemy_factory.py) &bull; [merchant.py](../../src/logic/merchant.py) &bull; [progression.py](../../src/logic/progression.py) &bull; [time_manager.py](../../src/logic/time_manager.py) &bull; [abilities.py](../../src/logic/abilities.py) *(reserved 1-line placeholder)*
+- **Logic (`src/logic/`):** [rules_engine.py](../../src/logic/rules_engine.py) &bull; [combat_manager.py](../../src/logic/combat_manager.py) &bull; [campaign_arcs.py](../../src/logic/campaign_arcs.py) &bull; [dice_roller.py](../../src/logic/dice_roller.py) &bull; [dungeon_generator.py](../../src/logic/dungeon_generator.py) &bull; [dungeon_objects.py](../../src/logic/dungeon_objects.py) &bull; [enemy_ai.py](../../src/logic/enemy_ai.py) &bull; [enemy_factory.py](../../src/logic/enemy_factory.py) &bull; [merchant.py](../../src/logic/merchant.py) &bull; [progression.py](../../src/logic/progression.py) &bull; [time_manager.py](../../src/logic/time_manager.py) &bull; [abilities.py](../../src/logic/abilities.py) *(reserved 1-line placeholder)*
 - **Models (`src/models/`):** [character.py](../../src/models/character.py) &bull; [game_state.py](../../src/models/game_state.py) &bull; [toon_converter.py](../../src/models/toon_converter.py)
 - **Router (`src/router/`):** [intent_router.py](../../src/router/intent_router.py) &bull; [intents.py](../../src/router/intents.py) &bull; [exploration_router.py](../../src/router/exploration_router.py)
 - **Services (`src/services/`):** [llm_service.py](../../src/services/llm_service.py) &bull; [data_manager.py](../../src/services/data_manager.py) &bull; [quest_loader.py](../../src/services/quest_loader.py) &bull; [rag_service.py](../../src/services/rag_service.py) *(reserved 1-line placeholder)*
@@ -58,7 +58,7 @@ Linked Suites: [evaluation/](../../evaluation) &bull; [tests/](../../tests) &bul
 
 ---
 
-## 3. Automated Test Suite (`tests/`, 143 `pytest` Cases)
+## 3. Automated Test Suite (`tests/`, 150 `pytest` Cases)
 
 Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 
@@ -69,6 +69,7 @@ Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 | [test_consumables.py](../../tests/test_consumables.py), [test_consumables2.py](../../tests/test_consumables2.py) | `USE` item grounding, healing, cure, self-damage |
 | [test_debug_mode.py](../../tests/test_debug_mode.py) | Verbose math trace & `DEBUG_MODE` toggle |
 | [test_dungeon_generator.py](../../tests/test_dungeon_generator.py) | 100-dungeon cross-difficulty playability simulation, boss difficulty scaling, key-lock/one-way verifier checks, poisoned-LLM protection |
+| [test_dungeon_objects_and_hub_life.py](../../tests/test_dungeon_objects_and_hub_life.py) | Traps (spot/trigger/search/disarm/Last Stand), Locked Chests (`pick`/`force`/trap/2-attempt jam), Blessing Shrines + delve `temp_buffs` (`RulesEngine` + roundtrip + clears), 40-seed generator & `crypt_of_embers`, Guildhall NPCs (`TALK` -> `Varek`/`Bram`/`Lyra`), 3-stage Campaign Quest Chain (`+200 XP`, `+150g`, `Champion of the Guild`), TOON room `objects:` & `convert_npc_context`, and `FORCE_COLOR=1` ANSI alignment |
 | [test_dynamic_items.py](../../tests/test_dynamic_items.py) | Path B item consumption via `consumed_item` |
 | [test_exploration_router.py](../../tests/test_exploration_router.py) | Regex intent router, `QuestLoader`, `visited` vs `cleared`, REST/MOVE guardrails |
 | [test_memory_and_lore.py](../../tests/test_memory_and_lore.py) | Expanded `25/30` memory limits, pinned prologue, scoped clues, `JOURNAL` routing, `PUZZLE_ATTEMPT` Pass-2 context, condition persistence |

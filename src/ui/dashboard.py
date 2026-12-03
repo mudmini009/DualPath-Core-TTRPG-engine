@@ -1,6 +1,7 @@
 """Combat tactical dashboard renderer with 3-zone battlefield visualization."""
 from typing import List
 from src.models.character import Character, Stat, Condition, Zone
+from src.logic.dungeon_objects import format_temp_buffs
 from src.ui.theme import c, hp_bar, pad_right, zone_badge, panel
 
 
@@ -41,15 +42,20 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
         if not getattr(player, "used_last_stand", False)
         else c("💀 Last Stand: Spent", "amber")
     )
+    ac_bonus = int((getattr(player, "temp_buffs", None) or {}).get("ac_bonus", 0))
+    ac_txt = f"{player.ac}(+{ac_bonus})" if ac_bonus > 0 else str(player.ac)
+    buff_str = format_temp_buffs(player)
 
     lines: List[str] = [
         (
             f"⚡ {c(player.name.upper(), 'white', 'bold')} [Lv.{getattr(player, 'level', 1)} {player.role}]  "
-            f"{p_bar} {player.hp}/{player.max_hp}  AC:{c(str(player.ac), 'gold', 'bold')}  "
+            f"{p_bar} {player.hp}/{player.max_hp}  AC:{c(ac_txt, 'gold', 'bold')}  "
             f"Zone:{zone_badge(player.zone.name)}  Cond:{player.condition.name}"
         ),
         f"   📊 Stats: {c(stats, 'slate')}   |   {last_stand_badge}",
     ]
+    if buff_str:
+        lines.append(f"   ✨ Blessings: {c(buff_str, 'emerald', 'bold')}")
     if getattr(player, "abilities", None):
         ab_str = " | ".join(f"{a.name} ({a.current_uses}/{a.max_uses})" for a in player.abilities)
         lines.append(f"   ✨ Abilities: [{c(ab_str, 'violet')}]")

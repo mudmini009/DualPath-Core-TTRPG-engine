@@ -111,6 +111,20 @@ class TOONConverter:
         lines = [header, row]
         if desc:
             lines.append(f"scene: {desc}")
+        obj_tags = []
+        trap = node.get("trap")
+        if isinstance(trap, dict) and trap.get("detected") and not trap.get("disarmed") and not trap.get("triggered"):
+            obj_tags.append(f"trap:{clean(trap.get('name', 'Trap'))}")
+        for obj in (node.get("interactables") or []):
+            if not isinstance(obj, dict):
+                continue
+            kind = obj.get("kind", "")
+            if kind == "chest" and not obj.get("opened") and not obj.get("broken"):
+                obj_tags.append(f"chest:{clean(obj.get('name', 'Chest'))}")
+            elif kind == "shrine" and not obj.get("used"):
+                obj_tags.append(f"shrine:{clean(obj.get('name', 'Shrine'))}")
+        if obj_tags:
+            lines.append(f"objects: [{'|'.join(obj_tags)}]")
         return "\n".join(lines)
 
     @staticmethod
@@ -122,6 +136,35 @@ class TOONConverter:
         clean_item = clean(item_name)
         event_line = f"shop_event: {clean(event_type)}" + (f"|item:{clean_item}" if clean_item else "")
         return "\n".join([header, row, event_line])
+
+    @staticmethod
+    def convert_npc_context(
+        player: Character,
+        npc_spec: Dict[str, Any],
+        global_state: Optional[Dict[str, Any]] = None,
+        active_chapter: Optional[Dict[str, Any]] = None,
+    ) -> str:
+        """Compact TOON snapshot for Hub NPC dialogue grounded in campaign progress & hero stats."""
+        clean = TOONConverter._clean_field
+        lines = [
+            "hero{name,role,lvl,gold,hp,ac,atk,mag,title}:",
+            (
+                f"  {clean(player.name)},{clean(player.role)},{getattr(player, 'level', 1)},"
+                f"{getattr(player, 'gold', 0)},{player.hp}/{player.max_hp},{player.ac},"
+                f"+{getattr(player, 'attack_bonus', 0)},+{getattr(player, 'spell_bonus', 0)},"
+                f"{clean(getattr(player, 'title', '') or 'Initiate')}"
+            ),
+            "npc{id,name,role}:",
+            f"  {clean(npc_spec.get('id', 'npc'))},{clean(npc_spec.get('name', 'Guild NPC'))},{clean(npc_spec.get('role', 'Ally'))}",
+        ]
+        if isinstance(global_state, dict):
+            arc = global_state.get("campaign_arc") or {}
+            stage = int(arc.get("current_stage", 0))
+            completed = bool(arc.get("completed", False))
+            ch_name = clean(active_chapter.get("name", "None")) if isinstance(active_chapter, dict) else "Completed"
+            lines.append("campaign{arc,stage,total,active_quest,completed}:")
+            lines.append(f"  {clean(arc.get('arc_name', 'The Shattered Signet Conspiracy'))},{min(stage + 1, 3)},3,{ch_name},{completed}")
+        return "\n".join(lines)
 
     @staticmethod
     def decode(toon_string: str) -> Dict[str, Any]:

@@ -66,19 +66,20 @@ Across our **90-scenario automated benchmark (360 metric evaluations)**, DUALPAT
 3. **Task-Calibrated Runtime Sub-Agents & Session Initializers (`src/agents/`, `src/router/`):**
    - `Combat Intent Router` (`T=0.1`) & Natural-Language-First `Exploration & Hub Router` (`T=0.1` over `TOONConverter.convert_room()` with exact single-word shortcut fast-paths)
    - `ArbiterAgent` (`T=0.3` action/puzzle DCs on TOON state / `T=0.1` item categorization)
-   - `NarratorAgent` (`T=0.7` DM prose narration / `T=0.2` post-combat summarization)
-   - **Full Python-Skeleton + LLM-Flesh Procedural Dungeons (`DungeonGenerator` + `QuestCartographerAgent` + `QuestArchitectAgent`):** Difficulty-scaled graphs (`easy`/`normal`/`hard`/`deadly`), multi-enemy packs (`Boss + Minions`, `Brute + Minions`), bidirectional & key-lock solvability verification, and narrative-only LLM skinning
+   - `NarratorAgent` (`T=0.7` DM prose narration, Hub NPC dialogue grounded in `story_memory` / `campaign_arc`, & `T=0.2` post-combat summarization)
+   - **Full Python-Skeleton + LLM-Flesh Procedural Dungeons (`DungeonGenerator` + `QuestCartographerAgent` + `QuestArchitectAgent`):** Difficulty-scaled graphs (`easy`/`normal`/`hard`/`deadly`), multi-enemy packs (`Boss + Minions`, `Brute + Minions`), bidirectional & key-lock solvability verification, non-entrance **Traps, Locked Chests & Blessing Shrines** (`src/logic/dungeon_objects.py`), and narrative-only LLM skinning
    - `CharacterAgent` ("Skeleton-and-Flesh" stat clamping + world lore expansion) and `CampaignAgent` (Prologue & compact `story_memory` Recap generation)
 4. **TOON Protocol & Dual-Track O(1) Memory (`src/models/toon_converter.py`, `src/services/data_manager.py`):**
-   - Bidirectional TOON (`convert`, `convert_room`, `decode`) cuts combat payloads by **54.6%** (from 320 to 145 tokens/round) and prevents target hallucinations via `valid_enemy_ids`.
+   - Bidirectional TOON (`convert`, `convert_room` with room `objects:[...]`, `convert_npc_context`, `decode`) cuts combat payloads by **54.6%** (from 320 to 145 tokens/round) and prevents target hallucinations via `valid_enemy_ids`.
    - Active encounters reside in an $O(1)$ `collections.deque(maxlen=25)` combat buffer folded via post-combat **Context Collapse** into a `deque(maxlen=30)` `story_memory` alongside pinned prologue lore and quest-scoped `JOURNAL` clues.
 5. **Phase-Aware Save, Resume & TUI/UX (`main.py`, `src/engine/game_loop.py`, `src/ui/`):**
-   - `resume_from_save()` restores exact saved state across `HUB`, `EXPLORATION` (preserving node position, visited clues, and quest progress), and mid-fight `COMBAT`, with live campaign previews (`Lv.`, `HP`, `Gold`, phase) directly in the Main Menu (`Continue Campaign`).
-   - Zero-dependency Unicode + ANSI TUI (`src/ui/theme.py`, `exploration_ui.py`, `dashboard.py`) provides Fog-of-War `MAP` views, numbered `[1..N]` quick-exits, a 3-zone `NEAR / MID / FAR` tactical grid, contextual `HELP` (`?`), and framed DM narration & colored setup panels.
-6. **Progression, Unlocked Class Skills, Bounties & Hub Merchant (`src/logic/progression.py`, `src/logic/merchant.py`):**
-   - Pure-Python XP thresholds (`Lv.1–10`), HP/stat growth, unlocked class skills across all 6 archetypes (`Power Strike`, `Action Surge`, `Sacred Shield`, `Judgment`, `Arcane Surge`, `Meteor Shard`, `Radiant Burst`, `Sanctuary Heal`, `Divine Wrath`, `Backstab`, `Shadowstep`, `Assassinate`, `Volley`, `Hunter's Mend`, `Rain of Arrows`), encounter/puzzle/quest gold & XP payouts, and a **5-quest Guild Board** (including pre-made dungeons `sample_dungeon.json` and `crypt_of_embers.json`).
-   - **TOON** state snapshots now include carried `gold` + CSV/pipe sanitization, while `KNOWN_MERCHANT_CONSUMABLES`, `categorize_item()` equipment guards, and `Mana Potion` ability recovery keep consumable usage deterministic.
-   - **Guild Quartermaster (`SHOP` / `MERCHANT`):** All stock items, gold prices, Tier-1 -> Tier-2 trade-in credits, level gates, resale values (with starter-gear protection), and non-stacking permanent gear upgrades (`+1/+2` Weapon, Arcane Focus, Armor, and Vitality Amulet) are strictly owned by Python while `NarratorAgent.narrate_merchant_voice()` delivers in-character flavor over TOON context.
+   - `resume_from_save()` restores exact saved state across `HUB`, `EXPLORATION` (preserving node position, visited clues, object/trap states, and quest progress), and mid-fight `COMBAT`, with live campaign previews (`Lv.`, `HP`, `Gold`, phase) directly in the Main Menu (`Continue Campaign`).
+   - Zero-dependency Unicode + ANSI TUI (`src/ui/theme.py`, `exploration_ui.py`, `dashboard.py`) provides Fog-of-War `MAP` views, numbered `[1..N]` quick-exits, a 3-zone `NEAR / MID / FAR` tactical grid, interactive object/trap/campaign banners, contextual `HELP` (`?`), and framed DM narration & colored setup panels.
+6. **Progression, Interactive Objects, Hub NPCs & Persistent Campaign Chains (`progression.py`, `merchant.py`, `dungeon_objects.py`, `campaign_arcs.py`):**
+   - Pure-Python XP thresholds (`Lv.1–10`), HP/stat growth, unlocked class skills across all 6 archetypes (`Power Strike`, `Action Surge`, `Sacred Shield`, `Judgment`, `Arcane Surge`, `Meteor Shard`, `Radiant Burst`, `Sanctuary Heal`, `Divine Wrath`, `Backstab`, `Shadowstep`, `Assassinate`, `Volley`, `Hunter's Mend`, `Rain of Arrows`), encounter/puzzle/quest gold & XP payouts, and a **5-quest Guild Board** (with pre-made `sample_dungeon.json` & trap/chest/shrine-equipped `crypt_of_embers.json`).
+   - **Interactive Dungeon Objects & Traps (`dungeon_objects.py`):** Passive trap notice (`1d20 + MENT`), `LOOK` trap search, `DISARM` checks, Saving Throw trap hazards, `pick` (`MENT/SOC`) vs `force` (`PHYS`) locked chests with 2-attempt jam protection, and Blessing Shrines granting delve-scoped `temp_buffs` (`+ATK/MAG`, `+AC`, `+Saves`).
+   - **TOON** state snapshots include carried `gold` + CSV/pipe sanitization, while `KNOWN_MERCHANT_CONSUMABLES`, `categorize_item()` equipment guards, and `Mana Potion` ability recovery keep consumable usage deterministic.
+   - **Guildhall NPCs & Persistent 3-Chapter Campaign Chain (`TALK` / `campaign_arcs.py`):** Speak with `Guildmaster Varek`, `Quartermaster Bram` (`SHOP`), and `Archivist Lyra` grounded on TOON `story_memory`; conquer the pinned 3-chapter *"The Shattered Signet Conspiracy"* (`arc_ch1_outpost` -> `arc_ch2_foundry` -> `arc_ch3_sanctum`) to earn `+200 XP`, `+150g`, and the permanent **`Champion of the Guild`** title.
 
 ---
 
@@ -184,8 +185,10 @@ DualPath-Core-TTRPG-engine/
 │   ├── logic/
 │   │   ├── rules_engine.py         # Deterministic Path A attacks, checks, items, clamping
 │   │   ├── combat_manager.py       # InitiativeQueue turn ordering
+│   │   ├── campaign_arcs.py        # Pure-Python Guildhall NPC roster & 3-chapter Campaign chain
 │   │   ├── dice_roller.py          # Dice expression parser (1d20, d8, modifiers)
 │   │   ├── dungeon_generator.py    # Procedural difficulty-scaled graph generator & playability verifier
+│   │   ├── dungeon_objects.py      # Deterministic traps, locked chests & blessing shrines engine
 │   │   ├── enemy_ai.py             # Stateless tactical enemy behavior
 │   │   ├── enemy_factory.py        # Skeleton & Flesh proportional enemy scaling
 │   │   ├── merchant.py             # Pure-Python Hub Quartermaster shop, upgrade & resale rules

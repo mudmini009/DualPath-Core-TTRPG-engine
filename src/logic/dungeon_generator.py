@@ -15,6 +15,7 @@ import random
 from collections import deque
 from typing import Dict, Any, List, Optional, Set
 
+from src.logic.dungeon_objects import build_chest, build_shrine, build_trap
 from src.logic.enemy_factory import EnemyFactory
 
 
@@ -35,6 +36,9 @@ DIFFICULTY_PROFILES: Dict[str, Dict[str, Any]] = {
         "combat_extra_range": (0, 0),
         "boss_extra_range": (0, 0),
         "boss_zone": "MID",
+        "trap_range": (0, 1),
+        "chest_range": (1, 1),
+        "shrine_prob": 0.6,
     },
     "normal": {
         "label": "Normal",
@@ -51,6 +55,9 @@ DIFFICULTY_PROFILES: Dict[str, Dict[str, Any]] = {
         "combat_extra_range": (0, 1),
         "boss_extra_range": (1, 1),
         "boss_zone": "MID",
+        "trap_range": (1, 1),
+        "chest_range": (1, 1),
+        "shrine_prob": 0.65,
     },
     "hard": {
         "label": "Hard",
@@ -67,6 +74,9 @@ DIFFICULTY_PROFILES: Dict[str, Dict[str, Any]] = {
         "combat_extra_range": (1, 2),
         "boss_extra_range": (2, 2),
         "boss_zone": "FAR",
+        "trap_range": (1, 2),
+        "chest_range": (1, 2),
+        "shrine_prob": 0.75,
     },
     "deadly": {
         "label": "Deadly",
@@ -83,6 +93,9 @@ DIFFICULTY_PROFILES: Dict[str, Dict[str, Any]] = {
         "combat_extra_range": (2, 2),
         "boss_extra_range": (2, 2),
         "boss_zone": "FAR",
+        "trap_range": (2, 2),
+        "chest_range": (2, 2),
+        "shrine_prob": 0.8,
     },
 }
 
@@ -409,6 +422,32 @@ class DungeonGenerator:
                 nodes[boss_id]["required_item"] = key_name
                 nodes[key_holder]["grants_item"] = key_name
 
+        # Populate risk-vs-reward Traps, Locked Chests, and Blessing Shrines (pure Python)
+        non_entrance = [nid for nid in node_ids if nid != entrance_id]
+        interior_safe_or_combat = [nid for nid in non_entrance if nid != boss_id] or non_entrance
+
+        t_lo, t_hi = profile.get("trap_range", (0, 1))
+        trap_pool = list(interior_safe_or_combat)
+        rng.shuffle(trap_pool)
+        num_traps = min(len(trap_pool), rng.randint(t_lo, t_hi))
+        for nid in trap_pool[:num_traps]:
+            nodes[nid]["trap"] = build_trap(diff_key, rng=rng)
+
+        c_lo, c_hi = profile.get("chest_range", (1, 1))
+        chest_pool = list(interior_safe_or_combat)
+        rng.shuffle(chest_pool)
+        num_chests = min(len(chest_pool), rng.randint(c_lo, c_hi))
+        chest_hosts: Set[str] = set()
+        for nid in chest_pool[:num_chests]:
+            nodes[nid].setdefault("interactables", []).append(build_chest(diff_key, rng=rng))
+            chest_hosts.add(nid)
+
+        if rng.random() < float(profile.get("shrine_prob", 0.6)):
+            shrine_pool = [nid for nid in interior_safe_or_combat if nid not in chest_hosts] or interior_safe_or_combat
+            if shrine_pool:
+                shrine_nid = rng.choice(shrine_pool)
+                nodes[shrine_nid].setdefault("interactables", []).append(build_shrine(diff_key, rng=rng))
+
         return {
             "quest_id": quest_id,
             "name": quest_name,
@@ -652,6 +691,29 @@ class DungeonGenerator:
                 dc = node.get("puzzle_base_dc")
                 if dc is not None and (not isinstance(dc, int) or dc < 5 or dc > 20):
                     errors.append(f"{prefix}: puzzle_base_dc '{dc}' out of bounds [5..20]")
+
+            trap = node.get("trap")
+            if trap is not None:
+                if not isinstance(trap, dict):
+                    errors.append(f"{prefix}: 'trap' must be a dict")
+                else:
+                    s_stat = str(trap.get("save_stat", "PHYS")).upper()
+                    s_dc = trap.get("save_dc", 12)
+                    if s_stat not in ("PHYS", "MENT", "SOC"):
+                        errors.append(f"{prefix}: invalid trap save_stat '{s_stat}'")
+                    if not isinstance(s_dc, int) or s_dc < 5 or s_dc > 25:
+                        errors.append(f"{prefix}: trap save_dc '{s_dc}' out of bounds [5..25]")
+
+            interactables = node.get("interactables")
+            if interactables is not None:
+                if not isinstance(interactables, list):
+                    errors.append(f"{prefix}: 'interactables' must be a list")
+                else:
+                    for o_idx, obj in enumerate(interactables):
+                        if not isinstance(obj, dict):
+                            errors.append(f"{prefix}: interactables[{o_idx}] must be a dict")
+                        elif obj.get("kind") not in ("chest", "shrine"):
+                            errors.append(f"{prefix}: invalid interactable kind '{obj.get('kind')}'")
 
             connected = node.get("connected_to", [])
             if not isinstance(connected, list):

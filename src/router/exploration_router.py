@@ -87,6 +87,14 @@ _USE_KEYWORDS = re.compile(
     r"\b(use|drink|quaff|consume|eat|apply)\b",
     re.IGNORECASE
 )
+_INTERACT_KEYWORDS = re.compile(
+    r"\b(disarm|disable|open|unlock|pick|force|smash|pry|pray|kneel|touch|bless|shrine|chest|trap|interact|loot)\b",
+    re.IGNORECASE
+)
+_TALK_KEYWORDS = re.compile(
+    r"\b(talk|speak|chat|converse|ask|npc|guildmaster|archivist|varek|lyra|bram)\b",
+    re.IGNORECASE
+)
 _BACK_KEYWORDS = re.compile(r"^(?:go\s+back|back|retreat|return)\b", re.IGNORECASE)
 _QUIT_WORDS = {"quit", "exit game", "q", "quit game"}
 
@@ -135,11 +143,29 @@ def classify_exploration_intent(user_input: str) -> dict:
         item_txt = re.sub(r"^(a|an|the|my|some)\s+", "", item_txt, flags=re.IGNORECASE).strip()
         return {"type": "USE", "raw_target": item_txt}
 
+    if _TALK_KEYWORDS.search(text):
+        talk_match = _TALK_KEYWORDS.search(text)
+        matched_word = talk_match.group(1).lower()
+        if matched_word in ("guildmaster", "archivist", "varek", "lyra", "bram"):
+            return {"type": "TALK", "raw_target": matched_word}
+        remainder = text[talk_match.end():].strip()
+        remainder = re.sub(r"^(to|with|at|the|a|an)\s+", "", remainder, flags=re.IGNORECASE).strip()
+        return {"type": "TALK", "raw_target": remainder}
+
+    if _INTERACT_KEYWORDS.search(text):
+        return {"type": "INTERACT", "raw_target": lower}
+
     if _LOOK_KEYWORDS.search(text):
         # Check if looking at something specific
         look_match = _LOOK_KEYWORDS.search(text)
         remainder = text[look_match.end():].strip()
-        remainder = re.sub(r"^(at|around|the|a|an)\s+", "", remainder, flags=re.IGNORECASE).strip()
+        remainder = re.sub(
+            r"^(?:at|around|behind|under|inside|over|near|into|for)(?:\s+(?:the|a|an))?\s+",
+            "",
+            remainder,
+            flags=re.IGNORECASE,
+        ).strip()
+        remainder = re.sub(r"^(?:the|a|an)\s+", "", remainder, flags=re.IGNORECASE).strip()
         return {"type": "LOOK", "raw_target": remainder}
 
     if _INVENTORY_KEYWORDS.search(text):
@@ -163,24 +189,33 @@ def classify_exploration_intent(user_input: str) -> dict:
     return {"type": "UNKNOWN", "raw_target": text}
 
 
+def _node_has_interactive_objects(node: Optional[dict]) -> bool:
+    """Returns True when `node` holds an active trap or any chest/shrine interactable."""
+    if not isinstance(node, dict):
+        return False
+    trap = node.get("trap")
+    if isinstance(trap, dict) and not trap.get("disarmed") and not trap.get("triggered"):
+        return True
+    interactables = node.get("interactables")
+    return bool(isinstance(interactables, list) and any(isinstance(o, dict) for o in interactables))
+
+
 def classify_exploration_intent_in_context(user_input: str, current_node: dict) -> dict:
     """
     Context-aware wrapper around classify_exploration_intent.
 
     If we're in an uncleared puzzle node and the input doesn't match
-    any standard command, classify it as PUZZLE_ATTEMPT instead of UNKNOWN.
-    This lets the player type creative solutions like:
-      "I freeze the water to make an ice bridge"
-    and have them routed to the Arbiter.
+    any standard command (or matches INTERACT without room traps/objects),
+    classify it as PUZZLE_ATTEMPT instead of UNKNOWN/INTERACT.
     """
     result = classify_exploration_intent(user_input)
+    is_puzzle = current_node.get("event_type", "safe") == "puzzle"
+    is_uncleared = not current_node.get("cleared", True)
 
-    # If UNKNOWN and we're in an active puzzle, reclassify
-    if result["type"] == "UNKNOWN":
-        event_type = current_node.get("event_type", "safe")
-        is_puzzle = event_type == "puzzle"
-        is_uncleared = not current_node.get("cleared", True)
-        if is_puzzle and is_uncleared:
+    if is_puzzle and is_uncleared:
+        if result["type"] == "UNKNOWN":
+            return {"type": "PUZZLE_ATTEMPT", "raw_target": user_input.strip()}
+        if result["type"] == "INTERACT" and not _node_has_interactive_objects(current_node):
             return {"type": "PUZZLE_ATTEMPT", "raw_target": user_input.strip()}
 
     return result
@@ -197,8 +232,10 @@ Your ONLY job is to understand the player's true intent and output ONE structure
 VALID INTENT TYPES:
   MOVE           — player wants to travel / walk / climb / proceed / backtrack to an available exit
   LOOK           — player wants to look around, inspect something, or asks what exits/surroundings exist ("what is this?", "where is the next room?")
+  INTERACT       — player wants to disarm a trap, pick/open or force/smash a treasure chest, or pray/touch a blessing shrine listed in `objects:` (e.g. "disarm the trap", "pick the chest", "force the coffer", "pray at the shrine")
   USE            — player wants to drink a potion or use a healing/support consumable from their bag (e.g. "drink healing potion", "use mana potion", "use antidote")
   REST           — player wants to rest, sleep, camp, or recover
+  TALK           — player wants to speak with a Guildhall NPC (`Guildmaster Varek`, `Quartermaster Bram`, `Archivist Lyra`) — mainly when Type is hub
   QUEST_BOARD    — player wants to view or pick quests on the Guild Quest Board (mainly when Type is hub)
   MERCHANT       — player wants to visit the Guild Shop / Quartermaster / Merchant to buy gear or sell loot
   STATUS         — player wants to check their HP, stats, or abilities
@@ -219,13 +256,16 @@ RULES:
    - If the player says "back", "retreat", "go back", or "return", output `type:MOVE|target:back`.
    - If they name a location NOT in AVAILABLE EXITS, output the named place verbatim so Python can reject it.
 3. For USE: put the requested item name in `target` (e.g. `type:USE|target:Healing Potion`).
-4. CRITICAL PUZZLE RULE: If an ACTIVE PUZZLE OBSTACLE is listed and the player describes interacting with, forcing, inspecting, or bypassing that obstacle (rather than travelling to a named AVAILABLE EXIT or retreating `back` or using a potion on themselves), classify as PUZZLE_ATTEMPT (or LOOK if just observing), NEVER as MOVE!
-5. When the current room `type` is `hub` and the player asks about jobs, bounties, missions, or quests, classify as QUEST_BOARD.
+4. For INTERACT: if `objects:` lists a trap, chest, or shrine and the player tries to disarm/disable a trap (`target:disarm`), pick/open a chest (`target:pick`), smash/force/pry a chest (`target:force`), or pray/activate a shrine (`target:pray`), output `type:INTERACT|target:<disarm|pick|force|pray>`.
+5. CRITICAL PUZZLE RULE: If an ACTIVE PUZZLE OBSTACLE is listed and the player describes overcoming THAT obstacle (not a separate chest/trap/shrine in `objects:`, not `back`, not `USE`), classify as PUZZLE_ATTEMPT (or LOOK if just observing), NEVER as MOVE!
+6. When the current room `type` is `hub` and the player asks about jobs, bounties, missions, or quests, classify as QUEST_BOARD; when they want to talk to Varek, Bram, Lyra, or NPCs, classify as TALK with target set to the NPC name (or empty).
 
 OUTPUT FORMAT (STRICT — 1 line, pipe-separated TOON, NO markdown):
   type:MOVE|target:Whispering Cotton Fields
   type:LOOK|target:surroundings
+  type:INTERACT|target:disarm
   type:USE|target:Healing Potion
+  type:TALK|target:guildmaster
   type:PUZZLE_ATTEMPT|target:
   type:QUEST_BOARD|target:
   type:MERCHANT|target:
@@ -296,8 +336,9 @@ def _llm_classify_exploration(user_input: str, available_exits: List[str],
 
         # Validate: only accept known types
         valid_types = {
-            "MOVE", "LOOK", "USE", "REST", "QUEST_BOARD", "MERCHANT", "STATUS", "JOURNAL",
-            "INVENTORY", "MAP", "HELP", "EXIT_HUB", "QUIT", "PUZZLE_ATTEMPT", "UNKNOWN",
+            "MOVE", "LOOK", "INTERACT", "USE", "REST", "TALK", "QUEST_BOARD", "MERCHANT",
+            "STATUS", "JOURNAL", "INVENTORY", "MAP", "HELP", "EXIT_HUB", "QUIT",
+            "PUZZLE_ATTEMPT", "UNKNOWN",
         }
         if intent_type not in valid_types:
             return None
@@ -316,6 +357,25 @@ _EXACT_SHORTCUTS = {
     "look": ("LOOK", ""),
     "l": ("LOOK", ""),
     "search": ("LOOK", ""),
+    "open": ("INTERACT", "pick"),
+    "pick": ("INTERACT", "pick"),
+    "unlock": ("INTERACT", "pick"),
+    "chest": ("INTERACT", "pick"),
+    "force": ("INTERACT", "force"),
+    "smash": ("INTERACT", "force"),
+    "disarm": ("INTERACT", "disarm"),
+    "disable": ("INTERACT", "disarm"),
+    "trap": ("INTERACT", "disarm"),
+    "pray": ("INTERACT", "pray"),
+    "shrine": ("INTERACT", "pray"),
+    "interact": ("INTERACT", "auto"),
+    "talk": ("TALK", ""),
+    "speak": ("TALK", ""),
+    "npc": ("TALK", ""),
+    "guildmaster": ("TALK", "guildmaster"),
+    "varek": ("TALK", "guildmaster"),
+    "archivist": ("TALK", "archivist"),
+    "lyra": ("TALK", "archivist"),
     "rest": ("REST", ""),
     "back": ("MOVE", "back"),
     "retreat": ("MOVE", "back"),
@@ -418,6 +478,8 @@ def classify_exploration_intent_smart(
         if llm_result is not None:
             if llm_result["type"] == "PUZZLE_ATTEMPT" and not is_uncleared_puzzle:
                 return {"type": "UNKNOWN", "raw_target": cleaned}
+            if llm_result["type"] == "INTERACT" and is_uncleared_puzzle and not _node_has_interactive_objects(current_node):
+                return {"type": "PUZZLE_ATTEMPT", "raw_target": cleaned}
             if llm_result["type"] != "UNKNOWN":
                 return llm_result
             if is_uncleared_puzzle:
@@ -426,7 +488,10 @@ def classify_exploration_intent_smart(
 
     # ── Pass 3: Offline / API-Failure Graceful Fallback ─────────
     fallback = classify_exploration_intent(cleaned)
-    if fallback["type"] == "UNKNOWN" and is_uncleared_puzzle:
+    if is_uncleared_puzzle and (
+        fallback["type"] == "UNKNOWN"
+        or (fallback["type"] == "INTERACT" and not _node_has_interactive_objects(current_node))
+    ):
         return {"type": "PUZZLE_ATTEMPT", "raw_target": cleaned}
     return fallback
 

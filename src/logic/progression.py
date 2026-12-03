@@ -283,6 +283,7 @@ def apply_hub_rescue(
             p.condition = Condition.NORMAL
             p.zone = Zone.NEAR
             p.used_last_stand = False
+            p.temp_buffs = {}
             p.reset_turn()
 
         hp_restored_to = hero.hp

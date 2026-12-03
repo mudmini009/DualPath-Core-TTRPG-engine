@@ -100,6 +100,11 @@ class QuestCartographerAgent(BaseLLMProvider):
                     extras.append(f"minions={len(node['extra_enemies'])}")
             if etype == "puzzle":
                 extras.append(f"puzzle_dc={node.get('puzzle_base_dc', 14)}")
+            if isinstance(node.get("trap"), dict):
+                extras.append(f"trap={node['trap'].get('name', 'Trap')}")
+            for obj in (node.get("interactables") or []):
+                if isinstance(obj, dict):
+                    extras.append(f"{obj.get('kind', 'object')}={obj.get('name', 'Object')}")
             info = ", ".join(extras) if extras else "exploration"
             outline_lines.append(f"- {nid} ({etype}): {info}")
 
@@ -117,7 +122,7 @@ FIXED DUNGEON NODES (skin every node ID below):
 
 OUTPUT FORMAT (STRICT TOON — 1 LINE PER NODE, NO CODE BLOCKS):
 For every node_id, output:
-node:<node_id>|name:<Room Name>|base_description:<2 sentences>|lore_fragment:<1-2 sentences>|puzzle_obstacle:<obstacle text or null>|enemy_name:<themed name or null>|enemy_attack_flavor:<attack text or null>
+node:<node_id>|name:<Room Name>|base_description:<2 sentences>|lore_fragment:<1-2 sentences>|puzzle_obstacle:<obstacle text or null>|enemy_name:<themed name or null>|enemy_attack_flavor:<attack text or null>|trap_name:<themed trap name or null>|obj_name:<themed chest/shrine name or null>
 Note: Replace commas inside field values with semicolons so delimiters stay clean.
 """
         try:
@@ -164,6 +169,17 @@ Note: Replace commas inside field values with semicolons so delimiters stay clea
                         if val.strip().lower() in extra_names:
                             continue
                     target_node[field] = val.strip()
+
+                # Optional narrative skinning for trap / chest object names (zero math touched)
+                trap_skin = parsed.get("trap_name")
+                if isinstance(trap_skin, str) and trap_skin.strip() and isinstance(target_node.get("trap"), dict):
+                    target_node["trap"]["name"] = trap_skin.strip()
+                obj_skin = parsed.get("obj_name")
+                if isinstance(obj_skin, str) and obj_skin.strip():
+                    for obj in (target_node.get("interactables") or []):
+                        if isinstance(obj, dict) and obj.get("kind") == "chest":
+                            obj["name"] = obj_skin.strip()
+                            break
         except Exception:
             # Default Python flesh already populated on skeleton; keep playable dungeon seamlessly
             pass

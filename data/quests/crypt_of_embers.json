@@ -52,6 +52,24 @@
                     "starting_zone": "MID"
                 }
             ],
+            "interactables": [
+                {
+                    "kind": "chest",
+                    "name": "Ashen Strongbox",
+                    "description": "A soot-blackened Guild supply chest chained behind shattered shields.",
+                    "lock_dc": 13,
+                    "force_dc": 14,
+                    "trapped": true,
+                    "trap_save_dc": 13,
+                    "trap_damage": "1d8+2",
+                    "loot_gold": 28,
+                    "loot_items": ["Alchemist Firebomb"],
+                    "xp_reward": 40,
+                    "attempts": 0,
+                    "opened": false,
+                    "broken": false
+                }
+            ],
             "lore_fragment": "### Cinder Watch\nThe risen sentinels still wear faded Guild crests welded onto blackened ribs — fallen expedition scouts bound by pyromancy."
         },
         "node_03": {
@@ -100,6 +118,21 @@
                     "starting_zone": "FAR"
                 }
             ],
+            "trap": {
+                "name": "Scorching Floor Vent",
+                "description": "Superheated bellows hiss beneath bronze floor grates.",
+                "save_stat": "PHYS",
+                "detect_dc": 13,
+                "disarm_dc": 14,
+                "save_dc": 14,
+                "damage_dice": "1d8+2",
+                "fail_condition": "PRONE",
+                "xp_reward": 35,
+                "gold_reward": 12,
+                "detected": false,
+                "disarmed": false,
+                "triggered": false
+            },
             "lore_fragment": "### Rite of the Forge\nChalk diagrams around the braziers trace rituals meant to awaken armor plates with living flame."
         },
         "node_05": {
@@ -116,6 +149,21 @@
             "grants_item": null,
             "required_item": "Ember Sigil",
             "enemy_tag": null,
+            "interactables": [
+                {
+                    "kind": "shrine",
+                    "template_id": "valor",
+                    "name": "Shrine of Valor",
+                    "description": "A phoenix-carved anvil altar burning with steady silver flame.",
+                    "dc": 10,
+                    "buffs": {"attack_bonus": 2},
+                    "heal_half": false,
+                    "restore_charge": false,
+                    "summary": "+2 Attack & Spell Hit/Dmg for this delve",
+                    "xp_reward": 15,
+                    "used": false
+                }
+            ],
             "lore_fragment": "### The Bulkhead Seal\nOnly bearing the Ember Sigil calms the searing ward rune etched across the Sanctum door."
         },
         "node_06": {

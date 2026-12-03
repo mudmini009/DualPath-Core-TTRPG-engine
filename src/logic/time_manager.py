@@ -73,8 +73,9 @@ class TimeManager:
                 logs.append(f"{p.name} has fallen permanently and cannot rest.")
                 continue
 
-            # Long rest restores full HP and clears temporary conditions/UNCONSCIOUS
+            # Long rest restores full HP and clears temporary conditions/UNCONSCIOUS and delve shrine buffs
             p.hp = p.max_hp
+            p.temp_buffs = {}
             if p.condition != Condition.NORMAL:
                 p.condition = Condition.NORMAL
 

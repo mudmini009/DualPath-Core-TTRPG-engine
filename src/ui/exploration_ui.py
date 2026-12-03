@@ -6,6 +6,8 @@ from typing import List, Optional, Any, Dict
 from src.models.character import Character, Condition, Stat
 from src.logic.progression import xp_for_next_level
 from src.logic.merchant import get_effective_price, is_upgrade_owned, list_sellable_items
+from src.logic.dungeon_objects import format_temp_buffs
+from src.logic.campaign_arcs import HUB_NPCS, ensure_campaign_arc, get_active_campaign_chapter
 from src.ui.theme import c, diff_badge, hp_bar, pad_right, panel, wrap_lines
 
 
@@ -143,7 +145,43 @@ def render_exploration_dashboard(
     # Party rows
     for p in party:
         lines.append(_format_party_line(p))
+        buff_str = format_temp_buffs(p)
+        if buff_str:
+            lines.append(f"   ✨ Blessings: {c(buff_str, 'emerald', 'bold')}")
     lines.append("---")
+
+    # Active room interactables (detected traps, unopened chests, unused shrines)
+    obj_lines: List[str] = []
+    trap = node.get("trap")
+    if isinstance(trap, dict) and trap.get("detected") and not trap.get("disarmed") and not trap.get("triggered"):
+        trap_dc_info = f"(Disarm DC {trap.get('disarm_dc', 12)} · Save {trap.get('save_stat', 'PHYS')} DC {trap.get('save_dc', 12)})"
+        obj_lines.append(
+            f"  💥 {c(trap.get('name', 'Hidden Trap'), 'crimson', 'bold')} "
+            f"{c(trap_dc_info, 'slate')}  "
+            f"{c('[DISARM]', 'amber', 'bold')}"
+        )
+    for obj in (node.get("interactables") or []):
+        if not isinstance(obj, dict):
+            continue
+        kind = obj.get("kind", "")
+        if kind == "chest" and not obj.get("opened") and not obj.get("broken"):
+            chest_dc_info = f"(Pick DC {obj.get('lock_dc', 12)} / Force DC {obj.get('force_dc', 12)})"
+            obj_lines.append(
+                f"  🧰 {c(obj.get('name', 'Locked Chest'), 'gold', 'bold')} "
+                f"{c(chest_dc_info, 'slate')}  "
+                f"{c('[OPEN / FORCE]', 'cyan', 'bold')}"
+            )
+        elif kind == "shrine" and not obj.get("used"):
+            shrine_info = f"({obj.get('summary', 'Grants temporary delve blessing')})"
+            obj_lines.append(
+                f"  🔮 {c(obj.get('name', 'Blessing Shrine'), 'violet', 'bold')} "
+                f"{c(shrine_info, 'slate')}  "
+                f"{c('[PRAY]', 'emerald', 'bold')}"
+            )
+    if obj_lines:
+        lines.append(c("✨ Room Objects & Hazards:", "gold", "bold"))
+        lines.extend(obj_lines)
+        lines.append("---")
 
     # Numbered exits with fog-of-war status badges
     connected = node.get("connected_to", [])
@@ -169,7 +207,7 @@ def render_exploration_dashboard(
     lines.append("---")
     lines.append(
         c("Actions:", "gold")
-        + " [1..N] Move | MAP | LOOK | USE | REST | STATUS | INV | JOURNAL | HELP | QUIT"
+        + " [1..N] Move | INTERACT | MAP | LOOK | USE | REST | STATUS | INV | JOURNAL | HELP | QUIT"
     )
 
     print()
@@ -271,10 +309,24 @@ def render_hub_dashboard(
             lines.append(f"   ✨ Abilities: {c(' | '.join(ab_parts), 'violet')}")
 
     lines.append("---")
+    arc = ensure_campaign_arc(global_state)
+    active_ch = get_active_campaign_chapter(global_state)
+    if isinstance(active_ch, dict):
+        stage_num = int(arc.get("current_stage", 0)) + 1
+        lines.append(
+            f"📖 {c(f'CAMPAIGN (Ch.{stage_num}/3):', 'violet', 'bold')} {c(active_ch['name'], 'white', 'bold')}  "
+            f"{diff_badge(active_ch['difficulty'])}  {c('(Posted #1 on Quest Board)', 'slate')}"
+        )
+    else:
+        lines.append(
+            f"👑 {c('CAMPAIGN COMPLETE:', 'emerald', 'bold')} {c(arc.get('arc_name', 'The Shattered Signet Conspiracy'), 'gold', 'bold')}"
+        )
     lines.append(f"📋 {c(f'QUEST BOARD: {q_count} quest(s) posted', 'gold', 'bold')}  {c('(Type QUEST to browse & embark)', 'slate')}")
     lines.append(f"🪙 {c('QUARTERMASTER SHOP: Open!', 'emerald', 'bold')}  {c('(Type SHOP / MERCHANT to buy gear & sell loot)', 'slate')}")
+    npc_names = " · ".join(n["name"] for n in HUB_NPCS)
+    lines.append(f"💬 {c('GUILDHALL NPCs:', 'cyan', 'bold')} {npc_names}  {c('(Type TALK)', 'slate')}")
     lines.append("---")
-    lines.append(c("Commands:", "gold") + " QUEST BOARD | SHOP | LOOK | REST | STATUS | INVENTORY | JOURNAL | HELP | QUIT")
+    lines.append(c("Commands:", "gold") + " QUEST BOARD | TALK | SHOP | LOOK | REST | STATUS | INVENTORY | JOURNAL | HELP | QUIT")
 
     print()
     print(panel("🏠 THE ADVENTURER'S GUILD — Safe Haven", lines, width=74, tone="gold"))
@@ -411,6 +463,63 @@ def render_hub_rescue_banner(
     print(panel("🏥 GUILD RESCUE — CARRIED TO SAFETY", lines, width=68, tone="amber"))
 
 
+def render_trap_banner(player: Character, trap: Dict[str, Any], event_res: Dict[str, Any]) -> None:
+    """Renders a trap detection or Saving Throw trigger banner in uniform ANSI frames."""
+    trap_name = str(trap.get("name", "Dungeon Trap"))
+    evt = event_res.get("event")
+    if evt == "spotted":
+        lines = [
+            f"💥 {c(player.name, 'white', 'bold')} spotted a hidden {c(trap_name, 'amber', 'bold')}!",
+            f"   🎲 Passive Notice ({event_res.get('total', 0)} vs DC {event_res.get('dc', 12)})",
+            "---",
+            f"   💡 Type {c('DISARM', 'gold', 'bold')} (DC {trap.get('disarm_dc', 12)}) to neutralize it for XP/gold, or backtrack safely.",
+        ]
+        print()
+        print(panel("💥 TRAP SPOTTED!", lines, width=70, tone="amber"))
+    else:
+        save_res = event_res.get("save_result") or {}
+        outcome = "EVADED PARTIAL" if save_res.get("success") else "STRUCK FULL"
+        tone = "amber" if save_res.get("success") else "crimson"
+        cond_note = f"  ·  Cond: {c(save_res['condition_applied'], 'crimson', 'bold')}" if save_res.get("condition_applied") else ""
+        lines = [
+            f"💥 {c(trap_name, 'white', 'bold')} triggered! ({c(outcome, tone, 'bold')})",
+            f"   🎲 {save_res.get('stat', 'PHYS')} Save: {save_res.get('total', 0)} vs DC {save_res.get('dc', 12)}  ->  🩸 -{save_res.get('damage_taken', 0)} HP ({player.hp}/{player.max_hp}){cond_note}",
+        ]
+        print()
+        print(panel("💥 TRAP TRIGGERED!", lines, width=70, tone=tone))
+
+
+def render_object_result_banner(title: str, body_lines: List[str], tone: str = "gold") -> None:
+    """Renders chest loot, disarm, or blessing shrine outcomes inside an aligned panel."""
+    print()
+    print(panel(title, body_lines, width=70, tone=tone))
+
+
+def render_campaign_arc_banner(arc_state: Dict[str, Any], advance_res: Dict[str, Any]) -> None:
+    """Renders chapter unlock or finale completion rewards for the persistent Campaign Arc."""
+    arc_name = arc_state.get("arc_name", "The Shattered Signet Conspiracy")
+    if advance_res.get("arc_completed"):
+        fin_xp_txt = f"+{advance_res.get('finale_xp', 200)} XP"
+        fin_gold_txt = f"+{advance_res.get('finale_gold', 150)}g"
+        lines = [
+            f"👑 {c(arc_name, 'gold', 'bold')} — {c('FINAL VICTORY!', 'emerald', 'bold')}",
+            f"🏆 Arc Finale Bonus : {c(fin_xp_txt, 'cyan', 'bold')}  ·  🪙 {c(fin_gold_txt, 'gold', 'bold')}",
+        ]
+        if advance_res.get("title_granted"):
+            lines.append(f"📜 Title Unlocked   : {c(advance_res['title_granted'], 'violet', 'bold')}")
+        print()
+        print(panel("👑 CAMPAIGN ARC COMPLETED!", lines, width=72, tone="gold"))
+    elif advance_res.get("next_chapter"):
+        nxt = advance_res["next_chapter"]
+        lines = [
+            f"📖 {c(arc_name, 'white', 'bold')} advances to {c(nxt['name'], 'gold', 'bold')} {diff_badge(nxt.get('difficulty', 'normal'))}",
+            "---",
+            c("💬 Speak with Guildmaster Varek or check the Quest Board (#1) to continue the chain!", "cyan"),
+        ]
+        print()
+        print(panel("📖 NEW CAMPAIGN CHAPTER UNLOCKED", lines, width=72, tone="violet"))
+
+
 def render_journal(
     world_lore: str = "",
     story_memory=None,
@@ -481,10 +590,10 @@ def render_help(mode: str = "exploration") -> None:
     elif m == "hub":
         title = "🏠 GUILDHALL HELP"
         lines = [
-            f"{c('Quests:', 'gold')}     \"quest\" / \"quest board\" -> Browse Easy / Normal / Hard / Deadly bounties",
+            f"{c('Quests:', 'gold')}     \"quest\" / \"quest board\" -> Campaign Chapter #1 & Easy–Deadly bounties",
+            f"{c('Talk NPCs:', 'gold')}  \"talk\" / \"guildmaster\" / \"archivist\" -> Lore-grounded NPCs & Campaign Chain",
             f"{c('Merchant:', 'gold')}   \"shop\" / \"merchant\" -> Buy potions, permanent gear upgrades & sell loot",
-            f"{c('Long Rest:', 'gold')}  \"rest\" -> Restores full HP + all Short & Long Rest abilities (+8h)",
-            f"{c('Look:', 'gold')}       \"look\" -> Survey the Guildhall",
+            f"{c('Long Rest:', 'gold')}  \"rest\" -> Restores 100% HP + all Short & Long Rest abilities (+8h)",
             f"{c('Inspect:', 'gold')}    \"status\" (Level/XP/Gold) | \"inventory\" | \"journal\" (Lore + Beats)",
             f"{c('Quit:', 'gold')}       \"quit\" -> Saves progress cleanly",
         ]
@@ -492,6 +601,7 @@ def render_help(mode: str = "exploration") -> None:
         title = "🧭 EXPLORATION HELP"
         lines = [
             f"{c('Move Fast:', 'gold')}  Type exit number [1], [2], exit name, or \"go forward\" / \"back\"",
+            f"{c('Interact:', 'gold')}   \"disarm\" (trap) · \"open\" / \"force\" (chest) · \"pray\" (shrine)",
             f"{c('Map:', 'gold')}        \"map\" -> View Fog-of-War map of explored chambers & locked doors",
             f"{c('Puzzles:', 'gold')}    Describe how your hero tackles the obstacle creatively!",
             f"{c('Use/Rest:', 'gold')}   \"use <potion>\" · \"rest\" (50% HP + Short Rest skills, 2/delve, +1h)",

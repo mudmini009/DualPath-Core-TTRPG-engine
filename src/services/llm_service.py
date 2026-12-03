@@ -161,6 +161,18 @@ class LLMService:
             world_lore=world_lore, global_state=global_state,
         )
 
+    def narrate_npc_dialogue(
+        self, player, npc_spec: Dict[str, Any], player_prompt: str = "",
+        world_lore: str = "", story_memory=None,
+        global_state: Optional[Dict[str, Any]] = None,
+        active_chapter: Optional[Dict[str, Any]] = None,
+    ) -> str:
+        return self._narrator.narrate_npc_dialogue(
+            player, npc_spec, player_prompt=player_prompt,
+            world_lore=world_lore, story_memory=story_memory,
+            global_state=global_state, active_chapter=active_chapter,
+        )
+
     # ─── Quest Generation ───────────────────────────────────
     def generate_quest_board(
         self, character_toon: str, world_lore: str, bestiary_tags: List[str],
