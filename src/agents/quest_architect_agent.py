@@ -18,12 +18,22 @@ _FALLBACK_BOARD = [
     {
         "quest_id": "rat_cellar",
         "name": "Trouble in the Cellar",
-        "description": "The Guild's own cellar has been overrun by unusually aggressive rats. "
-                       "Clear them out before they get into the food stores.",
+        "description": "The Guild's own cellar has been overrun by unusually aggressive goblins and cellar beasts. "
+                       "Clear them out before they ruin the supply stores.",
         "theme": "vermin",
         "difficulty": "easy",
         "enemy_tags": ["goblin"],
         "num_nodes": 3,
+    },
+    {
+        "quest_id": "wolf_hollow",
+        "name": "Shadows in Timber Hollow",
+        "description": "Pack alpha wolves have been cornering Guild couriers along the pine ridge. "
+                       "Track the pack to its den and reopen the trail.",
+        "theme": "beasts",
+        "difficulty": "normal",
+        "enemy_tags": ["wolf"],
+        "num_nodes": 5,
     },
     {
         "quest_id": "bandit_road",
@@ -34,6 +44,16 @@ _FALLBACK_BOARD = [
         "difficulty": "hard",
         "enemy_tags": ["bandit"],
         "num_nodes": 6,
+    },
+    {
+        "quest_id": "cult_sanctum",
+        "name": "Bells of the Ash Sanctum",
+        "description": "Dark acolytes have raised bone-wardens beneath an abandoned belltower. "
+                       "Breach their inner sanctum and stop the ritual.",
+        "theme": "undead",
+        "difficulty": "deadly",
+        "enemy_tags": ["cultist", "skeleton"],
+        "num_nodes": 7,
     },
 ]
 
@@ -89,7 +109,7 @@ Each line must represent a single quest posting with the following keys:
 - name: a short quest title (e.g. "The Haunted Chapel")
 - description: 1-2 sentence hook for the quest board
 - theme: one word theme (e.g. "undead", "bandits", "beasts")
-- difficulty: choose one of easy | normal | hard | deadly
+- difficulty: choose one of easy | normal | hard | deadly (when generating multiple quests, provide a balanced difficulty mix)
 - enemy_tags: array of 1-2 tags from the AVAILABLE ENEMY TYPES list above inside brackets (e.g. [skeleton,cultist])
 - num_nodes: integer between 3 and 8 (matching difficulty scale)
 

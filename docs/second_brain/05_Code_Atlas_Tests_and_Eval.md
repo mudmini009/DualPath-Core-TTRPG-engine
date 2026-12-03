@@ -19,7 +19,7 @@ Linked Suites: [evaluation/](../../evaluation) &bull; [tests/](../../tests) &bul
 ### Source Package (`src/`)
 - **Agents (`src/agents/`):** [__init__.py](../../src/agents/__init__.py) &bull; [base.py](../../src/agents/base.py) &bull; [arbiter_agent.py](../../src/agents/arbiter_agent.py) &bull; [campaign_agent.py](../../src/agents/campaign_agent.py) &bull; [character_agent.py](../../src/agents/character_agent.py) &bull; [narrator_agent.py](../../src/agents/narrator_agent.py) &bull; [quest_architect_agent.py](../../src/agents/quest_architect_agent.py) &bull; [quest_cartographer_agent.py](../../src/agents/quest_cartographer_agent.py)
 - **Engine (`src/engine/`):** [startup.py](../../src/engine/startup.py) &bull; [game_loop.py](../../src/engine/game_loop.py)
-- **Logic (`src/logic/`):** [rules_engine.py](../../src/logic/rules_engine.py) &bull; [combat_manager.py](../../src/logic/combat_manager.py) &bull; [dice_roller.py](../../src/logic/dice_roller.py) &bull; [dungeon_generator.py](../../src/logic/dungeon_generator.py) &bull; [enemy_ai.py](../../src/logic/enemy_ai.py) &bull; [enemy_factory.py](../../src/logic/enemy_factory.py) &bull; [time_manager.py](../../src/logic/time_manager.py) &bull; [abilities.py](../../src/logic/abilities.py) *(reserved 1-line placeholder)*
+- **Logic (`src/logic/`):** [rules_engine.py](../../src/logic/rules_engine.py) &bull; [combat_manager.py](../../src/logic/combat_manager.py) &bull; [dice_roller.py](../../src/logic/dice_roller.py) &bull; [dungeon_generator.py](../../src/logic/dungeon_generator.py) &bull; [enemy_ai.py](../../src/logic/enemy_ai.py) &bull; [enemy_factory.py](../../src/logic/enemy_factory.py) &bull; [merchant.py](../../src/logic/merchant.py) &bull; [progression.py](../../src/logic/progression.py) &bull; [time_manager.py](../../src/logic/time_manager.py) &bull; [abilities.py](../../src/logic/abilities.py) *(reserved 1-line placeholder)*
 - **Models (`src/models/`):** [character.py](../../src/models/character.py) &bull; [game_state.py](../../src/models/game_state.py) &bull; [toon_converter.py](../../src/models/toon_converter.py)
 - **Router (`src/router/`):** [intent_router.py](../../src/router/intent_router.py) &bull; [intents.py](../../src/router/intents.py) &bull; [exploration_router.py](../../src/router/exploration_router.py)
 - **Services (`src/services/`):** [llm_service.py](../../src/services/llm_service.py) &bull; [data_manager.py](../../src/services/data_manager.py) &bull; [quest_loader.py](../../src/services/quest_loader.py) &bull; [rag_service.py](../../src/services/rag_service.py) *(reserved 1-line placeholder)*
@@ -30,7 +30,7 @@ Linked Suites: [evaluation/](../../evaluation) &bull; [tests/](../../tests) &bul
 - **Config & Bestiary:** [settings.json](../../data/config/settings.json) &bull; [settings_backup.json](../../data/config/settings_backup.json) &bull; [bestiary.json](../../data/config/bestiary.json)
 - **Premade Characters:** [fighter.json](../../data/premade/characters/fighter.json) &bull; [mage.json](../../data/premade/characters/mage.json) &bull; [cleric.json](../../data/premade/characters/cleric.json) &bull; [paladin.json](../../data/premade/characters/paladin.json)
 - **Premade Lore:** [classic_fantasy.txt](../../data/premade/lore/classic_fantasy.txt) &bull; [cyberpunk.txt](../../data/premade/lore/cyberpunk.txt) &bull; [dark_fantasy.txt](../../data/premade/lore/dark_fantasy.txt) &bull; [thai_mythology.txt](../../data/premade/lore/thai_mythology.txt)
-- **Quests (`data/quests/`):** [data/quests/](../../data/quests) &bull; [sample_dungeon.json](../../data/quests/sample_dungeon.json) &bull; [hub.json](../../data/quests/hub.json) &bull; [_fallback_template.json](../../data/quests/_fallback_template.json) *(plus procedural `*.json` quests rotated on completion)*
+- **Quests (`data/quests/`):** [data/quests/](../../data/quests) &bull; [sample_dungeon.json](../../data/quests/sample_dungeon.json) &bull; [crypt_of_embers.json](../../data/quests/crypt_of_embers.json) &bull; [hub.json](../../data/quests/hub.json) &bull; [_fallback_template.json](../../data/quests/_fallback_template.json) *(plus procedural `*.json` quests rotated on completion)*
 
 ### Diagrams, Docs & Archives
 - **Draw.io Diagrams (`diagrams/`):** [module_boundaries.drawio.xml](../../diagrams/module_boundaries.drawio.xml) &bull; [combat_engine_flowchart.drawio.xml](../../diagrams/combat_engine_flowchart.drawio.xml) &bull; [exploration_engine_flowchart.drawio.xml](../../diagrams/exploration_engine_flowchart.drawio.xml) &bull; [resolve_attack_flowchart.drawio.xml](../../diagrams/resolve_attack_flowchart.drawio.xml) &bull; [start_game_flowchart.drawio.xml](../../diagrams/start_game_flowchart.drawio.xml) &bull; [system_class_diagram.drawio.xml](../../diagrams/system_class_diagram.drawio.xml) &bull; [system_diagram.drawio](../../diagrams/system_diagram.drawio)
@@ -58,7 +58,7 @@ Linked Suites: [evaluation/](../../evaluation) &bull; [tests/](../../tests) &bul
 
 ---
 
-## 3. Automated Test Suite (`tests/`, 126 `pytest` Cases)
+## 3. Automated Test Suite (`tests/`, 132 `pytest` Cases)
 
 Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 
@@ -77,6 +77,7 @@ Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 | [test_interactive_loops.py](../../tests/test_interactive_loops.py) | End-to-end Hub/Exploration/Combat loop execution (`journal`, `[1..N]` quick-exits, Fog-of-War `map`, `help`, save preview, ANSI/plain box alignment, puzzle gates, mid-combat `Continue`) + adversarial QA regression guards |
 | [test_pacified.py](../../tests/test_pacified.py) | `PACIFIED` condition handling in `EnemyAI` and victory loop |
 | [test_persistence.py](../../tests/test_persistence.py) | `DataManager` JSON save/load roundtrip and state migration |
+| [test_progression_and_merchant.py](../../tests/test_progression_and_merchant.py) | XP thresholds, 6-class level-up skills, combat/puzzle/quest payouts, Hub Merchant catalog & upgrade/sell guards, `load_settings`, `crypt_of_embers`, ANSI alignment |
 | [test_prologue.py](../../tests/test_prologue.py) | `LLMService.generate_prologue()` beat output |
 | [test_puzzle_and_enemies.py](../../tests/test_puzzle_and_enemies.py) | `EnemyFactory` scaling, `required_item` / `grants_item`, `PUZZLE_ATTEMPT`, schema checks |
 | [test_quest_generation.py](../../tests/test_quest_generation.py) | 7-layer quest schema validation, BFS reachability, fallback loading |

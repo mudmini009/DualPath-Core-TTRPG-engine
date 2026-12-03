@@ -150,6 +150,15 @@ class LLMService:
             player_name, world_lore, story_memory, prologue_text, global_state=global_state
         )
 
+    def narrate_merchant_voice(
+        self, player, event_type: str = "greeting", item_name: str = "",
+        world_lore: str = "", global_state: Optional[Dict[str, Any]] = None,
+    ) -> str:
+        return self._narrator.narrate_merchant_voice(
+            player, event_type=event_type, item_name=item_name,
+            world_lore=world_lore, global_state=global_state,
+        )
+
     # ─── Quest Generation ───────────────────────────────────
     def generate_quest_board(
         self, character_toon: str, world_lore: str, bestiary_tags: List[str],

@@ -6,7 +6,7 @@ from src.ui.character_sheet import (
     clear_screen, print_slow,
     render_character_sheet, render_world_lore_preview,
 )
-from src.ui.theme import c, panel, wrap_lines, dm_speech
+from src.ui.theme import c, pad_right, panel, wrap_lines, dm_speech
 from src.services.data_manager import DataManager
 from src.services.llm_service import LLMService
 from src.models.character import Character, Stat, Zone, Condition
@@ -124,13 +124,13 @@ def _select_premade_character() -> tuple:
             stats_s = m.get("stats", {})
             best_stat = max(stats_s.items(), key=lambda kv: kv[1])[0].name if stats_s else "PHYS"
             class_lines.append(
-                f"{c(f'[{i+1}]', 'gold', 'bold')} {c(arch_id.capitalize(), 'cyan', 'bold'):<10} "
+                f"{c(f'[{i+1}]', 'gold', 'bold')} {pad_right(c(arch_id.capitalize(), 'cyan', 'bold'), 10)} "
                 f"HP {c(str(m.get('hp', '?')), 'emerald')} | AC {c(str(m.get('ac', '?')), 'gold')} "
                 f"| Focus: {best_stat} | Skill: {ab_names}"
             )
         class_lines.append(f"{c('[0]', 'slate')} Back")
         print()
-        print(panel("⚔️  STEP 1/3 — CHOOSE YOUR CLASS", class_lines, width=68, tone="gold"))
+        print(panel("💠 STEP 1/3 — CHOOSE YOUR CLASS", class_lines, width=68, tone="gold"))
 
         choice = input(f"  {c('Choose a class (number):', 'gold')} ").strip()
         if choice == "0":
@@ -152,10 +152,10 @@ def _select_premade_character() -> tuple:
             lore=base_stats.get("lore", ""),
         )
         print()
-        print("   [1] Play as this class")
-        print("   [2] Back to class list")
+        print(f"   {c('[1]', 'emerald', 'bold')} Play as this class")
+        print(f"   {c('[2]', 'slate', 'bold')} Back to class list")
         print()
-        confirm = input("   Choice: ").strip()
+        confirm = input(f"   {c('Choice:', 'gold')} ").strip()
         if confirm == "1":
             return base_stats, archetype
         # else loop back
@@ -167,14 +167,14 @@ def _select_premade_character() -> tuple:
 def _generate_custom_character(llm_service: LLMService) -> tuple:
     """Returns (base_stats_dict, archetype_name, narrative_profile) after user confirms."""
     clear_screen()
-    print("=" * 58)
-    print("   CUSTOM CHARACTER CREATION")
-    print("=" * 58)
-    print("   Describe your character in a sentence or two.")
-    print("   e.g. \"A blind monk who lost his sight in the shadow wars.\"")
-    print("   e.g. \"An arrogant noble who dabbles in forbidden magic.\"")
-    print("=" * 58)
-    bio = input("\n   Your bio: ").strip()
+    bio_lines = [
+        "Describe your character in a sentence or two.",
+        c("e.g. \"A blind monk who lost his sight in the shadow wars.\"", "slate"),
+        c("e.g. \"An arrogant noble who dabbles in forbidden magic.\"", "slate"),
+    ]
+    print()
+    print(panel("✨ STEP 1/3 — CUSTOM CHARACTER CREATION", bio_lines, width=68, tone="violet"))
+    bio = input(f"\n   {c('Your bio >', 'violet', 'bold')} ").strip()
     if not bio:
         bio = "A mysterious wanderer seeking purpose."
 
@@ -183,7 +183,7 @@ def _generate_custom_character(llm_service: LLMService) -> tuple:
     archetype = "fighter"
 
     while True:
-        print("\n   ✦ Consulting the Fates...")
+        print(f"\n   {c('✦ Consulting the Fates...', 'cyan')}")
         profile = llm_service.generate_narrative_profile(bio, edit_instructions)
         archetype = profile.get("archetype_tag", "fighter")
 
@@ -207,12 +207,12 @@ def _generate_custom_character(llm_service: LLMService) -> tuple:
             flavor_trinkets=trinkets
         )
         print()
-        print("   [1] Accept & Continue")
-        print("   [2] Reroll Narrative (same bio)")
-        print("   [3] Edit Instructions")
-        print("   [4] Cancel (choose premade)")
+        print(f"   {c('[1]', 'emerald', 'bold')} Accept & Continue")
+        print(f"   {c('[2]', 'cyan', 'bold')} Reroll Narrative (same bio)")
+        print(f"   {c('[3]', 'amber', 'bold')} Edit Instructions")
+        print(f"   {c('[4]', 'slate', 'bold')} Cancel (choose premade)")
         print()
-        action = input("   Choice: ").strip()
+        action = input(f"   {c('Choice:', 'gold')} ").strip()
 
         if action == "1":
             # Merge: load base JSON, add narrative fields
@@ -228,9 +228,13 @@ def _generate_custom_character(llm_service: LLMService) -> tuple:
 
         elif action == "3":
             clear_screen()
-            print("   Tell the AI how to adjust the character.")
-            print("   e.g. \"Make him use magic instead\" or \"Give her a tragic past\"")
-            edit_instructions = input("\n   Edit instructions: ").strip()
+            edit_lines = [
+                "Tell the AI how to adjust the character.",
+                c("e.g. \"Make him use magic instead\" or \"Give her a tragic past\"", "slate"),
+            ]
+            print()
+            print(panel("🛠️ REFINE CUSTOM CHARACTER", edit_lines, width=68, tone="amber"))
+            edit_instructions = input(f"\n   {c('Edit instructions >', 'amber', 'bold')} ").strip()
             continue
 
         elif action == "4":
@@ -244,13 +248,13 @@ def _select_world_lore(llm_service: LLMService) -> str:
     """Returns the final world lore string after user confirms."""
     while True:
         clear_screen()
-        print("=" * 58)
-        print("   WORLD LORE")
-        print("=" * 58)
-        print("   1. Choose a Preset World")
-        print("   2. Create a Custom World (AI Expands)")
-        print("=" * 58)
-        choice = input("   Choice: ").strip()
+        mode_lines = [
+            f"{c('[1]', 'violet', 'bold')} Choose a Preset World       {c('(4 handcrafted realms)', 'slate')}",
+            f"{c('[2]', 'gold', 'bold')} Create a Custom World        {c('(AI Expands your concept)', 'slate')}",
+        ]
+        print()
+        print(panel("🌍 STEP 2/3 — WORLD LORE", mode_lines, width=68, tone="violet"))
+        choice = input(f"  {c('Choice (1-2):', 'violet', 'bold')} ").strip()
 
         if choice == "1":
             world_lore = _select_premade_lore()
@@ -281,7 +285,7 @@ def _select_premade_lore() -> str:
                         tagline = first_lines[0][:44] + ("..." if len(first_lines[0]) > 44 else "")
             except Exception:
                 pass
-            world_lines.append(f"{c(f'[{i+1}]', 'violet', 'bold')} {c(name, 'white', 'bold'):<20} {c(tagline, 'slate')}")
+            world_lines.append(f"{c(f'[{i+1}]', 'violet', 'bold')} {pad_right(c(name, 'white', 'bold'), 20)} {c(tagline, 'slate')}")
         world_lines.append(f"{c('[0]', 'slate')} Back")
         print()
         print(panel("🌍 STEP 2/3 — CHOOSE A PRESET WORLD", world_lines, width=68, tone="violet"))
@@ -296,37 +300,39 @@ def _select_premade_lore() -> str:
             lore_text = f.read().strip()
 
         render_world_lore_preview(lore_text)
-        print("   [1] Use this world")
-        print("   [2] Back to world list")
-        confirm = input("\n   Choice: ").strip()
+        print()
+        print(f"   {c('[1]', 'emerald', 'bold')} Use this world")
+        print(f"   {c('[2]', 'slate', 'bold')} Back to world list")
+        confirm = input(f"\n   {c('Choice:', 'violet')} ").strip()
         if confirm == "1":
             return lore_text
 
 
 def _generate_custom_lore(llm_service: LLMService) -> str:
     clear_screen()
-    print("=" * 58)
-    print("   CREATE A CUSTOM WORLD")
-    print("=" * 58)
-    print("   Describe your world in a phrase or two.")
-    print("   e.g. \"A cyberpunk city built on the ruins of a Thai kingdom.\"")
-    print("=" * 58)
-    concept = input("\n   Your concept: ").strip()
+    concept_lines = [
+        "Describe your world in a phrase or two.",
+        c("e.g. \"A cyberpunk city built on the ruins of a Thai kingdom.\"", "slate"),
+    ]
+    print()
+    print(panel("✨ STEP 2/3 — CREATE A CUSTOM WORLD", concept_lines, width=68, tone="violet"))
+    concept = input(f"\n   {c('Your concept >', 'violet', 'bold')} ").strip()
     if not concept:
         concept = "A dark fantasy world filled with ancient secrets."
 
     edit_instructions = ""
 
     while True:
-        print("\n   ✦ The Worldbuilder is at work...")
+        print(f"\n   {c('✦ The Worldbuilder is at work...', 'cyan')}")
         lore_text = llm_service.expand_world_lore(concept, edit_instructions)
 
         render_world_lore_preview(lore_text)
-        print("   [1] Accept this world")
-        print("   [2] Reroll (same concept)")
-        print("   [3] Refine (add instructions)")
-        print("   [4] Cancel (choose preset)")
-        action = input("\n   Choice: ").strip()
+        print()
+        print(f"   {c('[1]', 'emerald', 'bold')} Accept this world")
+        print(f"   {c('[2]', 'cyan', 'bold')} Reroll (same concept)")
+        print(f"   {c('[3]', 'amber', 'bold')} Refine (add instructions)")
+        print(f"   {c('[4]', 'slate', 'bold')} Cancel (choose preset)")
+        action = input(f"\n   {c('Choice:', 'violet')} ").strip()
 
         if action == "1":
             return lore_text
@@ -334,8 +340,8 @@ def _generate_custom_lore(llm_service: LLMService) -> str:
             edit_instructions = ""
             continue
         elif action == "3":
-            print("   e.g. \"Make it more cyberpunk\" or \"Add Thai mythology\"")
-            edit_instructions = input("\n   Refinement: ").strip()
+            print(f"   {c('e.g. \"Make it more cyberpunk\" or \"Add Thai mythology\"', 'slate')}")
+            edit_instructions = input(f"\n   {c('Refinement >', 'amber', 'bold')} ").strip()
             continue
         elif action == "4":
             return ""  # Signal to fall back
@@ -346,20 +352,21 @@ def _generate_custom_lore(llm_service: LLMService) -> str:
 # ─────────────────────────────────────────────────────────────
 def _get_character_name(suggested_name: str = "") -> str:
     clear_screen()
-    print("=" * 58)
-    print("   NAME YOUR HERO")
-    print("=" * 58)
+    name_lines = []
     if suggested_name:
-        print(f"   The AI suggests: \"{suggested_name}\"")
-    print("   (Press Enter to accept the suggestion, or type a new name)")
-    print("=" * 58)
+        name_lines.append(f"Suggested Name: {c(suggested_name, 'gold', 'bold')}")
+        name_lines.append(c("Press Enter to accept the suggestion, or type a new name.", "slate"))
+    else:
+        name_lines.append(c("Enter a name worthy of legend.", "slate"))
+    print()
+    print(panel("📝 STEP 1/3 — NAME YOUR HERO", name_lines, width=64, tone="gold"))
     while True:
-        name = input("\n   Name: ").strip()
+        name = input(f"\n   {c('Hero Name >', 'gold', 'bold')} ").strip()
         if not name and suggested_name:
             return suggested_name
         if name:
             return name
-        print("   Name cannot be empty.")
+        print(f"   {c('⚠️ Name cannot be empty.', 'amber')}")
 
 
 # ─────────────────────────────────────────────────────────────
@@ -371,7 +378,7 @@ def initialize_new_game(llm_service: LLMService) -> bool:
     # ── STEP 0: CLEAN UP OLD GENERATED QUESTS ─────────────────
     # Remove any generated quest files from previous playthroughs
     # so the board starts fresh. Protected files are preserved.
-    _KEEP_QUESTS = {"sample_dungeon.json", "hub.json", "_fallback_template.json"}
+    _KEEP_QUESTS = {"sample_dungeon.json", "crypt_of_embers.json", "hub.json", "_fallback_template.json"}
     quest_dir = "data/quests"
     if os.path.exists(quest_dir):
         for fname in os.listdir(quest_dir):
@@ -384,15 +391,15 @@ def initialize_new_game(llm_service: LLMService) -> bool:
     # ── STEP 1: CHARACTER CREATION ────────────────────────────
     while True:
         clear_screen()
-        print("=" * 58)
-        print("   CHARACTER CREATION")
-        print("=" * 58)
-        print("   1. Choose a Premade Class")
-        print("   2. Describe a Custom Character (AI Crafts Your Destiny)")
-        print("=" * 58)
+        cc_lines = [
+            f"{c('[1]', 'gold', 'bold')} Choose a Premade Class        {c('(Balanced starter archetypes)', 'slate')}",
+            f"{c('[2]', 'violet', 'bold')} Describe a Custom Character   {c('(AI Crafts Your Destiny)', 'slate')}",
+        ]
+        print()
+        print(panel("💠 STEP 1/3 — CHARACTER CREATION", cc_lines, width=68, tone="gold"))
         char_choice = ""
         while char_choice not in ["1", "2"]:
-            char_choice = input("   Choice: ").strip()
+            char_choice = input(f"  {c('Choice (1-2):', 'gold', 'bold')} ").strip()
 
         narrative_profile = {}
         if char_choice == "1":
@@ -449,10 +456,15 @@ def initialize_new_game(llm_service: LLMService) -> bool:
         zone=Zone.NEAR,
         inventory=full_inventory,
         condition=Condition.NORMAL,
+        abilities=parsed_abilities,
+        level=1,
+        xp=0,
+        gold=25,
+        attack_bonus=0,
+        spell_bonus=0,
         lore=lore_str,
         title=title_str,
         stat_justification=stat_just_str,
-        abilities=parsed_abilities,
     )
 
     # ── STEP 4: FINAL CHARACTER SHEET CONFIRMATION ────────────
@@ -466,8 +478,8 @@ def initialize_new_game(llm_service: LLMService) -> bool:
         flavor_trinkets=trinkets
     )
     print()
-    print("   ✦ Your character is ready.")
-    input("   [Press Enter to choose your world...]")
+    print(f"   {c('✦ Your character is ready. Starting Purse: 25g', 'emerald', 'bold')}")
+    input(f"   {c('[Press Enter to choose your world...]', 'gold')}")
 
     # ── STEP 5: WORLD LORE ────────────────────────────────────
     world_lore = _select_world_lore(llm_service)
@@ -484,9 +496,13 @@ def initialize_new_game(llm_service: LLMService) -> bool:
 
     # ── STEP 6: PROLOGUE GENERATION ───────────────────────────
     clear_screen()
-    print("=" * 58)
-    print("   ✦ The Dungeon Master is setting the stage...")
-    print("=" * 58)
+    print()
+    print(panel(
+        "📜 STEP 3/3 — WEAVING YOUR PROLOGUE",
+        [c("The Dungeon Master is setting the stage for your arrival...", "amber")],
+        width=68,
+        tone="gold",
+    ))
     toon_char = f"Name: {player.name}\nClass: {player.role}\nTitle: {title_str}\nBackground: {lore_str or 'A brave adventurer.'}\nStats: {player.stats}"
     prologue_data = llm_service.generate_prologue(toon_char, world_lore)
 

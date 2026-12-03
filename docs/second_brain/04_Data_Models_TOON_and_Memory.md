@@ -59,6 +59,11 @@ classDiagram
         +List~str~ inventory
         +Condition condition
         +List~Ability~ abilities
+        +int level
+        +int xp
+        +int gold
+        +int attack_bonus
+        +int spell_bonus
         +str lore
         +str title
         +str stat_justification
@@ -99,7 +104,7 @@ enemies[1]{id,name,hp,zone,condition}:
   e1,Goblin,8/8(Unscathed),NEAR,NORMAL
 valid_enemy_ids: e1:Goblin
 ```
-*Room & sanitization rules:* `TOONConverter.convert_room()` serializes exploration nodes as `room{name,type,cleared,exits}:` with `node_XX` exits resolved to display names. Sanitization replaces `,` with `;` in names/titles and `|` inside `[...]` lists so CSV columns never break.
+*Room & merchant serialization rules:* `TOONConverter.convert_room()` serializes exploration nodes as `room{name,type,cleared,exits}:` with `node_XX` exits resolved to display names. `TOONConverter.convert_merchant_context()` serializes compact `hero{name,role,lvl,gold,hp}:` + `shop_event:` for the Quartermaster voice (`TOONConverter.convert()`'s `players[N]{...}:` header stays unchanged). Sanitization replaces `,` with `;` in names/titles and `|` inside `[...]` lists so CSV columns never break.
 
 ### Decoder (`TOONConverter.decode(toon_string)`)
 Parses `1`-line LLM outputs from Routers, Arbiter, Character, Campaign, and Quest Agents:
@@ -115,7 +120,7 @@ Parses `1`-line LLM outputs from Routers, Arbiter, Character, Campaign, and Ques
 1. **`combat_memory` (`collections.deque(maxlen=25)`):** Holds raw recent combat events during an encounter. Flushed upon `VICTORY` or `FLED` via **Context Collapse** (`NarratorAgent.summarize_combat`).
 2. **`story_memory` (`collections.deque(maxlen=30)`):** Stores episodic milestones across all phases (`[QUEST]`, `[ITEM]`, `[PUZZLE]`, `[STORY SUMMARY]`, `[QUEST COMPLETE]`), while **`global_state["prologue_summary"]`** permanently pins the opening prologue even after 30+ beats wrap.
 3. **Static World Bible + Scoped Quest Clues:** [world_lore.txt](../../data/active/world_lore.txt) remains clean as the base setting bible, while [QuestLoader.get_discovered_lore()](../../src/services/quest_loader.py) supplies room `lore_fragment` clues strictly from **visited nodes of the active quest** (avoiding cross-dungeon bloat and removing the old `world_lore[:500]` puzzle cliff).
-4. **Condition Persistence:** `DataManager._create_char()` restores `Condition` from JSON (`NORMAL`, `UNCONSCIOUS`, `DEAD`, tactical states) and `save_game(..., clear_quest_states=True)` resets stale `quest_states` on New Game.
+4. **Condition & Progression Persistence:** `DataManager._create_char()` restores `Condition`, `level`, `xp`, `gold`, `attack_bonus`, and `spell_bonus` cleanly (with safe defaults for legacy saves), and `load_game()` ensures `global_state["purchased_upgrades"]` exists. `save_game(..., clear_quest_states=True)` resets stale `quest_states` on New Game.
 
 ### Atomic Parity (`save_game` + `flush_log`)
 - `DataManager.append_to_log()` and `append_phase_header()` buffer log lines in `DataManager._log_buffer`.
@@ -125,7 +130,7 @@ Parses `1`-line LLM outputs from Routers, Arbiter, Character, Campaign, and Ques
 ### Template-vs-Instance Quest Separation ([quest_loader.py](../../src/services/quest_loader.py))
 - Master templates under [data/quests/](../../data/quests) are **read-only during exploration**.
 - Player progress (`visited`, `cleared`) lives strictly inside `campaign_active.json["quest_states"][quest_id]` via `save_quest_state()` / `load_quest_state()`.
-- Protected quests (`sample_dungeon`, `hub`, `_fallback_template`, `forgotten_shrine`, `whispering_jungle`) cannot be deleted by `QuestLoader.delete_quest()`; underscore files (`_fallback_template.json`, `hub`) are excluded from `list_available_quests()`.
+- Protected quests (`sample_dungeon`, `crypt_of_embers`, `hub`, `_fallback_template`) cannot be deleted by `QuestLoader.delete_quest()`; underscore files (`_fallback_template.json`, `hub`) are excluded from `list_available_quests()`.
 
 ---
 
@@ -135,7 +140,7 @@ Parses `1`-line LLM outputs from Routers, Arbiter, Character, Campaign, and Ques
 Self-heals automatically in `DataManager.load_settings()` from [settings_backup.json](../../data/config/settings_backup.json) or Python defaults:
 - `memory`: `max_combat_events` (`25`), `max_story_events` (`30`)
 - `engine`: `debug_mode` (`true`), `default_dc` (`10`), `fuzzy_match_cutoff` (`0.4`), `cinematic_print` (`true`)
-- `exploration`: `quest_board_size` (`3`), `default_puzzle_dc` (`14`), `auto_generate_quests` (`true`), `max_quest_gen_retries` (`2`), `smart_exploration_router` (`true`)
+- `exploration`: `quest_board_size` (`5`), `default_puzzle_dc` (`14`), `auto_generate_quests` (`true`), `max_quest_gen_retries` (`2`), `smart_exploration_router` (`true`)
 - `llm`: `arbiter_model` (`"gemini-2.5-flash-lite"`), `narrator_model` (`"gemini-2.5-flash-lite"`), `arbiter_temperature` (`0.3`), `narrator_temperature` (`0.7`)
 
 ### Data Directory Layout

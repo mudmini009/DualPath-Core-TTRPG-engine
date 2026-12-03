@@ -2,7 +2,7 @@
 
 [&larr; 02 Agents & Routers](./02_Agents_Routers_and_Prompts.md) &bull; [Hub](./README.md) &bull; [04 Data Models, TOON & Memory &rarr;](./04_Data_Models_TOON_and_Memory.md)
 
-Linked Code: [src/logic/rules_engine.py](../../src/logic/rules_engine.py) &bull; [src/logic/dice_roller.py](../../src/logic/dice_roller.py) &bull; [src/router/intents.py](../../src/router/intents.py) &bull; [src/logic/combat_manager.py](../../src/logic/combat_manager.py) &bull; [src/logic/enemy_ai.py](../../src/logic/enemy_ai.py) &bull; [src/logic/enemy_factory.py](../../src/logic/enemy_factory.py) &bull; [src/logic/time_manager.py](../../src/logic/time_manager.py)
+Linked Code: [src/logic/rules_engine.py](../../src/logic/rules_engine.py) &bull; [src/logic/dice_roller.py](../../src/logic/dice_roller.py) &bull; [src/logic/progression.py](../../src/logic/progression.py) &bull; [src/logic/merchant.py](../../src/logic/merchant.py) &bull; [src/router/intents.py](../../src/router/intents.py) &bull; [src/logic/combat_manager.py](../../src/logic/combat_manager.py) &bull; [src/logic/enemy_ai.py](../../src/logic/enemy_ai.py) &bull; [src/logic/enemy_factory.py](../../src/logic/enemy_factory.py) &bull; [src/logic/time_manager.py](../../src/logic/time_manager.py)
 
 ---
 
@@ -48,14 +48,19 @@ flowchart TD
 
 - **Advantage Sources (`+5` hit bonus):** Target is `STUNNED`, `RESTRAINED`, `UNCONSCIOUS`, `BLINDED`, or `PRONE`.
 - **Disadvantage Sources:** Attacker `BLINDED` or `RESTRAINED` gives **`-5`** flat modifier; non-melee `distance >= 2` rolls twice and takes the lower total.
+- **Gear Weapon Bonus (`attacker.attack_bonus`):** Added cleanly to both `total_hit_bonus` and `total_bonus` damage when purchased from the Hub Merchant.
 
 ### B. Standalone Spell (`RulesEngine.resolve_spell`)
-- Always uses `Stat.MENT`, rolls `1d20 + MENT + tactical_bonus` against `target.ac` with **no** zone-distance disadvantage, and deals `1d10 + MENT` (`2d10 + MENT` on Nat 20 crit).
+- Always uses `Stat.MENT`, rolls `1d20 + MENT + spell_bonus + tactical_bonus` against `target.ac` with **no** zone-distance disadvantage, and deals `1d10 + MENT + spell_bonus` (`2d10 + MENT + spell_bonus` on Nat 20 crit).
 
 ### C. Class Abilities (`RulesEngine.resolve_ability`)
 - **`second wind` (Fighter):** Heals `1d10 + 1` HP (clamped at `user.max_hp`).
 - **`lay on hands` (Paladin):** Heals `max(1, 1d8 + user.MENT)` HP on `target` (clamped at `target.max_hp`).
-- **`pray` (Cleric):** Rolls `1d20 + MENT` vs `DC 13`. If `>= 13`, rolls `max(1, 1d8 + MENT)`: heals if `target.role` in `["Fighter", "Paladin", "Cleric", "Mage"]` or `target == user`; otherwise calls `target.take_damage(amount)` for radiant damage.
+- **`pray` (Cleric):** Rolls `1d20 + MENT` vs `DC 13`. If `>= 13`, rolls `max(1, 1d8 + MENT)`: heals non-enemy hero roles or self; otherwise deals radiant damage.
+- **Unlocked Level 2–5 Class Skills (`progression.py` -> `resolve_ability(..., enemies=...)`):**
+  - *Single-Target Damage:* `power strike` (`2d8 + PHYS + atk`), `action surge` (`2d6 + PHYS + atk` + `+5` self-heal), `judgment` (`2d8 + MENT + spell`), `arcane surge` (`2d8 + MENT + spell`), `radiant burst` (`2d6 + MENT + spell`), `backstab` (`2d8 + PHYS + atk`, `+1d6` vs debuffed foes), `shadowstep` (`1d8 + PHYS + atk` + clears `RESTRAINED`/`PRONE`), `assassinate` (`3d8 + PHYS + atk`), `volley` (`2d6 + PHYS + atk`).
+  - *Zone AoE Damage:* `meteor shard` (`2d8 + MENT + spell`), `divine wrath` (`2d8 + MENT + spell`), `rain of arrows` (`2d6 + PHYS + atk`) hit every living enemy in `target.zone`.
+  - *Heal & Cleanse:* `sacred shield` (`1d8 + SOC` + cleanses debuffs), `sanctuary heal` (`2d8 + MENT` + cleanses debuffs), `hunter's mend` (`1d10 + MENT`).
 
 ### D. Tactical Flee (`RulesEngine.resolve_escape`)
 - Contested `PHYS` roll vs closest active enemy (`DEAD`, `UNCONSCIOUS`, `PACIFIED` excluded):
@@ -80,17 +85,18 @@ flowchart TD
 
 `execute_fixed_action()` + `handle_creative_intent()` enforce Python authority before touching game state:
 
-1. **Ability Pre-Execution Guard (`lines 76–105` & `ABILITY` target check):**
+1. **Ability Pre-Execution Guard & Auto-Targeting:**
    - Verifies named ability exists on `player.abilities` and `current_uses > 0`.
-   - `ABILITY` validates its target BEFORE deducting `1` charge (`Smite` deducts `1` charge only when `resolve_attack()` returns `is_hit == True`); `Pray` treats all non-enemy hero roles (including `Rogue`, `Ranger`, etc.) as allies.
+   - Offensive skills (`OFFENSIVE_ABILITIES`) auto-target `active_enemies[0]` if target is omitted or self-targeted; healing skills default to `player` and validate explicit targets BEFORE deducting `1` charge (`Smite` deducts `1` charge only when `resolve_attack()` returns `is_hit == True`); `Pray` treats all non-enemy hero roles as allies.
 2. **Action Economy Locks (`has_moved`, `has_acted`, `STUNNED`):**
    - `STUNNED` party members lose their combat turn cleanly in `start_combat_loop` instead of issuing `MOVE`/`FLEE`/`CREATIVE`.
    - `MOVE`: Allowed once per turn (`has_moved`), clamps jump distance cleanly to at most **1 adjacent zone** (`NEAR <-> MID <-> FAR`).
    - `ATTACK`, `ABILITY`, `CAST`, `USE`, and `FLEE`: Set `player.has_acted = True` on execution (even on a miss/failed roll) so `FIXED_COMBO` cannot double-attack on misses or follow an attack with `FLEE`.
 3. **5-Tier Enemy Target Resolution (`_find_target`, [intents.py](../../src/router/intents.py)):**
    - Exact ID match (`e1`, `e2`), exact name match, numbered/ordinal match (`"goblin 2"`, `"second goblin"`), substring match, and strict `difflib` typo fallback (`cutoff >= 0.65`). Unmatched explicit targets (`"dragon"`, `"e99"`) return `False` without harming unrelated enemies.
-4. **Inventory Grounding (`_match_inventory_item` + `USE`):**
+4. **Inventory Grounding (`_match_inventory_item`, `KNOWN_MERCHANT_CONSUMABLES` & `USE`):**
    - Separates `item_name` from `target` (`eN` or `player1`) and rejects invalid explicit enemy targets (`e99`) instead of defaulting to `e1`.
+   - Merchant-exclusive items (`Greater Healing Potion`, `Antidote Vial`, `Alchemist Firebomb`) resolve at 0 tokens via `KNOWN_MERCHANT_CONSUMABLES`; all other items categorize via `LLMService.categorize_item`.
    - Matches inventory via exact -> substring -> strict token-guarded `difflib` (`>= 0.72`) so phantom items (`"Elixir of Immortality"`) cannot match `"Elixir of Healing"`.
 5. **Path B (`handle_creative_intent`, `lines 314–392`):**
    - Calls `llm_service.get_creative_judgment(...)`.
@@ -115,3 +121,16 @@ flowchart TD
   - `apply_short_rest`: `+1h`, updates day/phase (`Morning 5–11`, `Afternoon 12–16`, `Evening 17–20`, `Night 21–4`), restores full `max_hp`, resets `SHORT_REST` abilities.
   - `apply_long_rest`: `+8h`, restores full `max_hp`, resets **all** `SHORT_REST` and `LONG_REST` abilities.
   - `advance_turn`: increments `global_state["turn_counter"]`.
+
+---
+
+## 5. Progression & Economy (`progression.py` & `merchant.py`)
+
+- **XP Curve (`XP_THRESHOLDS`, `MAX_LEVEL = 10`):** `Lv.2: 100`, `Lv.3: 250`, `Lv.4: 450`, `Lv.5: 700`, ..., `Lv.10: 2700`. Every level-up grants class `hp_per_level` (`+3` to `+5`), restores full `hp` and ability charges, applies milestone stat points (`+1 PHYS/MENT/SOC`), and unlocks/upgrades class skills (`CLASS_PROGRESSION`).
+- **Payouts (`award_xp_and_gold`):**
+  - *Combat:* `calculate_encounter_rewards(enemies, difficulty)` sums per-archetype XP/gold (`minion 20/8`, `skirmisher 35/14`, `brute 55/22`, `boss 120/55`) scaled by difficulty (`easy 0.85x`, `normal 1.0x`, `hard 1.3x`, `deadly 1.6x`).
+  - *Puzzle:* `calculate_puzzle_reward(base_dc)` grants `25 + 5 * max(0, dc - 10)` XP and `10 + 2 * max(0, dc - 10)` gold.
+  - *Quest Bounty:* `calculate_quest_bounty(difficulty)` awards `easy 40 XP / 35g`, `normal 75 XP / 65g`, `hard 130 XP / 115g`, `deadly 200 XP / 180g`.
+- **Hub Quartermaster (`src/logic/merchant.py`):**
+  - `MERCHANT_CATALOG` fixes prices (`20g–160g`) and level gates (`Lv.1–3`) across 4 consumables (`Healing Potion`, `Greater Healing Potion`, `Antidote Vial`, `Alchemist Firebomb`) and 7 permanent gear upgrades (`weapon`, `focus`, `armor`, `relic_hp` groups tracked via `global_state["purchased_upgrades"]` so Tier 2 cleanly supersedes Tier 1 without stacking exploits).
+  - `sell_item()` computes deterministic resale values while blocking sale of quest key items (`key`, `seal`, `signet`, `sigil`, etc.) and permanent upgrades.

@@ -169,6 +169,15 @@ def _enforce_valid_targets(decision: dict, toon_context: str, user_input: str = 
         resolved = _resolve_enemy_id_strict(decision.get("target"), valid_map, user_input=user_input)
         if resolved is not None:
             decision["target"] = resolved
+    elif dtype == "FIXED" and cmd == "ABILITY":
+        tgt = decision.get("target")
+        if tgt and valid_map:
+            low = str(tgt).strip().lower()
+            self_aliases = {"player1", "self", "me", "myself", "player"}
+            if low not in self_aliases:
+                resolved = _resolve_enemy_id_strict(tgt, valid_map, user_input=user_input)
+                if resolved is not None:
+                    decision["target"] = resolved
     elif dtype == "FIXED" and cmd == "USE":
         # Only coerce target when targeting an enemy (not self or item name)
         tgt = decision.get("target")
@@ -244,7 +253,7 @@ def classify_intent(user_input: str, toon_context: str) -> dict:
           - If command is REST, "target" MUST be short_rest or long_rest.
           - If command is USE, output: type:FIXED|command:USE|item_name:<exact item name>|target:<player1 or eN> (e.g. type:FIXED|command:USE|item_name:bomb|target:e2)
           - If combining an ability with an attack (like Smite), output: type:FIXED|command:ATTACK|target:e1|attack_type:melee|ability_name:Smite
-          - If using a standalone ability (like Second Wind or Pray), output: type:FIXED|command:ABILITY|target:player1|ability_name:Second Wind
+          - If using ANY standalone ability listed in the player's `abilities` (like Second Wind, Pray, Power Strike, Arcane Surge, Radiant Burst, Backstab, Volley, Meteor Shard, etc.), output: type:FIXED|command:ABILITY|target:<eN for offensive skills, player1 for heals/shields>|ability_name:<exact ability name>
           
         For Path A (Combo Action): type:FIXED_COMBO|move_target:MID|attack_target:e1|attack_type:ranged|action_order:[MOVE,ATTACK]
         

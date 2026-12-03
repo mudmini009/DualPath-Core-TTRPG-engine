@@ -61,7 +61,7 @@ class QuestLoader:
     # ─── Protected file prefixes ─────────────────────────────
     # Files starting with '_' are internal templates (e.g., _fallback_template.json)
     # and are excluded from the quest board listing.
-    _PROTECTED_QUESTS = {"hub", "sample_dungeon"}  # Never auto-deleted
+    _PROTECTED_QUESTS = {"hub", "sample_dungeon", "crypt_of_embers"}  # Never auto-deleted
 
     @staticmethod
     def list_available_quests() -> list:

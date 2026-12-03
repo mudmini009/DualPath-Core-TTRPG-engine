@@ -9,7 +9,7 @@ sys.path.append(os.getcwd())
 from src.engine.game_loop import start_combat_loop, start_hub_loop, resume_from_save
 from src.engine.startup import run_startup, ACTIVE_FILE
 from src.services.data_manager import DataManager
-from src.ui.theme import c, clear_screen
+from src.ui.theme import c, clear_screen, panel
 
 BANNER = r"""
   ___ _____   ___  _   _ _  _  ___ ___ ___  _  _   __  __   _   ___ _____ ___ ___ 
@@ -26,27 +26,32 @@ def check_api_setup():
     load_dotenv()
     
     if "GEMINI_API_KEY" not in os.environ:
-        print("\n" + "="*50)
-        print("🚨 FIRST TIME SETUP: Missing Gemini API Key! 🚨")
-        print("="*50)
-        print("It looks like you don't have a Gemini API key set up.")
-        print("(Get one for free at: https://aistudio.google.com/app/apikey)\n")
+        print()
+        print(panel(
+            "🔑 FIRST TIME SETUP: MISSING GEMINI API KEY",
+            [
+                c("It looks like you don't have a Gemini API key set up.", "amber"),
+                c("Get one for free at: https://aistudio.google.com/app/apikey", "cyan"),
+            ],
+            width=66,
+            tone="amber",
+        ))
         
         while True:
-            api_key = input("Please paste your API key here: ").strip()
+            api_key = input(f"  {c('Paste your Gemini API key >', 'gold', 'bold')} ").strip()
             if api_key:
                 try:
                     with open(".env", "a") as f:
                         f.write(f"\nGEMINI_API_KEY={api_key}\n")
                     os.environ["GEMINI_API_KEY"] = api_key
-                    print("\n✅ API Key saved to .env!")
+                    print(f"\n  {c('✅ API Key saved to .env!', 'emerald', 'bold')}")
                     time.sleep(1)
                     break
                 except Exception as e:
-                    print(f"❌ Failed to write to .env: {e}")
+                    print(f"  {c(f'❌ Failed to write to .env: {e}', 'crimson')}")
                     sys.exit(1)
             else:
-                print("Key cannot be empty. Please try again.")
+                print(f"  {c('⚠️ Key cannot be empty. Please try again.', 'amber')}")
 
 def main():
     check_api_setup()
@@ -66,7 +71,7 @@ def main():
         # 2. Route based on selected mode
         if mode == "quick_battle":
             # Quick Battle: bypass Hub, drop directly into combat (dev shortcut)
-            print("\n🔥 [QUICK BATTLE] Launching direct combat...")
+            print(f"\n  {c('🔥 [QUICK BATTLE] Launching direct combat...', 'amber', 'bold')}")
             result = start_combat_loop(data_path=ACTIVE_FILE)
         elif mode == "continue":
             # Resume exact saved phase (HUB / EXPLORATION / COMBAT)
@@ -77,23 +82,23 @@ def main():
 
         # 3. Handle End State
         if result == "EXIT":
-            print("\n👋 Exiting Game...")
+            print(f"\n  {c('👋 Exiting Game...', 'cyan')}")
             break
         elif result == "RESTART":
-            print("\n🔄 Restarting Game...")
+            print(f"\n  {c('🔄 Restarting Game...', 'amber')}")
             time.sleep(1)
             continue
         elif result == "VICTORY":
-            print("\n🎉 Congratulations! You have conquered the dungeon!")
+            print(f"\n  {c('🎉 Congratulations! You have conquered the dungeon!', 'emerald', 'bold')}")
             time.sleep(5)
         elif result == "FLED":
-            print("\n💨 You escaped combat safely.")
+            print(f"\n  {c('💨 You escaped combat safely.', 'cyan')}")
             time.sleep(2)
         elif result == "DEFEAT":
-            print("\n💀 Your journey ends here. Better luck next time, hero.")
+            print(f"\n  {c('💀 Your journey ends here. Better luck next time, hero.', 'crimson', 'bold')}")
             time.sleep(5)
 
-        print("\nReturning to main menu...")
+        print(f"\n  {c('Returning to main menu...', 'slate')}")
         time.sleep(2)
 
 if __name__ == "__main__":

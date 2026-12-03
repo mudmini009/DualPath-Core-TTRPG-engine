@@ -109,6 +109,15 @@ class TOONConverter:
         return "\n".join(lines)
 
     @staticmethod
+    def convert_merchant_context(player: Character, event_type: str, item_name: str = "") -> str:
+        """Compact TOON snapshot for Hub Quartermaster voice flavor (zero prices leaked)."""
+        header = "hero{name,role,lvl,gold,hp}:"
+        row = f"  {player.name},{player.role},{getattr(player, 'level', 1)},{getattr(player, 'gold', 0)},{player.hp}/{player.max_hp}"
+        clean_item = str(item_name or "").replace("|", "/").replace("\n", " ").strip()
+        event_line = f"shop_event: {event_type}" + (f"|item:{clean_item}" if clean_item else "")
+        return "\n".join([header, row, event_line])
+
+    @staticmethod
     def decode(toon_string: str) -> Dict[str, Any]:
         """
         Parses a 1-line TOON output string back into a Python dictionary.

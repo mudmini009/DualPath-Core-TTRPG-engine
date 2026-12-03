@@ -3,6 +3,8 @@ import re
 from typing import List, Optional, Deque, Tuple, Dict, Any
 from src.models.character import Character, Condition, Zone, Stat
 from src.logic.rules_engine import RulesEngine
+from src.logic.progression import OFFENSIVE_ABILITIES
+from src.logic.merchant import KNOWN_MERCHANT_CONSUMABLES
 from src.services.llm_service import LLMService
 
 _ORDINAL_WORDS = {
@@ -232,17 +234,27 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
         if player.has_acted:
             print(f"   ⚠️ {player.name} has already taken an action this turn!")
             return False, f"{player.name} has already taken an action this turn."
-            
-        target_name = decision.get('target', player.name) # Self by default
+
+        ab_lower = (ability_name or "").lower().strip()
+        is_offensive = ab_lower in OFFENSIVE_ABILITIES
+        active_enemies = [e for e in enemies if e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]]
+        target_name = decision.get('target')
+        tgt_low = str(target_name or "").lower().strip()
         generic_self = {"self", "me", "myself", "player1", "player", player.name.lower(), player.id.lower()}
+        generic_enemy = {"", "none", "null", "enemy", "monster", "target", "closest"}
         target = None
-        if not target_name or str(target_name).lower().strip() in generic_self or str(target_name).lower().strip() in player.name.lower():
-            target = player
+        if is_offensive:
+            if not target_name or tgt_low in generic_enemy or tgt_low in generic_self:
+                target = active_enemies[0] if active_enemies else None
+            else:
+                target = _find_target(str(target_name), enemies, settings=settings)
         else:
-            target = _find_target(str(target_name), enemies, settings=settings)
+            if not target_name or tgt_low in generic_self or (tgt_low and tgt_low in player.name.lower()):
+                target = player
+            else:
+                target = _find_target(str(target_name), enemies, settings=settings)
 
         if not target:
-            active_enemies = [e for e in enemies if e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]]
             valid_list = ", ".join([player.name] + [f"{e.id} ({e.name})" for e in active_enemies])
             msg = f"⚠️ Target '{target_name}' does not exist! Valid targets: {valid_list}"
             print(f"   {msg}")
@@ -256,7 +268,7 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
                 break
             
         debug_print(f"   ✨ Using {ability_name} on {target.name}...")
-        result = RulesEngine.resolve_ability(player, target, ability_name=ability_name)
+        result = RulesEngine.resolve_ability(player, target, ability_name=ability_name, enemies=enemies)
         
         if player.condition not in [Condition.STUNNED, Condition.UNCONSCIOUS, Condition.DEAD]:
             player.has_acted = True
@@ -378,10 +390,13 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             print(f"   ⚠️ You don't seem to have a '{target_item}' in your inventory.")
             return False, None
         
-        print(f"   🔍 Analyzing '{found_item}'...")
-        
-        temp_llm = LLMService(settings=settings)
-        arbiter_result = temp_llm.categorize_item(found_item)
+        known_spec = KNOWN_MERCHANT_CONSUMABLES.get(found_item.lower().strip())
+        if known_spec is not None:
+            arbiter_result = dict(known_spec)
+        else:
+            print(f"   🔍 Analyzing '{found_item}'...")
+            temp_llm = LLMService(settings=settings)
+            arbiter_result = temp_llm.categorize_item(found_item)
         
         is_consumable = arbiter_result.get('is_consumable', False)
         effect_type = arbiter_result.get('effect_type', 'NONE')

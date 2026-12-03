@@ -26,13 +26,19 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
         f"MENT:{player.stats.get(Stat.MENT, 0):+d}  "
         f"SOC:{player.stats.get(Stat.SOC, 0):+d}"
     )
+    atk_b = getattr(player, "attack_bonus", 0)
+    spl_b = getattr(player, "spell_bonus", 0)
+    if atk_b > 0:
+        stats += f"  ATK:+{atk_b}"
+    if spl_b > 0:
+        stats += f"  MAG:+{spl_b}"
     inv_items = player.inventory or []
     inventory = " | ".join(inv_items) if inv_items else "Empty"
     p_bar = hp_bar(player.hp, player.max_hp, width=12)
 
     lines: List[str] = [
         (
-            f"⚡ {c(player.name.upper(), 'white', 'bold')} [{player.role}]  "
+            f"⚡ {c(player.name.upper(), 'white', 'bold')} [Lv.{getattr(player, 'level', 1)} {player.role}]  "
             f"{p_bar} {player.hp}/{player.max_hp}  AC:{c(str(player.ac), 'gold', 'bold')}  "
             f"Zone:{zone_badge(player.zone.name)}  Cond:{player.condition.name}"
         ),

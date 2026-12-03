@@ -13,6 +13,19 @@ from src.router.intent_router import classify_intent
 from src.router.intents import execute_fixed_action, handle_creative_intent
 from src.logic.rules_engine import RulesEngine
 from src.logic.time_manager import TimeManager
+from src.logic.progression import (
+    award_xp_and_gold,
+    calculate_encounter_rewards,
+    calculate_puzzle_reward,
+    calculate_quest_bounty,
+    xp_for_next_level,
+)
+from src.logic.merchant import (
+    buy_item,
+    get_catalog,
+    list_sellable_items,
+    sell_item,
+)
 from src.services.quest_loader import QuestLoader
 from src.router.exploration_router import (
     classify_exploration_intent,
@@ -27,6 +40,8 @@ from src.ui.exploration_ui import (
     render_help,
     render_hub_dashboard,
     render_journal,
+    render_level_up_banner,
+    render_merchant_shop,
 )
 from src.ui.theme import (
     c,
@@ -34,6 +49,7 @@ from src.ui.theme import (
     diff_badge,
     dm_speech,
     hp_bar,
+    pad_right,
     panel,
     wrap_lines,
 )
@@ -47,15 +63,30 @@ def debug_print(*args, **kwargs):
 
 def _print_status_panel(player) -> None:
     """Renders a compact, scannable character status box in Hub/Exploration."""
+    lvl = getattr(player, "level", 1)
+    xp_val = getattr(player, "xp", 0)
+    next_xp = xp_for_next_level(lvl)
+    xp_txt = f"{xp_val}/{next_xp}" if next_xp is not None else f"{xp_val} (MAX)"
+    gold_val = getattr(player, "gold", 0)
+    atk_b = getattr(player, "attack_bonus", 0)
+    spl_b = getattr(player, "spell_bonus", 0)
+
     lines = [
-        f"{c(player.name, 'white', 'bold')}  {c('[' + player.role + ']', 'cyan')}",
-        f"HP  {hp_bar(player.hp, player.max_hp)} {player.hp}/{player.max_hp}   |   AC  {c(str(player.ac), 'white', 'bold')}",
+        f"{c(player.name, 'white', 'bold')}  {c(f'[Lv.{lvl} {player.role}]', 'cyan')}   🪙 Gold: {c(f'{gold_val}g', 'gold', 'bold')}",
+        f"HP  {hp_bar(player.hp, player.max_hp)} {player.hp}/{player.max_hp}   |   AC  {c(str(player.ac), 'white', 'bold')}   |   XP  {c(xp_txt, 'cyan')}",
         "---",
         c("STATS", "slate", "bold") + "  " + "  |  ".join(
             f"{(k.name if hasattr(k, 'name') else str(k).upper()[:4])}: {'+' if v >= 0 else ''}{v}"
             for k, v in (player.stats or {}).items()
         ),
     ]
+    if atk_b > 0 or spl_b > 0:
+        gear_parts = []
+        if atk_b > 0:
+            gear_parts.append(f"Weapon Attack/Dmg: +{atk_b}")
+        if spl_b > 0:
+            gear_parts.append(f"Focus Spell Hit/Dmg: +{spl_b}")
+        lines.append(c("GEAR", "slate", "bold") + "   " + c("  |  ".join(gear_parts), "emerald"))
     if player.abilities:
         lines.append(
             c("SKILLS", "slate", "bold") + "  " + "  |  ".join(
@@ -70,11 +101,13 @@ def _print_status_panel(player) -> None:
 
 
 def _print_inventory_panel(player) -> None:
-    """Renders the player's backpack items cleanly."""
+    """Renders the player's backpack items and gold purse cleanly."""
+    gold_val = getattr(player, "gold", 0)
+    lines = [f"🪙 Gold Purse: {c(f'{gold_val}g', 'gold', 'bold')}", "---"]
     if player.inventory:
-        lines = [f"[{idx}] {item}" for idx, item in enumerate(player.inventory, 1)]
+        lines.extend(f"[{idx}] {item}" for idx, item in enumerate(player.inventory, 1))
     else:
-        lines = [c("Your backpack is currently empty.", "slate")]
+        lines.append(c("Your backpack is currently empty.", "slate"))
     print("\n" + panel(f"🎒 {player.name.upper()}'S PACK", lines, width=64, tone="gold") + "\n")
 
 def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> str:
@@ -368,10 +401,26 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                     main_player = party[0]
                     main_player.inventory.extend(looted_items)
                     victory_lines.append(f"💰 Auto-Looted: {', '.join(looted_items)}")
-                    # Force a save to lock in the new fat inventory
+
+                prog = None
+                if party:
+                    main_player = party[0]
+                    q_source = active_qdata or (
+                        QuestLoader.load_quest(active_qid) if active_qid and active_qid != "hub" else {}
+                    ) or {}
+                    q_diff = q_source.get("difficulty") or q_source.get("_meta", {}).get("difficulty", "normal")
+                    xp_gain, gold_gain = calculate_encounter_rewards(enemies, difficulty=q_diff)
+                    prog = award_xp_and_gold(main_player, xp_gain, gold_gain)
+                    victory_lines.append(f"✨ Earned: {c(f'+{xp_gain} XP', 'cyan', 'bold')}   ·   🪙 {c(f'+{gold_gain}g', 'gold', 'bold')} (Total: {main_player.gold}g)")
+                    DataManager.append_to_log(f"[REWARD] +{xp_gain} XP, +{gold_gain}g")
+                    if prog["leveled_up"]:
+                        story_memory.append(f"[LEVEL UP] {main_player.name} reached Level {main_player.level}.")
+                        DataManager.append_to_log(f"[LEVEL UP] {main_player.name} reached Level {main_player.level} ({', '.join(prog['level_events'])})")
                     data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 
                 print("\n" + panel("🏆 VICTORY — ENEMIES DEFEATED", victory_lines, width=66, tone="emerald") + "\n")
+                if prog and prog["leveled_up"] and party:
+                    render_level_up_banner(party[0], prog)
 
                 if combat_memory:
                     print(f"\n   [System] Summarizing combat for Story Memory...")
@@ -453,9 +502,26 @@ def _finalize_quest_victory(
     data_manager: DataManager,
     settings: dict,
 ) -> None:
-    """Marks quest completion in story_memory, resets position to HUB, and deletes disposable templates."""
-    print("\n   🎉 Quest complete! Welcome back to the Guild.")
+    """Awards quest completion bounty, logs progress, resets position to HUB, and cleans disposable templates."""
+    q_obj = QuestLoader.load_quest(chosen_id) or {}
+    q_diff = q_obj.get("difficulty") or q_obj.get("_meta", {}).get("difficulty", "normal")
+    b_xp, b_gold = calculate_quest_bounty(q_diff)
+
     party, enemies, combat_memory, story_memory, global_state = data_manager.load_game(settings=settings)
+    prog = None
+    if party:
+        prog = award_xp_and_gold(party[0], b_xp, b_gold)
+        bounty_lines = [
+            f"📜 Quest   : {c(chosen_name, 'white', 'bold')}  {diff_badge(q_diff)}",
+            f"🏆 Bounty  : {c(f'+{b_xp} XP', 'cyan', 'bold')}   ·   🪙 {c(f'+{b_gold}g', 'gold', 'bold')} (Purse: {party[0].gold}g)",
+        ]
+        print("\n" + panel("🪙 GUILD BOUNTY CLAIMED", bounty_lines, width=68, tone="emerald"))
+        if prog["leveled_up"]:
+            render_level_up_banner(party[0], prog)
+            story_memory.append(f"[LEVEL UP] {party[0].name} reached Level {party[0].level}.")
+            DataManager.append_to_log(f"[LEVEL UP] {party[0].name} reached Level {party[0].level}")
+
+    print("\n   🎉 Quest complete! Welcome back to the Guild.")
     global_state["current_phase"] = "HUB"
     global_state["current_quest_id"] = "hub"
     global_state["current_node_id"] = "hub_main"
@@ -464,10 +530,10 @@ def _finalize_quest_victory(
     for p in party:
         p.zone = Zone.NEAR
         p.reset_turn()
-    story_memory.append(f"[QUEST COMPLETE] Conquered {chosen_name}.")
+    story_memory.append(f"[QUEST COMPLETE] Conquered {chosen_name} (+{b_xp} XP, +{b_gold}g).")
     data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
     QuestLoader.delete_quest(chosen_id)
-    DataManager.append_to_log(f"[QUEST COMPLETE] {chosen_name}")
+    DataManager.append_to_log(f"[QUEST COMPLETE] {chosen_name} (Bounty: +{b_xp} XP, +{b_gold}g)")
 
 
 def start_exploration_loop(
@@ -769,6 +835,10 @@ def start_exploration_loop(
             elif intent_type == "HELP":
                 render_help("exploration")
 
+            # ─── MERCHANT (Hub only) ──────────────────────────────
+            elif intent_type == "MERCHANT":
+                print(f"   🪙 [SYSTEM] The Guild Quartermaster only operates back at the Adventurer's Guildhall.")
+
             # ─── MOVE ────────────────────────────────────────────
             elif intent_type == "MOVE":
                 raw_target = intent.get("raw_target", "").strip()
@@ -984,6 +1054,15 @@ def start_exploration_loop(
                         QuestLoader.mark_cleared(quest_data, current_node.get("node_id", global_state["current_node_id"]))
                         data_manager.save_quest_state(quest_id, quest_data)
 
+                        pz_xp, pz_gold = calculate_puzzle_reward(base_dc)
+                        pz_prog = award_xp_and_gold(player, pz_xp, pz_gold)
+                        print(f"   ✨ [REWARD] {c(f'+{pz_xp} XP', 'cyan', 'bold')}  ·  🪙 {c(f'+{pz_gold}g', 'gold', 'bold')}")
+                        DataManager.append_to_log(f"[REWARD] Puzzle +{pz_xp} XP, +{pz_gold}g")
+                        if pz_prog["leveled_up"]:
+                            render_level_up_banner(player, pz_prog)
+                            story_memory.append(f"[LEVEL UP] {player.name} reached Level {player.level}.")
+                            DataManager.append_to_log(f"[LEVEL UP] {player.name} reached Level {player.level}")
+
                         puzzle_short = puzzle_obstacle if len(puzzle_obstacle) <= 75 else puzzle_obstacle[:72].rsplit(" ", 1)[0] + "..."
                         story_memory.append(
                             f"[PUZZLE] Solved '{puzzle_short}' in {current_node.get('name', 'room')}."
@@ -1030,6 +1109,104 @@ def start_exploration_loop(
             return "EXIT"
 
     return "EXIT"
+
+
+def _run_hub_merchant(
+    player: Character,
+    data_manager: DataManager,
+    llm_service: LLMService,
+    party: list,
+    enemies: list,
+    combat_memory,
+    story_memory,
+    global_state: dict,
+    world_lore: str,
+) -> None:
+    """Interactive Hub Quartermaster shop loop (pure Python prices/stock + LLM voice)."""
+    print(f"   {c('🪙 Approaching the Guild Quartermaster...', 'slate')}", end="\r", flush=True)
+    greeting = llm_service.narrate_merchant_voice(
+        player, event_type="greeting", world_lore=world_lore, global_state=global_state
+    )
+    clear_status_line()
+    dm_speech(greeting, label="🪙 GUILD QUARTERMASTER")
+
+    while True:
+        catalog = get_catalog()
+        render_merchant_shop(player, catalog, global_state=global_state)
+        raw = input(f"   {c('Shop ([1-N] Buy, S Sell, 0 Leave) >', 'gold', 'bold')} ").strip()
+        low = raw.lower()
+
+        if not raw:
+            continue
+        if low in ("0", "back", "leave", "exit", "quit", "q"):
+            farewell = llm_service.narrate_merchant_voice(
+                player, event_type="leave", world_lore=world_lore, global_state=global_state
+            )
+            dm_speech(farewell, label="🪙 GUILD QUARTERMASTER")
+            break
+
+        if low in ("s", "sell"):
+            sellables = list_sellable_items(player)
+            if not sellables:
+                print(f"   {c('🎒 You have no salvage or extra items to sell right now.', 'amber')}")
+                continue
+            sell_lines = []
+            for idx, entry in enumerate(sellables, 1):
+                price_lbl = f"+{entry['price']}g"
+                sell_lines.append(
+                    f"  {c(f'[{idx}]', 'cyan', 'bold')} {pad_right(entry['name'], 32)} {c(price_lbl, 'gold', 'bold')}"
+                )
+            sell_lines.extend(["---", f"  {c('[0]', 'slate', 'bold')} Cancel"])
+            print("\n" + panel("🪙 SELL LOOT & SALVAGE", sell_lines, width=64, tone="cyan"))
+            sel_in = input(f"   {c('Sell item number (0 cancel) >', 'cyan', 'bold')} ").strip()
+            if not sel_in.isdigit():
+                continue
+            sel_num = int(sel_in)
+            if sel_num == 0 or sel_num > len(sellables):
+                continue
+            chosen_sell = sellables[sel_num - 1]
+            s_res = sell_item(player, chosen_sell["name"])
+            if s_res["ok"]:
+                print(f"   {c('✅ ' + s_res['message'], 'emerald', 'bold')}  🪙 Purse: {s_res['gold_left']}g")
+                DataManager.append_to_log(f"[MERCHANT] {s_res['message']}")
+                data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+                voice = llm_service.narrate_merchant_voice(
+                    player, event_type="sell", item_name=chosen_sell["name"],
+                    world_lore=world_lore, global_state=global_state,
+                )
+                dm_speech(voice, label="🪙 GUILD QUARTERMASTER")
+            else:
+                print(f"   {c('⚠️ ' + s_res['message'], 'amber')}")
+            continue
+
+        if raw.isdigit():
+            idx = int(raw)
+            if not (1 <= idx <= len(catalog)):
+                print(f"   {c(f'⚠️ Enter 1-{len(catalog)}, S to sell, or 0 to leave.', 'amber')}")
+                continue
+            chosen_item = catalog[idx - 1]
+            b_res = buy_item(player, chosen_item["id"], global_state=global_state)
+            if b_res["ok"]:
+                print(f"   {c('✅ ' + b_res['message'], 'emerald', 'bold')}  🪙 Purse left: {b_res['gold_left']}g")
+                DataManager.append_to_log(f"[MERCHANT] {b_res['message']}")
+                data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+                voice = llm_service.narrate_merchant_voice(
+                    player, event_type="buy", item_name=chosen_item["name"],
+                    world_lore=world_lore, global_state=global_state,
+                )
+                dm_speech(voice, label="🪙 GUILD QUARTERMASTER")
+            else:
+                tone = "crimson" if b_res.get("reason") == "insufficient_gold" else "amber"
+                print(f"   {c('⚠️ ' + b_res['message'], tone)}")
+                if b_res.get("reason") == "insufficient_gold":
+                    voice = llm_service.narrate_merchant_voice(
+                        player, event_type="broke", item_name=chosen_item["name"],
+                        world_lore=world_lore, global_state=global_state,
+                    )
+                    dm_speech(voice, label="🪙 GUILD QUARTERMASTER")
+            continue
+
+        print(f"   {c(f'⚠️ Enter 1-{len(catalog)} to buy, S to sell loot, or 0 to leave.', 'amber')}")
 
 
 def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
@@ -1096,7 +1273,7 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
 
             # ── Auto-generate quest board if below threshold ──────────
             exploration_cfg = settings.get("exploration", {})
-            quest_board_size = exploration_cfg.get("quest_board_size", 3)
+            quest_board_size = exploration_cfg.get("quest_board_size", 5)
             auto_generate = exploration_cfg.get("auto_generate_quests", True)
             if auto_generate and len(available_quests) < quest_board_size:
                 needed = quest_board_size - len(available_quests)
@@ -1197,6 +1374,13 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                     label="DM — GUILDHALL",
                 )
 
+            # ── Merchant / Quartermaster Shop ────────────────
+            elif hub_type == "MERCHANT":
+                _run_hub_merchant(
+                    player, data_manager, llm_service, party, enemies,
+                    combat_memory, story_memory, global_state, world_lore,
+                )
+
             # ── Quest Board ───────────────────────────────────────
             elif hub_type == "QUEST_BOARD":
                 if not available_quests:
@@ -1206,16 +1390,18 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                 for i, q in enumerate(available_quests, 1):
                     q_meta = (QuestLoader.load_quest(q["id"]) or {})
                     diff = q_meta.get("difficulty") or q_meta.get("_meta", {}).get("difficulty", "normal")
-                    tag = "⭐ Pre-made" if q["id"] == "sample_dungeon" else "✨ Generated"
+                    tag = "⭐ Pre-made" if q["id"] in QuestLoader._PROTECTED_QUESTS else "✨ Generated"
+                    b_xp, b_gold = calculate_quest_bounty(diff)
                     board_lines.append(
-                        f"{c(f'[{i}]', 'cyan', 'bold')} {c(q['name'], 'white', 'bold')}  {diff_badge(diff)} {c(f'({tag})', 'slate')}"
+                        f"{c(f'[{i}]', 'cyan', 'bold')} {c(q['name'], 'white', 'bold')}  {diff_badge(diff)} "
+                        f"{c(f'({tag})', 'slate')}  ·  {c(f'Bounty: +{b_xp} XP / +{b_gold}g', 'gold')}"
                     )
-                    for d_line in wrap_lines(q.get("description", ""), width=62):
+                    for d_line in wrap_lines(q.get("description", ""), width=64):
                         board_lines.append(f"    {c(d_line, 'slate')}")
                     if i < len(available_quests):
                         board_lines.append("")
                 board_lines.extend(["---", f"{c('[0]', 'slate', 'bold')} Cancel & return to Guildhall"])
-                print("\n" + panel("📋 ADVENTURER'S GUILD QUEST BOARD", board_lines, width=72, tone="gold"))
+                print("\n" + panel("📋 ADVENTURER'S GUILD QUEST BOARD", board_lines, width=76, tone="gold"))
 
                 choice = input(f"\n   {c('Choose quest (number) >', 'emerald', 'bold')} ").strip()
                 if not choice.isdigit():
@@ -1284,7 +1470,7 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
 
             else:
                 print(
-                    f"   {c('🤔 [HUB]', 'amber')} Try: {c('QUEST BOARD', 'white')} | {c('REST', 'white')} | "
+                    f"   {c('🤔 [HUB]', 'amber')} Try: {c('QUEST BOARD', 'white')} | {c('SHOP', 'white')} | {c('REST', 'white')} | "
                     f"{c('STATUS', 'white')} | {c('INVENTORY', 'white')} | {c('JOURNAL', 'white')} | "
                     f"{c('HELP', 'white')} | {c('QUIT', 'white')}"
                 )

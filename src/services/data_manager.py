@@ -36,6 +36,7 @@ class DataManager:
                 "current_quest_id": None,
                 "current_node_id": None,
                 "prologue_summary": "",
+                "purchased_upgrades": [],
             }
             return [], [], deque(maxlen=max_combat), deque(maxlen=max_story), safe_global
 
@@ -78,7 +79,9 @@ class DataManager:
                         pinned = text[len("[PROLOGUE] "):].strip()
                         break
                 global_state["prologue_summary"] = pinned
-            
+            if "purchased_upgrades" not in global_state or not isinstance(global_state["purchased_upgrades"], list):
+                global_state["purchased_upgrades"] = []
+
             return party, enemies, combat_memory, story_memory, global_state
             
         except Exception as e:
@@ -230,6 +233,13 @@ class DataManager:
         defaults = {
             "memory": {"max_combat_events": 25, "max_story_events": 30},
             "engine": {"debug_mode": False, "default_dc": 10, "fuzzy_match_cutoff": 0.4},
+            "exploration": {
+                "quest_board_size": 5,
+                "default_puzzle_dc": 14,
+                "auto_generate_quests": True,
+                "max_quest_gen_retries": 2,
+                "smart_exploration_router": True,
+            },
             "llm": {"arbiter_model": "gemini-2.5-flash-lite", "narrator_model": "gemini-2.5-flash-lite", "arbiter_temperature": 0.3, "narrator_temperature": 0.7}
         }
         
@@ -262,6 +272,9 @@ class DataManager:
                 settings[category] = options.copy()
                 if category in user_settings and isinstance(user_settings[category], dict):
                     settings[category].update(user_settings[category])
+            for category, value in user_settings.items():
+                if category not in settings:
+                    settings[category] = value
                     
         except Exception as e:
             print(f"⚠️ Error reading {filepath}: {e}. Using defaults.")
@@ -397,6 +410,11 @@ class DataManager:
             inventory=data.get("inventory", []),
             condition=condition_enum,
             abilities=parsed_abilities,
+            level=max(1, int(data.get("level", 1))),
+            xp=max(0, int(data.get("xp", 0))),
+            gold=max(0, int(data.get("gold", 0))),
+            attack_bonus=int(data.get("attack_bonus", 0)),
+            spell_bonus=int(data.get("spell_bonus", 0)),
             lore=data.get("lore", ""),
             title=data.get("title", ""),
             stat_justification=data.get("stat_justification", "")

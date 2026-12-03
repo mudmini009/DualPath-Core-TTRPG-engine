@@ -1,0 +1,159 @@
+{
+    "quest_id": "crypt_of_embers",
+    "name": "The Crypt of Embers",
+    "description": "Cult pyromancers and risen ash-guards have unsealed an ancient subterranean vault beneath the Guild district. Recover the Ember Sigil and silence the Cinderbound Warlord.",
+    "difficulty": "hard",
+    "difficulty_mult": 1.2,
+    "ac_offset": 1,
+    "entrance_node": "node_01",
+    "nodes": {
+        "node_01": {
+            "node_id": "node_01",
+            "name": "Ashen Antechamber",
+            "base_description": "Cracked basalt stairs descend into a vault smelling of soot and cold iron. Brazier chains hang silently overhead. One archway leads east toward the Cinder Watchpost, while a scorching side passage descends south toward a collapsed reliquary.",
+            "connected_to": [
+                "node_02",
+                "node_03"
+            ],
+            "event_type": "safe",
+            "visited": false,
+            "cleared": true,
+            "grants_item": null,
+            "required_item": null,
+            "enemy_tag": null,
+            "lore_fragment": "### The Sealed Crypt\nCenturies ago, Guild founders sealed this crypt when a warrior-king's funeral pyre refused to extinguish. Fresh wax seals along the stairwell show recent cult intrusion."
+        },
+        "node_02": {
+            "node_id": "node_02",
+            "name": "Cinder Watchpost",
+            "base_description": "Charred wooden shields lean against shattered pillars beside glowing coals. Armored figures turn slowly as your boots crunch through gray ash.",
+            "connected_to": [
+                "node_01",
+                "node_04"
+            ],
+            "event_type": "combat",
+            "visited": false,
+            "cleared": false,
+            "grants_item": null,
+            "required_item": null,
+            "enemy_tag": "skeleton",
+            "enemy_archetype": "skirmisher",
+            "enemy_name": "Ashen Sentinel",
+            "enemy_attack_flavor": "Scorched Broadsword Cleave",
+            "starting_zone": "NEAR",
+            "difficulty_mult": 1.2,
+            "ac_offset": 1,
+            "extra_enemies": [
+                {
+                    "enemy_tag": "skeleton",
+                    "enemy_archetype": "minion",
+                    "enemy_name": "Ashen Boneguard",
+                    "enemy_attack_flavor": "Rusted Pike Jab",
+                    "starting_zone": "MID"
+                }
+            ],
+            "lore_fragment": "### Cinder Watch\nThe risen sentinels still wear faded Guild crests welded onto blackened ribs — fallen expedition scouts bound by pyromancy."
+        },
+        "node_03": {
+            "node_id": "node_03",
+            "name": "Collapsed Reliquary",
+            "base_description": "Fallen masonry surrounds a stone dais gleaming with heat shimmer. Behind an iron grate resting over dormant embers gleams a crimson medallion.",
+            "connected_to": [
+                "node_01"
+            ],
+            "event_type": "puzzle",
+            "visited": false,
+            "cleared": false,
+            "grants_item": "Ember Sigil",
+            "required_item": null,
+            "enemy_tag": null,
+            "puzzle_obstacle": "A searing grate seals the reliquary alcove.",
+            "puzzle_base_dc": 14,
+            "lore_fragment": "### The Ember Sigil\nAn inscribed bronze medallion stamped with a phoenix crest — the ward key designed to disarm the deeper crucible gate."
+        },
+        "node_04": {
+            "node_id": "node_04",
+            "name": "Hall of Braziers",
+            "base_description": "Twin rows of roaring bronze braziers cast crimson light over obsidian tiles. Robed zealots chant beside heavy iron censers, turning sharply at your footsteps.",
+            "connected_to": [
+                "node_02",
+                "node_05"
+            ],
+            "event_type": "combat",
+            "visited": false,
+            "cleared": false,
+            "grants_item": null,
+            "required_item": null,
+            "enemy_tag": "cultist",
+            "enemy_archetype": "brute",
+            "enemy_name": "Pyre Zealot",
+            "enemy_attack_flavor": "Swinging Flame Censer",
+            "starting_zone": "NEAR",
+            "difficulty_mult": 1.2,
+            "ac_offset": 1,
+            "extra_enemies": [
+                {
+                    "enemy_tag": "cultist",
+                    "enemy_archetype": "minion",
+                    "enemy_name": "Pyre Initiate",
+                    "enemy_attack_flavor": "Searing Ember Bolt",
+                    "starting_zone": "FAR"
+                }
+            ],
+            "lore_fragment": "### Rite of the Forge\nChalk diagrams around the braziers trace rituals meant to awaken armor plates with living flame."
+        },
+        "node_05": {
+            "node_id": "node_05",
+            "name": "Sealed Crucible Gate",
+            "base_description": "A massive bronze bulkhead blocks the final descent, etched with a recessed phoenix keyhole still warm to the touch. Beyond the seal hums a furnace heartbeat.",
+            "connected_to": [
+                "node_04",
+                "node_06"
+            ],
+            "event_type": "safe",
+            "visited": false,
+            "cleared": true,
+            "grants_item": null,
+            "required_item": "Ember Sigil",
+            "enemy_tag": null,
+            "lore_fragment": "### The Bulkhead Seal\nOnly bearing the Ember Sigil calms the searing ward rune etched across the Sanctum door."
+        },
+        "node_06": {
+            "node_id": "node_06",
+            "name": "Sanctum of the Ember Lord",
+            "base_description": "A domed rotunda ringed in molten channels opens before a rune-forged throne. An armored skeletal warlord rises amid swirling sparks, flanking honor-guards forming ranks ahead.",
+            "connected_to": [
+                "node_05"
+            ],
+            "event_type": "boss",
+            "visited": false,
+            "cleared": false,
+            "grants_item": null,
+            "required_item": null,
+            "enemy_tag": "skeleton",
+            "enemy_archetype": "boss",
+            "enemy_name": "Cinderbound Warlord",
+            "enemy_attack_flavor": "Molten Greatsword Judgment",
+            "starting_zone": "FAR",
+            "difficulty_mult": 1.2,
+            "ac_offset": 1,
+            "extra_enemies": [
+                {
+                    "enemy_tag": "skeleton",
+                    "enemy_archetype": "minion",
+                    "enemy_name": "Cinder Acolyte 1",
+                    "enemy_attack_flavor": "Flaming Bone Slash",
+                    "starting_zone": "NEAR"
+                },
+                {
+                    "enemy_tag": "skeleton",
+                    "enemy_archetype": "minion",
+                    "enemy_name": "Cinder Acolyte 2",
+                    "enemy_attack_flavor": "Ashen Spear Thrust",
+                    "starting_zone": "MID"
+                }
+            ],
+            "lore_fragment": "### Silence in the Ash\nWith the Warlord shattered, the crimson embers cool to harmless gray cinders beneath the city."
+        }
+    }
+}

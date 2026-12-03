@@ -10,7 +10,7 @@
         "cinematic_print": true
     },
     "exploration": {
-        "quest_board_size": 3,
+        "quest_board_size": 5,
         "default_puzzle_dc": 14,
         "auto_generate_quests": true,
         "max_quest_gen_retries": 2,

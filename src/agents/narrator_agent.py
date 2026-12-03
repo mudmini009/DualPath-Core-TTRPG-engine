@@ -382,3 +382,40 @@ class NarratorAgent(BaseLLMProvider):
             return response.text.strip()
         except Exception as e:
             return f"The Guildhall doors swing open to welcome you, {player_name}. The hearth crackles against the cold outside. The Quest Board beckons."
+
+    def narrate_merchant_voice(
+        self,
+        player,
+        event_type: str = "greeting",
+        item_name: str = "",
+        world_lore: str = "",
+        global_state: Optional[Dict[str, Any]] = None,
+    ) -> str:
+        """Voices the Guild Quartermaster using TOON context only (never prices or stats)."""
+        shop_toon = TOONConverter.convert_merchant_context(player, event_type, item_name)
+        lore_ctx = DataManager.format_lore_and_clues(world_lore, None, lore_char_limit=800)
+        lore_block = f"\n{lore_ctx}\n" if lore_ctx else ""
+        fallbacks = {
+            "greeting": f"\"Step up to the counter, {player.name}. Steel and draughts don't forge themselves.\"",
+            "buy": f"\"A fine pick — that {item_name or 'supply'} may keep your bones in one piece out there.\"",
+            "sell": f"\"I'll take that {item_name or 'salvage'} off your hands. Coin's weighed fair on the Guild scale.\"",
+            "broke": "\"Come back when your coin pouch is a little heavier, adventurer.\"",
+            "leave": "\"Watch your back in the dark, hero. Bring back something worth appraising.\"",
+        }
+        prompt = f"""
+        You are the seasoned Quartermaster running the Adventurer's Guild Armory & Apothecary.
+        {lore_block}
+        SHOP CONTEXT (TOON):
+        {shop_toon}
+
+        INSTRUCTIONS:
+        1. Speak 1-2 short, atmospheric in-character sentences reacting to `{event_type}`.
+        2. NEVER quote gold prices, discounts, stats, HP numbers, or invent extra items for sale.
+        3. Second person dialogue in quotes, grounded in the world lore.
+        """
+        try:
+            response = self.narrator_model.generate_content(prompt)
+            text = response.text.strip()
+            return text or fallbacks.get(event_type, fallbacks["greeting"])
+        except Exception:
+            return fallbacks.get(event_type, fallbacks["greeting"])

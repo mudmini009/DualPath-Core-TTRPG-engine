@@ -55,6 +55,11 @@ class Character:
     inventory: List[str] = field(default_factory=list)
     condition: Condition = Condition.NORMAL
     abilities: List[Ability] = field(default_factory=list)
+    level: int = 1
+    xp: int = 0
+    gold: int = 0
+    attack_bonus: int = 0
+    spell_bonus: int = 0
     # --- Narrative fields (LLM-generated, zero mechanical effect) ---
     lore: str = ""
     title: str = ""
@@ -93,6 +98,11 @@ class Character:
             "inventory": self.inventory,
             "condition": self.condition.name, # Enum -> String
             "abilities": [a.to_dict() for a in getattr(self, 'abilities', [])],
+            "level": getattr(self, 'level', 1),
+            "xp": getattr(self, 'xp', 0),
+            "gold": getattr(self, 'gold', 0),
+            "attack_bonus": getattr(self, 'attack_bonus', 0),
+            "spell_bonus": getattr(self, 'spell_bonus', 0),
             "lore": getattr(self, 'lore', ""),
             "title": getattr(self, 'title', ""),
             "stat_justification": getattr(self, 'stat_justification', "")

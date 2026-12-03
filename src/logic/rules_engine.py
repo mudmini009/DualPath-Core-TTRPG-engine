@@ -221,7 +221,7 @@ class RulesEngine:
         attack_stat = Stat.PHYS
         damage_dice_sides = 6
         damage_dice_count = 1
-        weapon_bonus = 0
+        weapon_bonus = getattr(attacker, "attack_bonus", 0)
 
         role = attacker.role.lower()
         if role == 'fighter':
@@ -252,7 +252,7 @@ class RulesEngine:
 
         # Step 5: Roll to Hit (Using Dice Engine)
         # We roll "1d20 + total_bonus"
-        total_hit_bonus = stat_bonus + tactical_bonus
+        total_hit_bonus = stat_bonus + tactical_bonus + weapon_bonus
         hit_expression = f"1d20{total_hit_bonus:+}"
         
         roll1 = roll(hit_expression)
@@ -310,9 +310,69 @@ class RulesEngine:
         }
 
     @staticmethod
-    def resolve_ability(user: Character, target: Character, ability_name: str) -> dict:
+    def _apply_heal_and_cure(target: Character, amount: int, clear_debuffs: bool = False) -> int:
+        old_hp = target.hp
+        target.hp = min(target.hp + max(1, amount), target.max_hp)
+        if clear_debuffs and target.condition in (Condition.BLINDED, Condition.RESTRAINED, Condition.PRONE):
+            target.condition = Condition.NORMAL
+        return target.hp - old_hp
+
+    @staticmethod
+    def _apply_damage_ability(
+        user: Character,
+        target: Character,
+        dice_expr: str,
+        stat: Stat,
+        bonus: int,
+        ability_label: str,
+        extra_dmg: int = 0,
+    ) -> dict:
+        if target.condition == Condition.DEAD:
+            return {'is_hit': False, 'message': 'Target is already dead!'}
+        dmg = max(0, roll(dice_expr)['total'] + user.stats.get(stat, 0) + bonus + extra_dmg)
+        target.take_damage(dmg)
+        return {
+            'is_hit': True,
+            'damage': dmg,
+            'message': f"{ability_label} strikes {target.name} for {dmg} damage! ({target.get_health_status()})",
+        }
+
+    @staticmethod
+    def _apply_aoe_ability(
+        user: Character,
+        target: Character,
+        enemies: list,
+        dice_expr: str,
+        stat: Stat,
+        bonus: int,
+        ability_label: str,
+    ) -> dict:
+        pool = enemies or [target]
+        living = [
+            e for e in pool
+            if e.zone == target.zone and e.condition not in (Condition.DEAD, Condition.UNCONSCIOUS)
+        ]
+        if not living and target.condition != Condition.DEAD:
+            living = [target]
+        if not living:
+            return {'is_hit': False, 'message': f"No living targets in {target.zone.name} zone!"}
+        total_dmg = 0
+        hits = []
+        for foe in living:
+            dmg = max(0, roll(dice_expr)['total'] + user.stats.get(stat, 0) + bonus)
+            foe.take_damage(dmg)
+            total_dmg += dmg
+            hits.append(f"{foe.name} ({dmg} dmg)")
+        return {
+            'is_hit': True,
+            'damage': total_dmg,
+            'message': f"{ability_label} erupts in {target.zone.name} zone: {', '.join(hits)}.",
+        }
+
+    @staticmethod
+    def resolve_ability(user: Character, target: Character, ability_name: str, enemies: list = None) -> dict:
         """
-        Resolves deterministic standalone class abilities like Second Wind, Pray, Lay on Hands.
+        Resolves deterministic class abilities (starter + unlocked level-up skills).
         """
         if user.condition in [Condition.STUNNED, Condition.UNCONSCIOUS, Condition.DEAD]:
             return {
@@ -320,51 +380,90 @@ class RulesEngine:
                 'message': f'{user.name} is {user.condition.name} and cannot use abilities!'
             }
 
-        ability_name = ability_name.lower()
+        ab_key = (ability_name or "").lower().strip()
+        atk_bonus = getattr(user, "attack_bonus", 0)
+        spl_bonus = getattr(user, "spell_bonus", 0)
 
-        if ability_name == "second wind":
-            # Heals HP 1d10 + 1
+        if ab_key == "second wind":
             heal = roll("1d10")['total'] + 1
-            old_hp = user.hp
-            user.hp = min(user.hp + heal, user.max_hp)
-            actual_heal = user.hp - old_hp
+            actual_heal = RulesEngine._apply_heal_and_cure(user, heal)
             return {'is_hit': True, 'message': f"Second Wind restores {actual_heal} HP!"}
 
         if target is None:
-            return {'is_hit': False, 'message': f"No valid target found for {ability_name}."}
+            return {'is_hit': False, 'message': f"No valid target found for {ab_key}."}
 
-        elif ability_name == "lay on hands":
-            # Heals HP 1d8 + MENT
-            heal = roll("1d8")['total'] + user.stats.get(Stat.MENT, 0)
-            heal = max(1, heal)
-            old_hp = target.hp
-            target.hp = min(target.hp + heal, target.max_hp)
-            actual_heal = target.hp - old_hp
+        if ab_key == "lay on hands":
+            heal = max(1, roll("1d8")['total'] + user.stats.get(Stat.MENT, 0))
+            actual_heal = RulesEngine._apply_heal_and_cure(target, heal)
             return {'is_hit': True, 'message': f"Lay on Hands restores {actual_heal} HP to {target.name}!"}
-            
-        elif ability_name == "pray":
-            # Roll MENT vs DC 13
+
+        if ab_key == "pray":
             ment_mod = user.stats.get(Stat.MENT, 0)
             pray_roll = roll(f"1d20{ment_mod:+}")['total']
             if pray_roll >= 13:
-                amount = roll("1d8")['total'] + ment_mod
-                amount = max(1, amount)
+                amount = max(1, roll("1d8")['total'] + ment_mod)
                 enemy_roles = {"monster", "villain", "enemy", "minion", "skirmisher", "brute", "boss", "robotics engineer"}
                 is_ally = (target == user) or (getattr(target, 'role', '').lower() not in enemy_roles)
                 if is_ally:
-                    # Ally -> Heal
-                    old_hp = target.hp
-                    target.hp = min(target.hp + amount, target.max_hp)
-                    actual_heal = target.hp - old_hp
+                    actual_heal = RulesEngine._apply_heal_and_cure(target, amount)
                     return {'is_hit': True, 'message': f"Pray succeeded! Restored {actual_heal} HP to {target.name}."}
-                else:
-                    # Enemy -> Damage
-                    target.take_damage(amount)
-                    return {'is_hit': True, 'message': f"Pray succeeded! Dealt {amount} radiant damage to {target.name}."}
-            else:
-                return {'is_hit': False, 'message': f"Pray failed! Rolled {pray_roll} vs DC 13."}
-                
-        return {'is_hit': False, 'message': f"Unknown ability '{ability_name}' resolved."}
+                target.take_damage(amount)
+                return {'is_hit': True, 'message': f"Pray succeeded! Dealt {amount} radiant damage to {target.name}."}
+            return {'is_hit': False, 'message': f"Pray failed! Rolled {pray_roll} vs DC 13."}
+
+        # Unlocked Defensive / Healing Class Skills
+        if ab_key == "sacred shield":
+            heal = max(2, roll("1d8")['total'] + user.stats.get(Stat.SOC, 0))
+            actual = RulesEngine._apply_heal_and_cure(target, heal, clear_debuffs=True)
+            return {'is_hit': True, 'message': f"Sacred Shield restores {actual} HP to {target.name} and steadies their stance!"}
+
+        if ab_key == "sanctuary heal":
+            heal = max(4, roll("2d8")['total'] + user.stats.get(Stat.MENT, 0))
+            actual = RulesEngine._apply_heal_and_cure(target, heal, clear_debuffs=True)
+            return {'is_hit': True, 'message': f"Sanctuary Heal restores {actual} HP and cleanses debuffs!"}
+
+        if ab_key == "hunter's mend":
+            heal = max(3, roll("1d10")['total'] + user.stats.get(Stat.MENT, 0))
+            actual = RulesEngine._apply_heal_and_cure(target, heal)
+            return {'is_hit': True, 'message': f"Hunter's Mend restores {actual} HP to {target.name}!"}
+
+        # Unlocked Single-Target Offensive Skills
+        if ab_key == "power strike":
+            return RulesEngine._apply_damage_ability(user, target, "2d8", Stat.PHYS, atk_bonus, "Power Strike")
+        if ab_key == "action surge":
+            res = RulesEngine._apply_damage_ability(user, target, "2d6", Stat.PHYS, atk_bonus, "Action Surge")
+            if res.get("is_hit"):
+                self_heal = RulesEngine._apply_heal_and_cure(user, 5)
+                res["message"] += f" (+{self_heal} HP surge)"
+            return res
+        if ab_key == "judgment":
+            return RulesEngine._apply_damage_ability(user, target, "2d8", Stat.MENT, spl_bonus, "Judgment")
+        if ab_key == "arcane surge":
+            return RulesEngine._apply_damage_ability(user, target, "2d8", Stat.MENT, spl_bonus, "Arcane Surge")
+        if ab_key == "radiant burst":
+            return RulesEngine._apply_damage_ability(user, target, "2d6", Stat.MENT, spl_bonus, "Radiant Burst")
+        if ab_key == "backstab":
+            debuffed = target.condition in (Condition.STUNNED, Condition.RESTRAINED, Condition.BLINDED, Condition.PRONE, Condition.UNCONSCIOUS)
+            bonus_d6 = roll("1d6")['total'] if debuffed else 0
+            return RulesEngine._apply_damage_ability(user, target, "2d8", Stat.PHYS, atk_bonus, "Backstab", extra_dmg=bonus_d6)
+        if ab_key == "shadowstep":
+            if user.condition in (Condition.RESTRAINED, Condition.PRONE):
+                user.condition = Condition.NORMAL
+            return RulesEngine._apply_damage_ability(user, target, "1d8", Stat.PHYS, atk_bonus, "Shadowstep")
+        if ab_key == "assassinate":
+            return RulesEngine._apply_damage_ability(user, target, "3d8", Stat.PHYS, atk_bonus, "Assassinate")
+        if ab_key == "volley":
+            return RulesEngine._apply_damage_ability(user, target, "2d6", Stat.PHYS, atk_bonus, "Volley")
+
+        # Unlocked AoE Zone Offensive Skills
+        if ab_key == "meteor shard":
+            return RulesEngine._apply_aoe_ability(user, target, enemies, "2d8", Stat.MENT, spl_bonus, "Meteor Shard")
+        if ab_key == "divine wrath":
+            return RulesEngine._apply_aoe_ability(user, target, enemies, "2d8", Stat.MENT, spl_bonus, "Divine Wrath")
+        if ab_key == "rain of arrows":
+            return RulesEngine._apply_aoe_ability(user, target, enemies, "2d6", Stat.PHYS, atk_bonus, "Rain of Arrows")
+
+        return {'is_hit': False, 'message': f"Unknown ability '{ab_key}' resolved."}
 
     @staticmethod
     def resolve_spell(caster: Character, target: Character, spell_name: str) -> dict:
@@ -392,10 +491,11 @@ class RulesEngine:
         if caster.condition in [Condition.BLINDED, Condition.RESTRAINED]:
             tactical_bonus -= 5
 
-        # Spells always use MENT and 1d10
+        # Spells always use MENT and 1d10 (+ purchased arcane focus spell_bonus)
         stat_bonus = caster.stats.get(Stat.MENT, 0)
+        spell_bonus = getattr(caster, "spell_bonus", 0)
         
-        hit_expression = f"1d20{stat_bonus + tactical_bonus:+}"
+        hit_expression = f"1d20{stat_bonus + spell_bonus + tactical_bonus:+}"
         final_roll = roll(hit_expression)
         
         d20_roll = final_roll['rolls'][0]
@@ -408,7 +508,7 @@ class RulesEngine:
         
         if is_hit:
             dice_count = 2 if is_crit else 1
-            dmg_expression = f"{dice_count}d10{stat_bonus:+}"
+            dmg_expression = f"{dice_count}d10{stat_bonus + spell_bonus:+}"
             damage_result = roll(dmg_expression)
             
             damage = damage_result['total']

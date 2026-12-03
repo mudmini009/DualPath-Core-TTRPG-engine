@@ -30,8 +30,8 @@ def _load_save_preview(save_path: str = "data/active/campaign_active.json") -> s
         qid = gs.get("current_quest_id") or ""
         loc = f" · Quest: {qid}" if qid and qid != "hub" else " · Guildhall"
         return c(
-            f"{hero.get('name', 'Hero')} [{hero.get('role', '?')}] "
-            f"{hero.get('hp', '?')}/{hero.get('max_hp', '?')} HP · {phase}{loc}",
+            f"{hero.get('name', 'Hero')} [Lv.{hero.get('level', 1)} {hero.get('role', '?')}] "
+            f"{hero.get('hp', '?')}/{hero.get('max_hp', '?')} HP · {hero.get('gold', 0)}g · {phase}{loc}",
             "cyan",
         )
     except Exception:
@@ -78,77 +78,77 @@ def recap_menu() -> bool:
 
 def character_creation_menu() -> tuple[str, str]:
     draw_header("CHARACTER CREATION")
-    print("1. Select Pre-Made Class (Fast)")
-    print("2. Write Custom Biography (AI Extracts Stats)")
-    print("-" * 50)
+    print(f"  {c('[1]', 'gold', 'bold')} Select Pre-Made Class (Fast)")
+    print(f"  {c('[2]', 'violet', 'bold')} Write Custom Biography (AI Extracts Stats)")
+    print(c("  " + "─" * 50, "gold"))
     
     char_type = ""
     while True:
-        choice = input("Select an option (1-2): ").strip()
+        choice = input(f"  {c('Select an option (1-2):', 'gold')} ").strip()
         if choice == '1':
             char_type = 'premade'
             break
         if choice == '2':
             char_type = 'custom'
             break
-        print("Invalid choice. Try again.")
+        print(f"  {c('⚠️ Invalid choice. Try again.', 'amber')}")
         
     if char_type == 'premade':
-        print("\nAvailable Pre-Made Templates:")
+        print(f"\n  {c('Available Pre-Made Templates:', 'cyan', 'bold')}")
         files = glob.glob("data/premade/characters/*.json")
         for i, f in enumerate(files):
             basename = os.path.basename(f).replace('.json', '')
-            print(f"{i+1}. {basename.capitalize()}")
+            print(f"  {c(f'[{i+1}]', 'gold', 'bold')} {basename.capitalize()}")
         
         while True:
-            choice = input(f"Choose your class (1-{len(files)}): ").strip()
+            choice = input(f"  {c(f'Choose your class (1-{len(files)}):', 'gold')} ").strip()
             if choice.isdigit() and 1 <= int(choice) <= len(files):
                 selected_file = files[int(choice)-1]
                 return ('premade', selected_file)
-            print("Invalid choice. Try again.")
+            print(f"  {c('⚠️ Invalid choice. Try again.', 'amber')}")
     else:
-        print("\nDescribe your character (e.g., 'A frail but brilliant wizard looking for ancient knowledge').")
-        bio = input("Bio: ").strip()
+        print(f"\n  {c('Describe your character', 'violet', 'bold')} {c('(e.g., A frail but brilliant wizard looking for ancient knowledge)', 'slate')}.")
+        bio = input(f"  {c('Bio:', 'violet')} ").strip()
         return ('custom', bio)
     return ('premade', 'fighter')
 
 def world_lore_menu() -> tuple[str, str]:
     draw_header("WORLD LORE")
-    print("1. Use Default World Lore")
-    print("2. Create Custom World Concept (AI Expands)")
-    print("-" * 50)
+    print(f"  {c('[1]', 'violet', 'bold')} Use Default World Lore")
+    print(f"  {c('[2]', 'gold', 'bold')} Create Custom World Concept (AI Expands)")
+    print(c("  " + "─" * 50, "violet"))
     
     while True:
-        choice = input("Select an option (1-2): ").strip()
+        choice = input(f"  {c('Select an option (1-2):', 'violet')} ").strip()
         if choice == '1':
-            print("\nAvailable Lore Templates:")
+            print(f"\n  {c('Available Lore Templates:', 'violet', 'bold')}")
             files = glob.glob("data/premade/lore/*.txt")
             if not files:
-                print("No lore templates found. Returning to default.")
+                print(f"  {c('No lore templates found. Returning to default.', 'amber')}")
                 return ('default', "")
             for i, f in enumerate(files):
                 basename = os.path.basename(f).replace('.txt', '').replace('_', ' ')
-                print(f"{i+1}. {basename.title()}")
+                print(f"  {c(f'[{i+1}]', 'violet', 'bold')} {basename.title()}")
             
             while True:
-                subchoice = input(f"Choose lore (1-{len(files)}): ").strip()
+                subchoice = input(f"  {c(f'Choose lore (1-{len(files)}):', 'violet')} ").strip()
                 if subchoice.isdigit() and 1 <= int(subchoice) <= len(files):
                     selected_file = files[int(subchoice)-1]
                     return ('file', selected_file)
-                print("Invalid choice. Try again.")
+                print(f"  {c('⚠️ Invalid choice. Try again.', 'amber')}")
                 
         if choice == '2':
-            print("\nEnter a short concept (e.g., 'A grimdark floating city ruled by vampires').")
-            concept = input("Concept: ").strip()
+            print(f"\n  {c('Enter a short concept', 'violet', 'bold')} {c('(e.g., A grimdark floating city ruled by vampires)', 'slate')}.")
+            concept = input(f"  {c('Concept:', 'violet')} ").strip()
             return ('custom', concept)
-        print("Invalid choice. Try again.")
+        print(f"  {c('⚠️ Invalid choice. Try again.', 'amber')}")
     return ('default', "")
 
 def get_character_name() -> str:
     draw_header("NAME YOUR HERO")
     while True:
-        name = input("Enter character name: ").strip()
+        name = input(f"  {c('Enter character name:', 'gold')} ").strip()
         if name:
              return name
-        print("Name cannot be empty.")
+        print(f"  {c('⚠️ Name cannot be empty.', 'amber')}")
     return "Hero"

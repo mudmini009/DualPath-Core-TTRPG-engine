@@ -4,6 +4,8 @@ Adventurer's Journal, and contextual Help cards.
 """
 from typing import List, Optional, Any, Dict
 from src.models.character import Character, Condition, Stat
+from src.logic.progression import xp_for_next_level
+from src.logic.merchant import is_upgrade_owned, list_sellable_items
 from src.ui.theme import c, diff_badge, hp_bar, pad_right, panel, wrap_lines
 
 
@@ -49,14 +51,17 @@ def _format_party_line(p: Character) -> str:
     else:
         status_icon = "💚"
 
+    lvl = getattr(p, "level", 1)
+    gold_val = getattr(p, "gold", 0)
     bar = hp_bar(p.hp, p.max_hp, width=10)
     ac_str = c(f"AC:{p.ac}", "gold")
+    gold_str = c(f"🪙{gold_val}g", "gold")
     bag_str = c(f"🎒{len(p.inventory or [])}", "cyan")
     abs_str = ""
     if p.abilities:
         ab_parts = [f"{a.name}({a.current_uses}/{a.max_uses})" for a in p.abilities]
         abs_str = f"  |  {c(', '.join(ab_parts), 'violet')}"
-    return f"{status_icon} {c(p.name, 'white', 'bold')} [{p.role}] {bar} {p.hp}/{p.max_hp}  {ac_str}  {bag_str}{abs_str}"
+    return f"{status_icon} {c(p.name, 'white', 'bold')} [Lv.{lvl} {p.role}] {bar} {p.hp}/{p.max_hp}  {ac_str}  {gold_str}  {bag_str}{abs_str}"
 
 
 def _exit_status_tag(
@@ -233,25 +238,111 @@ def render_hub_dashboard(
         lines.append("---")
 
     for p in party:
+        lvl = getattr(p, "level", 1)
+        xp_val = getattr(p, "xp", 0)
+        next_xp = xp_for_next_level(lvl)
+        xp_txt = f"{xp_val}/{next_xp}" if next_xp is not None else f"{xp_val} (MAX)"
+        gold_val = getattr(p, "gold", 0)
         bar = hp_bar(p.hp, p.max_hp, width=12)
         stats = (
             f"PHYS:{p.stats.get(Stat.PHYS, 0):+d}  "
             f"MENT:{p.stats.get(Stat.MENT, 0):+d}  "
             f"SOC:{p.stats.get(Stat.SOC, 0):+d}"
         )
-        lines.append(f"👤 {c(p.name, 'white', 'bold')} [{c(p.role, 'cyan')}]   AC: {c(str(p.ac), 'gold', 'bold')}   🎒 {len(p.inventory or [])} items")
-        lines.append(f"   HP: {bar} {p.hp}/{p.max_hp}   |   {c(stats, 'slate')}")
+        atk_b = getattr(p, "attack_bonus", 0)
+        spl_b = getattr(p, "spell_bonus", 0)
+        gear_bits = []
+        if atk_b > 0:
+            gear_bits.append(f"ATK:+{atk_b}")
+        if spl_b > 0:
+            gear_bits.append(f"MAG:+{spl_b}")
+        gear_str = f"  |  🔱 Gear: {c('  '.join(gear_bits), 'emerald')}" if gear_bits else ""
+        lines.append(
+            f"👤 {c(p.name, 'white', 'bold')} [Lv.{c(str(lvl), 'gold', 'bold')} {c(p.role, 'cyan')}]   "
+            f"AC: {c(str(p.ac), 'gold', 'bold')}   🪙 {c(f'{gold_val}g', 'gold', 'bold')}   🎒 {len(p.inventory or [])} items"
+        )
+        lines.append(f"   HP: {bar} {p.hp}/{p.max_hp}   XP: {c(xp_txt, 'cyan')}   |   {c(stats, 'slate')}{gear_str}")
         if p.abilities:
             ab_parts = [f"{a.name} ({a.current_uses}/{a.max_uses})" for a in p.abilities]
             lines.append(f"   ✨ Abilities: {c(' | '.join(ab_parts), 'violet')}")
 
     lines.append("---")
     lines.append(f"📋 {c(f'QUEST BOARD: {q_count} quest(s) posted', 'gold', 'bold')}  {c('(Type QUEST to browse & embark)', 'slate')}")
+    lines.append(f"🪙 {c('QUARTERMASTER SHOP: Open!', 'emerald', 'bold')}  {c('(Type SHOP / MERCHANT to buy gear & sell loot)', 'slate')}")
     lines.append("---")
-    lines.append(c("Commands:", "gold") + " QUEST BOARD | LOOK | REST | STATUS | INVENTORY | JOURNAL | HELP | QUIT")
+    lines.append(c("Commands:", "gold") + " QUEST BOARD | SHOP | LOOK | REST | STATUS | INVENTORY | JOURNAL | HELP | QUIT")
 
     print()
-    print(panel("🏠 THE ADVENTURER'S GUILD — Safe Haven", lines, width=70, tone="gold"))
+    print(panel("🏠 THE ADVENTURER'S GUILD — Safe Haven", lines, width=74, tone="gold"))
+
+
+def render_level_up_banner(player: Character, prog: Dict[str, Any]) -> None:
+    """Renders a celebratory Level-Up banner listing all gained stats, HP, and skills."""
+    next_xp = xp_for_next_level(player.level)
+    xp_line = f"{player.xp}/{next_xp} XP" if next_xp is not None else f"{player.xp} XP (MAX LEVEL)"
+    prev_lvl = prog.get("old_level", player.level - 1)
+    lines: List[str] = [
+        f"🎉 {c(player.name, 'white', 'bold')} reached {c(f'Level {player.level}', 'gold', 'bold')}!  "
+        f"{c(f'(from Lv.{prev_lvl})', 'slate')}",
+        f"   HP: {c(f'{player.hp}/{player.max_hp}', 'emerald', 'bold')}   |   Progress: {c(xp_line, 'cyan')}",
+    ]
+    events = prog.get("level_events") or []
+    if events:
+        lines.append("---")
+        for ev in events:
+            lines.append(f"   ✨ {c(ev, 'gold' if 'Unlocked' in ev or 'Upgraded' in ev else 'white')}")
+    print()
+    print(panel("🌟 LEVEL UP! — HERO ASCENDED", lines, width=68, tone="gold"))
+
+
+def render_merchant_shop(
+    player: Character,
+    catalog: List[Dict[str, Any]],
+    global_state: Optional[Dict[str, Any]] = None,
+) -> None:
+    """Renders the Hub Quartermaster Armory & Apothecary catalog inside an aligned panel."""
+    lvl = getattr(player, "level", 1)
+    gold = getattr(player, "gold", 0)
+    sellables = list_sellable_items(player)
+    lines: List[str] = [
+        (
+            f"👤 {c(player.name, 'white', 'bold')} [Lv.{lvl} {player.role}]   "
+            f"🪙 Purse: {c(f'{gold}g', 'gold', 'bold')}   AC:{player.ac}   HP:{player.hp}/{player.max_hp}"
+        ),
+        "---",
+        c("🧪 CONSUMABLES & SUPPLIES", "cyan", "bold"),
+    ]
+    in_upgrades = False
+    for idx, item in enumerate(catalog, 1):
+        if item.get("category") == "upgrade" and not in_upgrades:
+            in_upgrades = True
+            lines.append("---")
+            lines.append(c("🔱 PERMANENT GEAR UPGRADES (Non-Stacking)", "violet", "bold"))
+
+        owned = is_upgrade_owned(player, item, global_state=global_state)
+        min_lvl = int(item.get("min_level", 1))
+        price = int(item["price"])
+        if owned:
+            cost_tag = c("✅ OWNED", "emerald", "bold")
+        elif lvl < min_lvl:
+            cost_tag = c(f"🔒 Lv.{min_lvl} ({price}g)", "amber")
+        elif gold >= price:
+            cost_tag = c(f"🪙 {price}g", "emerald", "bold")
+        else:
+            cost_tag = c(f"🪙 {price}g", "crimson")
+
+        num_tag = c(f"[{idx:>2}]", "gold", "bold")
+        name_col = pad_right(c(item["name"], "white", "bold"), 30)
+        price_col = pad_right(cost_tag, 15)
+        lines.append(f"  {num_tag} {name_col} {price_col} {c(item['effect_summary'], 'slate')}")
+
+    lines.append("---")
+    lines.append(
+        f"  {c('[S]', 'cyan', 'bold')} Sell Loot / Salvage ({len(sellables)} sellable item(s))   "
+        f"{c('[0]', 'slate', 'bold')} Return to Guildhall"
+    )
+    print()
+    print(panel("🪙 GUILD QUARTERMASTER — ARMORY & APOTHECARY", lines, width=78, tone="gold"))
 
 
 def render_journal(
@@ -313,7 +404,7 @@ def render_help(mode: str = "exploration") -> None:
         title = "🔱 COMBAT HELP"
         lines = [
             f"{c('Attack / Spell:', 'gold')}  \"attack e2\", \"shoot goblin 2\", \"cast fireball on e1\"",
-            f"{c('Class Skills:', 'gold')}    \"use Second Wind\", \"cast Smite on e1\", \"Lay on Hands\", \"Pray\"",
+            f"{c('Class Skills:', 'gold')}    \"use Second Wind\", \"cast Smite on e1\", \"Power Strike e1\", unlocked skills",
             f"{c('Items / Bombs:', 'gold')}   \"drink healing potion\", \"throw bomb at e2\"",
             f"{c('Positioning:', 'gold')}     \"move MID\" / \"advance NEAR\" / \"fall back FAR\" (1 zone/turn)",
             f"{c('Combo Action:', 'gold')}    \"move MID and throw dagger at e1\"",
@@ -323,10 +414,11 @@ def render_help(mode: str = "exploration") -> None:
     elif m == "hub":
         title = "🏠 GUILDHALL HELP"
         lines = [
-            f"{c('Quests:', 'gold')}     \"quest\" / \"quest board\" -> Pick Easy / Normal / Hard / Deadly runs",
+            f"{c('Quests:', 'gold')}     \"quest\" / \"quest board\" -> Browse Easy / Normal / Hard / Deadly bounties",
+            f"{c('Merchant:', 'gold')}   \"shop\" / \"merchant\" -> Buy potions, permanent gear upgrades & sell loot",
             f"{c('Long Rest:', 'gold')}  \"rest\" -> Restores full HP + all Short & Long Rest abilities (+8h)",
             f"{c('Look:', 'gold')}       \"look\" -> Survey the Guildhall",
-            f"{c('Inspect:', 'gold')}    \"status\" | \"inventory\" | \"journal\" (Lore + Prologue + Story Beats)",
+            f"{c('Inspect:', 'gold')}    \"status\" (Level/XP/Gold) | \"inventory\" | \"journal\" (Lore + Beats)",
             f"{c('Quit:', 'gold')}       \"quit\" -> Saves progress cleanly",
         ]
     else:

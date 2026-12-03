@@ -79,6 +79,10 @@ _HELP_KEYWORDS = re.compile(
     r"\b(help|commands|controls|tutorial|what can i do)\b",
     re.IGNORECASE
 )
+_MERCHANT_KEYWORDS = re.compile(
+    r"\b(shop|merchant|store|quartermaster|vendor|market|blacksmith|buy|sell|trade)\b",
+    re.IGNORECASE
+)
 _QUIT_WORDS = {"quit", "exit game", "q", "quit game"}
 
 
@@ -113,6 +117,9 @@ def classify_exploration_intent(user_input: str) -> dict:
 
     if _QUEST_BOARD_KEYWORDS.search(text):
         return {"type": "QUEST_BOARD", "raw_target": ""}
+
+    if _MERCHANT_KEYWORDS.search(text):
+        return {"type": "MERCHANT", "raw_target": ""}
 
     if _LOOK_KEYWORDS.search(text):
         # Check if looking at something specific
@@ -178,6 +185,7 @@ VALID INTENT TYPES:
   LOOK           — player wants to look around, inspect something, or asks what exits/surroundings exist ("what is this?", "where is the next room?")
   REST           — player wants to rest, sleep, camp, or recover
   QUEST_BOARD    — player wants to view or pick quests on the Guild Quest Board (mainly when Type is hub)
+  MERCHANT       — player wants to visit the Guild Shop / Quartermaster / Merchant to buy gear or sell loot
   STATUS         — player wants to check their HP, stats, or abilities
   JOURNAL        — player wants to check their journal, world lore, story recap, or clues
   INVENTORY      — player wants to check their bag / items / gear
@@ -203,6 +211,7 @@ OUTPUT FORMAT (STRICT — 1 line, pipe-separated TOON, NO markdown):
   type:LOOK|target:surroundings
   type:PUZZLE_ATTEMPT|target:
   type:QUEST_BOARD|target:
+  type:MERCHANT|target:
   type:JOURNAL|target:
   type:REST|target:
   type:STATUS|target:
@@ -270,7 +279,7 @@ def _llm_classify_exploration(user_input: str, available_exits: List[str],
 
         # Validate: only accept known types
         valid_types = {
-            "MOVE", "LOOK", "REST", "QUEST_BOARD", "STATUS", "JOURNAL",
+            "MOVE", "LOOK", "REST", "QUEST_BOARD", "MERCHANT", "STATUS", "JOURNAL",
             "INVENTORY", "MAP", "HELP", "EXIT_HUB", "QUIT", "PUZZLE_ATTEMPT", "UNKNOWN",
         }
         if intent_type not in valid_types:
@@ -301,6 +310,14 @@ _EXACT_SHORTCUTS = {
     "quests": ("QUEST_BOARD", ""),
     "quest board": ("QUEST_BOARD", ""),
     "board": ("QUEST_BOARD", ""),
+    "shop": ("MERCHANT", ""),
+    "merchant": ("MERCHANT", ""),
+    "store": ("MERCHANT", ""),
+    "quartermaster": ("MERCHANT", ""),
+    "vendor": ("MERCHANT", ""),
+    "market": ("MERCHANT", ""),
+    "buy": ("MERCHANT", ""),
+    "sell": ("MERCHANT", ""),
     "hub": ("EXIT_HUB", ""),
     "leave": ("EXIT_HUB", ""),
     "map": ("MAP", ""),
