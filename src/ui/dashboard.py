@@ -107,6 +107,7 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
 
     lines.append("---")
     lines.append(c("Try:", "gold") + " attack e1 | cast bolt | throw bomb | move MID | flee | ? | quit")
+    lines.append(c("💬 Or speak naturally — describe any combo or creative stunt!", "cyan"))
 
     print()
     print(panel("🔱 COMBAT DASHBOARD", lines, width=STANDARD_PANEL_WIDTH, tone="crimson"))

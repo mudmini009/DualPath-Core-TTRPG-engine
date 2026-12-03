@@ -231,6 +231,7 @@ def render_exploration_dashboard(
     lines.append("---")
     lines.append(c("Actions:", "gold") + " [1..N] Move | INTERACT | MAP | LOOK | USE | REST")
     lines.append("         STATUS | INVENTORY | JOURNAL | HELP | QUIT")
+    lines.append(c('💬 Or speak naturally (e.g. "sneak into the next room")', "cyan"))
 
     print()
     print(panel(title_str, lines, width=STANDARD_PANEL_WIDTH, tone=frame_tone, subtitle=subtitle_str))
@@ -362,6 +363,7 @@ def render_hub_dashboard(
     lines.append("---")
     lines.append(c("Commands:", "gold") + " QUEST BOARD | TALK | SHOP | LOOK | REST")
     lines.append("          STATUS | INVENTORY | JOURNAL | HELP | QUIT")
+    lines.append(c('💬 Or speak naturally (e.g. "talk to Varek", "check jobs")', "cyan"))
 
     print()
     print(panel("🏠 THE ADVENTURER'S GUILD — Safe Haven", lines, width=STANDARD_PANEL_WIDTH, tone="gold"))

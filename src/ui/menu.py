@@ -71,6 +71,8 @@ def main_menu() -> str:
     lines.extend([
         f"{c('[3]', 'gold', 'bold')} Quick Battle         {c('(Skip straight into combat sandbox)', 'slate')}",
         f"{c('[4]', 'gold', 'bold')} Exit",
+        "---",
+        c("💬 Tip: Type naturally during play — shortcuts, combos & stunts work!", "cyan"),
     ])
     print()
     print(panel("🏰 MAIN MENU", lines, width=STANDARD_PANEL_WIDTH, tone="gold"))

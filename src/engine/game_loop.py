@@ -250,7 +250,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
     global DEBUG_MODE
     print("\n" + panel(
         "🔱 COMBAT ENCOUNTER",
-        [c(ln, "slate") for ln in wrap_lines("Fight for survival — use weapons, skills, or creative tactics. Type '?' for combat help.", width=68)],
+        [c(ln, "slate") for ln in wrap_lines("Fight your way — use shortcuts OR describe any combo or creative stunt in plain English! ('?' for help)", width=68)],
         width=STANDARD_PANEL_WIDTH,
         tone="crimson",
     ))
@@ -318,7 +318,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                 if not dashboard_shown_for_turn:
                     render_dashboard(party, enemies)
                     turn_banner = f"[{current_actor.name}'s Turn]"
-                    print(f"  {c(turn_banner, 'cyan', 'bold')}  {c('(Type ? for combat controls)', 'slate')}")
+                    print(f"  {c(turn_banner, 'cyan', 'bold')}  {c('(Type naturally in plain English, or ? for help)', 'slate')}")
                     dashboard_shown_for_turn = True
 
                 print(f"   {c('Action >', 'emerald', 'bold')} ", end="", flush=True)

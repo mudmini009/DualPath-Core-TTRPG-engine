@@ -71,6 +71,7 @@ def main():
     while True:
         clear_screen()
         print(c(BANNER, "gold", "bold"))
+        print(c("  💬 Play in plain English — use shortcuts OR describe any creative action!", "cyan"))
         print(c("  ⚠️  Type 'QUIT' at any time to save and exit cleanly.", "slate"))
         print(c("  " + "─" * 64, "gold"))
 
