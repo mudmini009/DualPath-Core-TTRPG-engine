@@ -1,7 +1,7 @@
 import os
 import json
 import glob
-from src.ui.theme import c, panel, clear_screen as _clear_screen
+from src.ui.theme import STANDARD_PANEL_WIDTH, c, panel, clear_screen as _clear_screen
 
 
 def clear_screen():
@@ -11,7 +11,7 @@ def clear_screen():
 def draw_header(title: str, subtitle: str = ""):
     clear_screen()
     print()
-    print(panel(title, [c("DualPath-Core TTRPG Engine", "slate")], width=58, tone="gold", subtitle=subtitle))
+    print(panel(title, [c("DualPath-Core TTRPG Engine", "slate")], width=STANDARD_PANEL_WIDTH, tone="gold", subtitle=subtitle))
 
 
 def _load_save_preview(save_path: str = "data/active/campaign_active.json") -> str:
@@ -48,7 +48,7 @@ def main_menu() -> str:
         f"{c('[4]', 'gold', 'bold')} Exit",
     ]
     print()
-    print(panel("🏰 MAIN MENU", lines, width=68, tone="gold"))
+    print(panel("🏰 MAIN MENU", lines, width=STANDARD_PANEL_WIDTH, tone="gold"))
 
     while True:
         choice = input(f"  {c('Select an option (1-4):', 'gold')} ").strip()
@@ -67,7 +67,7 @@ def recap_menu() -> bool:
         "Would you like the Dungeon Master to summarize your journey so far?",
     ]
     print()
-    print(panel("📜 CONTINUE JOURNEY", lines, width=68, tone="cyan"))
+    print(panel("📜 CONTINUE JOURNEY", lines, width=STANDARD_PANEL_WIDTH, tone="cyan"))
 
     while True:
         choice = input(f"  {c('Generate Recap? (Y/N):', 'cyan')} ").strip().lower()

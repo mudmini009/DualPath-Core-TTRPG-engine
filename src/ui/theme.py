@@ -13,6 +13,7 @@ import unicodedata
 from typing import Iterable, List, Optional
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+STANDARD_PANEL_WIDTH = 74
 
 
 def _colors_enabled() -> bool:
@@ -134,10 +135,51 @@ def zone_badge(zone_name: str) -> str:
     return c(f"[{z}]", tone, "bold")
 
 
+def format_world_lore_lines(
+    lore_text: str,
+    width: int = 68,
+    indent_body: str = "",
+) -> List[str]:
+    """Formats markdown/preset world lore into styled section headers and wrapped prose."""
+    out: List[str] = []
+    if not lore_text:
+        return out
+
+    body_w = max(20, width - len(indent_body))
+    first_heading = True
+    for raw_line in str(lore_text).splitlines():
+        s = raw_line.strip()
+        if not s:
+            if out and out[-1] != "":
+                out.append("")
+            continue
+        clean = re.sub(r"\*\*(.+?)\*\*", r"\1", s)
+        m_md = re.match(r"^#{1,6}\s+(.+)$", clean)
+        is_colon_hdr = (
+            not m_md
+            and len(clean) <= 28
+            and clean.endswith(":")
+            and clean.count(":") == 1
+        )
+        if m_md or is_colon_hdr:
+            heading = (m_md.group(1) if m_md else clean[:-1]).strip()
+            if out and out[-1] != "" and not first_heading:
+                out.append("")
+            first_heading = False
+            out.append(c(f"✦ {heading.upper()}", "gold", "bold"))
+        else:
+            first_heading = False
+            for ln in wrap_lines(clean, width=body_w):
+                out.append(f"{indent_body}{ln}")
+    while out and out[-1] == "":
+        out.pop()
+    return out
+
+
 def panel(
     title: str,
     lines: Iterable[str],
-    width: int = 68,
+    width: int = STANDARD_PANEL_WIDTH,
     tone: str = "gold",
     subtitle: str = "",
 ) -> str:
@@ -166,11 +208,11 @@ def panel(
     return "\n".join([top, *body_lines, bottom])
 
 
-def dm_speech(text: str, label: str = "DUNGEON MASTER", width: int = 68) -> None:
+def dm_speech(text: str, label: str = "DUNGEON MASTER", width: int = STANDARD_PANEL_WIDTH + 2) -> None:
     """Renders DM prose cleanly word-wrapped inside an atmospheric story quote block."""
-    outer_w = max(width, visible_len(label) + 12)
-    wrapped = wrap_lines(text, width=outer_w - 4)
     top_prefix = f"  ╔═ 🎭 {label} "
+    outer_w = max(width, visible_len(top_prefix) + 4)
+    wrapped = wrap_lines(text, width=outer_w - 6)
     top_fill = max(4, outer_w - visible_len(top_prefix))
     print()
     print(c(top_prefix, "amber", "bold") + c("═" * top_fill, "amber"))

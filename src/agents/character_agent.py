@@ -5,6 +5,7 @@ Methods:
   - generate_narrative_profile() : classifies a bio into an archetype_tag + narrative fields
   - expand_world_lore()          : expands a world concept into a structured Markdown document
 """
+import re
 from typing import Dict, Any
 from src.agents.base import BaseLLMProvider
 from src.models.toon_converter import TOONConverter
@@ -48,7 +49,7 @@ RULES:
 OUTPUT FORMAT (TOON SYNTAX - 1 STRICT LINE, pipe-separated):
 archetype_tag:fighter|name:Jax|dynamic_title:The Iron-Armed Vanguard|lore:A cynical mercenary cast adrift after the shadow wars; they fight not for glory but for coin and quiet.|stat_justification:Your battlefield scars mark you as a Fighter.|flavor_trinkets:Scratched insignia,Lucky hexagonal coin
 
-CRITICAL: Output exactly 1 line. No JSON. No line breaks. Replace any commas inside field values with semicolons. Separate trinkets with a comma.
+CRITICAL: Output exactly 1 line. No JSON. No line breaks. Replace any commas inside prose fields (lore, stat_justification) with semicolons. Separate multiple flavor_trinkets with a comma (never a semicolon).
 """
         try:
             response = self.model.generate_content(prompt)
@@ -61,7 +62,9 @@ CRITICAL: Output exactly 1 line. No JSON. No line breaks. Replace any commas ins
             data["dynamic_title"] = str(data.get("dynamic_title") or "").strip()
             data["lore"] = str(data.get("lore") or "A brave adventurer seeking glory.").strip()
             data["stat_justification"] = str(data.get("stat_justification") or "A well-rounded warrior.").strip()
-            data["flavor_trinkets"] = str(data.get("flavor_trinkets") or "").strip()
+            raw_trinkets = str(data.get("flavor_trinkets") or "").strip()
+            trinket_parts = [t.strip() for t in re.split(r"[,;]+", raw_trinkets) if t.strip()] if raw_trinkets else []
+            data["flavor_trinkets"] = ", ".join(trinket_parts)
             return data
 
         except Exception:

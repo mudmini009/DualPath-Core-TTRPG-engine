@@ -2,7 +2,7 @@
 from typing import List
 from src.models.character import Character, Stat, Condition, Zone
 from src.logic.dungeon_objects import format_temp_buffs
-from src.ui.theme import c, hp_bar, pad_right, zone_badge, panel, wrap_lines
+from src.ui.theme import STANDARD_PANEL_WIDTH, c, hp_bar, pad_right, zone_badge, panel, wrap_lines
 
 
 def _distance_label(player_zone: Zone, enemy_zone: Zone) -> str:
@@ -11,8 +11,8 @@ def _distance_label(player_zone: Zone, enemy_zone: Zone) -> str:
     if dist == 0:
         return c("MELEE ✓", "emerald")
     if dist == 1:
-        return c("1 zone (Ranged)", "amber")
-    return c("2 zones (Ranged Disadv.)", "crimson")
+        return c("1z (Ranged)", "amber")
+    return c("2z (Disadv)", "crimson")
 
 
 def render_dashboard(party: List[Character], enemies: List[Character]):
@@ -37,7 +37,7 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
         stats += f"  MAG:+{spl_b}"
     inv_items = player.inventory or []
     inventory = " | ".join(inv_items) if inv_items else "Empty"
-    p_bar = hp_bar(player.hp, player.max_hp, width=12)
+    p_bar = hp_bar(player.hp, player.max_hp, width=10)
 
     last_stand_badge = (
         c("⚡ Last Stand: Ready", "emerald")
@@ -50,18 +50,18 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
 
     lines: List[str] = [
         (
-            f"⚡ {c(player.name.upper(), 'white', 'bold')} [Lv.{getattr(player, 'level', 1)} {player.role}]  "
-            f"{p_bar} {player.hp}/{player.max_hp}  AC:{c(ac_txt, 'gold', 'bold')}  "
-            f"Zone:{zone_badge(player.zone.name)}  Cond:{player.condition.name}"
+            f"⚡ {c(player.name.upper(), 'white', 'bold')} [Lv.{getattr(player, 'level', 1)} {player.role}] "
+            f"{p_bar} {player.hp}/{player.max_hp} AC:{c(ac_txt, 'gold', 'bold')} "
+            f"{zone_badge(player.zone.name)} {player.condition.name}"
         ),
-        f"   📊 Stats: {c(stats, 'slate')}   |   {last_stand_badge}",
+        f"  📊 {c(stats, 'slate')}  |  {last_stand_badge}",
     ]
     if buff_str:
         lines.append(f"   ✨ Blessings: {c(buff_str, 'emerald', 'bold')}")
     if getattr(player, "abilities", None):
         ab_str = " | ".join(f"{a.name} ({a.current_uses}/{a.max_uses})" for a in player.abilities)
         lines.append(f"   ✨ Abilities: [{c(ab_str, 'violet')}]")
-    for idx, b_ln in enumerate(wrap_lines(f"Bag: [{inventory}]", width=70)):
+    for idx, b_ln in enumerate(wrap_lines(f"Bag: [{inventory}]", width=62)):
         prefix = "   🎒 " if idx == 0 else "      "
         lines.append(f"{prefix}{b_ln}")
     lines.append("---")
@@ -90,13 +90,13 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
             cond_tag = f" {c(e.condition.name, 'amber', 'bold')}" if e.condition != Condition.NORMAL else ""
             rng_tag = _distance_label(player.zone, e.zone) if e.condition != Condition.UNCONSCIOUS else c("Down", "slate")
             id_label = c(f"[{e.id}]", "cyan", "bold")
-            disp_name = (e.name[:21] + "…") if len(e.name) > 22 else e.name
+            disp_name = (e.name[:17] + "…") if len(e.name) > 18 else e.name
             lines.append(
-                f"   {status_icon} {id_label} {pad_right(disp_name, 22)} {e_bar} {health_status:<10} {pad_right(zone_badge(e.zone.name), 7)} {rng_tag}{cond_tag}"
+                f" {status_icon} {id_label} {pad_right(disp_name, 18)} {e_bar} {health_status:<10} {pad_right(zone_badge(e.zone.name), 7)} {rng_tag}{cond_tag}"
             )
 
     lines.append("---")
-    lines.append(c("Try:", "gold") + " attack e1 | cast bolt on e2 | throw bomb at e1 | move MID | flee | help | quit")
+    lines.append(c("Try:", "gold") + " attack e1 | cast bolt | throw bomb | move MID | flee | ? | quit")
 
     print()
-    print(panel("🔱 COMBAT DASHBOARD", lines, width=76, tone="crimson"))
+    print(panel("🔱 COMBAT DASHBOARD", lines, width=STANDARD_PANEL_WIDTH, tone="crimson"))

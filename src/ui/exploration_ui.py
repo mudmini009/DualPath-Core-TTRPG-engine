@@ -8,7 +8,17 @@ from src.logic.progression import xp_for_next_level
 from src.logic.merchant import get_effective_price, is_upgrade_owned, list_sellable_items
 from src.logic.dungeon_objects import format_temp_buffs
 from src.logic.campaign_arcs import HUB_NPCS, ensure_campaign_arc, get_active_campaign_chapter
-from src.ui.theme import c, diff_badge, hp_bar, pad_right, panel, wrap_lines
+from src.ui.theme import (
+    STANDARD_PANEL_WIDTH,
+    c,
+    diff_badge,
+    format_world_lore_lines,
+    hp_bar,
+    pad_right,
+    panel,
+    visible_len,
+    wrap_lines,
+)
 
 
 _EVENT_TYPE_BADGES = {
@@ -59,11 +69,7 @@ def _format_party_line(p: Character) -> str:
     ac_str = c(f"AC:{p.ac}", "gold")
     gold_str = c(f"🪙{gold_val}g", "gold")
     bag_str = c(f"🎒{len(p.inventory or [])}", "cyan")
-    abs_str = ""
-    if p.abilities:
-        ab_parts = [f"{a.name}({a.current_uses}/{a.max_uses})" for a in p.abilities]
-        abs_str = f"  |  {c(', '.join(ab_parts), 'violet')}"
-    return f"{status_icon} {c(p.name, 'white', 'bold')} [Lv.{lvl} {p.role}] {bar} {p.hp}/{p.max_hp}  {ac_str}  {gold_str}  {bag_str}{abs_str}"
+    return f"{status_icon} {c(p.name, 'white', 'bold')} [Lv.{lvl} {p.role}] {bar} {p.hp}/{p.max_hp}  {ac_str}  {gold_str}  {bag_str}"
 
 
 def _exit_status_tag(
@@ -145,20 +151,29 @@ def render_exploration_dashboard(
     # Party rows
     for p in party:
         lines.append(_format_party_line(p))
+        if p.abilities:
+            ab_parts = [f"{a.name}({a.current_uses}/{a.max_uses})" for a in p.abilities]
+            lines.append(f"   ✨ Skills: {c(', '.join(ab_parts), 'violet')}")
         buff_str = format_temp_buffs(p)
         if buff_str:
             lines.append(f"   ✨ Blessings: {c(buff_str, 'emerald', 'bold')}")
     lines.append("---")
 
     # Active room interactables (detected traps, unopened chests, unused shrines)
+    def _append_obj(head: str, tail: str) -> None:
+        if visible_len(head) + 1 + visible_len(tail) <= 70:
+            obj_lines.append(f"{head} {tail}")
+        else:
+            obj_lines.append(head)
+            obj_lines.append(f"     {tail}")
+
     obj_lines: List[str] = []
     trap = node.get("trap")
     if isinstance(trap, dict) and trap.get("detected") and not trap.get("disarmed") and not trap.get("triggered"):
         trap_dc_info = f"(Disarm DC {trap.get('disarm_dc', 12)} · Save {trap.get('save_stat', 'PHYS')} DC {trap.get('save_dc', 12)})"
-        obj_lines.append(
-            f"  💥 {c(trap.get('name', 'Hidden Trap'), 'crimson', 'bold')} "
-            f"{c(trap_dc_info, 'slate')}  "
-            f"{c('[DISARM]', 'amber', 'bold')}"
+        _append_obj(
+            f"  💥 {c(trap.get('name', 'Hidden Trap'), 'crimson', 'bold')}",
+            f"{c(trap_dc_info, 'slate')}  {c('[DISARM]', 'amber', 'bold')}",
         )
     for obj in (node.get("interactables") or []):
         if not isinstance(obj, dict):
@@ -166,17 +181,15 @@ def render_exploration_dashboard(
         kind = obj.get("kind", "")
         if kind == "chest" and not obj.get("opened") and not obj.get("broken"):
             chest_dc_info = f"(Pick DC {obj.get('lock_dc', 12)} / Force DC {obj.get('force_dc', 12)})"
-            obj_lines.append(
-                f"  🧰 {c(obj.get('name', 'Locked Chest'), 'gold', 'bold')} "
-                f"{c(chest_dc_info, 'slate')}  "
-                f"{c('[OPEN / FORCE]', 'cyan', 'bold')}"
+            _append_obj(
+                f"  🧰 {c(obj.get('name', 'Locked Chest'), 'gold', 'bold')}",
+                f"{c(chest_dc_info, 'slate')}  {c('[OPEN / FORCE]', 'cyan', 'bold')}",
             )
         elif kind == "shrine" and not obj.get("used"):
             shrine_info = f"({obj.get('summary', 'Grants temporary delve blessing')})"
-            obj_lines.append(
-                f"  🔮 {c(obj.get('name', 'Blessing Shrine'), 'violet', 'bold')} "
-                f"{c(shrine_info, 'slate')}  "
-                f"{c('[PRAY]', 'emerald', 'bold')}"
+            _append_obj(
+                f"  🔮 {c(obj.get('name', 'Blessing Shrine'), 'violet', 'bold')}",
+                f"{c(shrine_info, 'slate')}  {c('[PRAY]', 'emerald', 'bold')}",
             )
     if obj_lines:
         lines.append(c("✨ Room Objects & Hazards:", "gold", "bold"))
@@ -201,15 +214,17 @@ def render_exploration_dashboard(
         obstacle = node.get("puzzle_obstacle", "An obstacle blocks your path.")
         base_dc = node.get("puzzle_base_dc", 14)
         lines.append("---")
-        lines.append(c(f"🧩 Obstacle: \"{obstacle}\"  (Base DC {base_dc})", "amber", "bold"))
-        lines.append(c("💡 Describe how you overcome it! (Forward paths stay blocked until solved.)", "slate"))
+        for idx, obs_ln in enumerate(wrap_lines(f'"{obstacle}" (Base DC {base_dc})', width=56)):
+            pref = "🧩 Obstacle: " if idx == 0 else "             "
+            lines.append(c(f"{pref}{obs_ln}", "amber", "bold"))
+        lines.append(c("💡 Describe how you overcome it! (Forward paths stay locked.)", "slate"))
 
     lines.append("---")
     lines.append(c("Actions:", "gold") + " [1..N] Move | INTERACT | MAP | LOOK | USE | REST")
     lines.append("         STATUS | INVENTORY | JOURNAL | HELP | QUIT")
 
     print()
-    print(panel(title_str, lines, width=70, tone=frame_tone, subtitle=subtitle_str))
+    print(panel(title_str, lines, width=STANDARD_PANEL_WIDTH, tone=frame_tone, subtitle=subtitle_str))
 
 
 def render_dungeon_map(quest_data: Optional[dict], current_node_id: str) -> None:
@@ -263,7 +278,7 @@ def render_dungeon_map(quest_data: Optional[dict], current_node_id: str) -> None
     lines.append("---")
     lines.append(c(f"Explored {len(visited_ids)}/{total_nodes} chambers  (★ Current · ? Unexplored · 🔒 Locked)", "slate"))
     print()
-    print(panel(f"🧭 DUNGEON MAP — {quest_data.get('name', 'Quest')}", lines, width=70, tone="violet"))
+    print(panel(f"🧭 DUNGEON MAP — {quest_data.get('name', 'Quest')}", lines, width=STANDARD_PANEL_WIDTH, tone="violet"))
 
 
 def render_hub_dashboard(
@@ -329,13 +344,14 @@ def render_hub_dashboard(
         lines.append(f"📋 {c(f'QUEST BOARD: {q_count} quest(s) posted', 'gold', 'bold')}  {c('(Type QUEST)', 'slate')}")
     lines.append(f"🪙 {c('QUARTERMASTER SHOP: Open!', 'emerald', 'bold')}  {c('(Type SHOP / MERCHANT to trade gear)', 'slate')}")
     npc_names = " · ".join(n["name"] for n in HUB_NPCS)
-    lines.append(f"💬 {c('GUILDHALL NPCs:', 'cyan', 'bold')} {npc_names}  {c('(Type TALK)', 'slate')}")
+    lines.append(f"💬 {c('GUILDHALL NPCs:', 'cyan', 'bold')} {c('(Type TALK to speak)', 'slate')}")
+    lines.append(f"   {npc_names}")
     lines.append("---")
     lines.append(c("Commands:", "gold") + " QUEST BOARD | TALK | SHOP | LOOK | REST")
     lines.append("          STATUS | INVENTORY | JOURNAL | HELP | QUIT")
 
     print()
-    print(panel("🏠 THE ADVENTURER'S GUILD — Safe Haven", lines, width=74, tone="gold"))
+    print(panel("🏠 THE ADVENTURER'S GUILD — Safe Haven", lines, width=STANDARD_PANEL_WIDTH, tone="gold"))
 
 
 def render_level_up_banner(player: Character, prog: Dict[str, Any]) -> None:
@@ -354,7 +370,27 @@ def render_level_up_banner(player: Character, prog: Dict[str, Any]) -> None:
         for ev in events:
             lines.append(f"   ✨ {c(ev, 'gold' if 'Unlocked' in ev or 'Upgraded' in ev else 'white')}")
     print()
-    print(panel("🌟 LEVEL UP! — HERO ASCENDED", lines, width=68, tone="gold"))
+    print(panel("🌟 LEVEL UP! — HERO ASCENDED", lines, width=STANDARD_PANEL_WIDTH, tone="gold"))
+
+
+_SHOP_SHORT_SUMMARIES = {
+    "healing_potion": "+10 HP (Combat)",
+    "greater_healing_potion": "+25 HP (Combat)",
+    "antidote_vial": "Cures debuffs",
+    "alchemist_bomb": "15 AoE fire dmg",
+    "mana_potion": "+1 Skill/Spell",
+    "tempered_weapon_1": "+1 Hit & Dmg",
+    "runed_focus_1": "+1 Spell & Dmg",
+    "reinforced_armor_1": "+1 AC (Perm)",
+    "vitality_amulet": "+5 Max HP",
+    "masterwork_weapon_2": "+2 Hit & Dmg",
+    "archmage_focus_2": "+2 Spell & Dmg",
+    "aegis_plate_2": "+2 AC (Perm)",
+    "heartstone_amulet": "+10 Max HP",
+    "legendary_weapon_3": "+3 Hit & Dmg",
+    "astral_focus_3": "+3 Spell & Dmg",
+    "dragonscale_armor_3": "+3 AC (Perm)",
+}
 
 
 def render_merchant_shop(
@@ -401,19 +437,20 @@ def render_merchant_shop(
 
         num_tag = c(f"[{idx:>2}]", "gold", "bold")
         name_col = pad_right(c(item["name"], "white", "bold"), 30)
-        price_col = pad_right(cost_tag, 16)
-        lines.append(f"  {num_tag} {name_col} {price_col} {c(item['effect_summary'], 'slate')}")
+        price_col = pad_right(cost_tag, 15)
+        short_sum = _SHOP_SHORT_SUMMARIES.get(item.get("id", ""), item["effect_summary"][:17])
+        lines.append(f"{num_tag} {name_col} {price_col} {c(short_sum, 'slate')}")
 
     if has_trade_in:
-        lines.append(c("  * Trade-in credit applied from your owned Tier-1 upgrade.", "cyan"))
+        lines.append(c("* Trade-in credit applied from your owned upgrade.", "cyan"))
 
     lines.append("---")
     lines.append(
-        f"  {c('[S]', 'cyan', 'bold')} Sell Loot / Salvage ({len(sellables)} sellable item(s))   "
+        f"{c('[S]', 'cyan', 'bold')} Sell Loot / Salvage ({len(sellables)} sellable)   "
         f"{c('[0]', 'slate', 'bold')} Return to Guildhall"
     )
     print()
-    print(panel("🪙 GUILD QUARTERMASTER — ARMORY & APOTHECARY", lines, width=78, tone="gold"))
+    print(panel("🪙 GUILD QUARTERMASTER — ARMORY & APOTHECARY", lines, width=STANDARD_PANEL_WIDTH, tone="gold"))
 
 
 def render_last_stand_banner(player: Character, result: Dict[str, Any]) -> None:
@@ -430,7 +467,7 @@ def render_last_stand_banner(player: Character, result: Dict[str, Any]) -> None:
             f"   💚 Returned to {c('1 HP', 'emerald', 'bold')}!  {c('(1/1 Last Stand spent for this combat)', 'slate')}",
         ]
         print()
-        print(panel("⚡ LAST STAND — DEFIED DEATH!", lines, width=68, tone="emerald"))
+        print(panel("⚡ LAST STAND — DEFIED DEATH!", lines, width=STANDARD_PANEL_WIDTH, tone="emerald"))
     else:
         lines = [
             f"💀 {c(player.name, 'white', 'bold')} collapsed in battle!",
@@ -439,7 +476,7 @@ def render_last_stand_banner(player: Character, result: Dict[str, Any]) -> None:
             c("   Darkness closes in as Guild scouts move to recover you...", "slate"),
         ]
         print()
-        print(panel("💀 LAST STAND FAILED — COLLAPSED", lines, width=68, tone="crimson"))
+        print(panel("💀 LAST STAND FAILED — COLLAPSED", lines, width=STANDARD_PANEL_WIDTH, tone="crimson"))
 
 
 def render_hub_rescue_banner(
@@ -463,10 +500,10 @@ def render_hub_rescue_banner(
         fee_line,
         f"💚 Stabilized HP    : {c(f'{hp_now}/{max_hp} HP', 'emerald', 'bold')}  ·  ⏰ +{hours}h recovery",
         "---",
-        c("💡 Tip: Type REST for full recovery or SHOP to upgrade gear before trying again.", "cyan"),
+        c("💡 Tip: Use REST to recover or SHOP to upgrade gear before retrying.", "cyan"),
     ]
     print()
-    print(panel("🏥 GUILD RESCUE — CARRIED TO SAFETY", lines, width=68, tone="amber"))
+    print(panel("🏥 GUILD RESCUE — CARRIED TO SAFETY", lines, width=STANDARD_PANEL_WIDTH, tone="amber"))
 
 
 def render_trap_banner(player: Character, trap: Dict[str, Any], event_res: Dict[str, Any]) -> None:
@@ -482,7 +519,7 @@ def render_trap_banner(player: Character, trap: Dict[str, Any], event_res: Dict[
             f"      or choose an exit / type {c('back', 'white')} safely.",
         ]
         print()
-        print(panel("💥 TRAP SPOTTED!", lines, width=70, tone="amber"))
+        print(panel("💥 TRAP SPOTTED!", lines, width=STANDARD_PANEL_WIDTH, tone="amber"))
     else:
         save_res = event_res.get("save_result") or {}
         outcome = "EVADED PARTIAL" if save_res.get("success") else "STRUCK FULL"
@@ -493,13 +530,13 @@ def render_trap_banner(player: Character, trap: Dict[str, Any], event_res: Dict[
             f"   🎲 {save_res.get('stat', 'PHYS')} Save: {save_res.get('total', 0)} vs DC {save_res.get('dc', 12)}  ->  🩸 -{save_res.get('damage_taken', 0)} HP ({player.hp}/{player.max_hp}){cond_note}",
         ]
         print()
-        print(panel("💥 TRAP TRIGGERED!", lines, width=70, tone=tone))
+        print(panel("💥 TRAP TRIGGERED!", lines, width=STANDARD_PANEL_WIDTH, tone=tone))
 
 
 def render_object_result_banner(title: str, body_lines: List[str], tone: str = "gold") -> None:
     """Renders chest loot, disarm, or blessing shrine outcomes inside an aligned panel."""
     print()
-    print(panel(title, body_lines, width=70, tone=tone))
+    print(panel(title, body_lines, width=STANDARD_PANEL_WIDTH, tone=tone))
 
 
 def render_campaign_arc_banner(arc_state: Dict[str, Any], advance_res: Dict[str, Any]) -> None:
@@ -515,7 +552,7 @@ def render_campaign_arc_banner(arc_state: Dict[str, Any], advance_res: Dict[str,
         if advance_res.get("title_granted"):
             lines.append(f"📜 Title Unlocked   : {c(advance_res['title_granted'], 'violet', 'bold')}")
         print()
-        print(panel("👑 CAMPAIGN ARC COMPLETED!", lines, width=72, tone="gold"))
+        print(panel("👑 CAMPAIGN ARC COMPLETED!", lines, width=STANDARD_PANEL_WIDTH, tone="gold"))
     elif advance_res.get("next_chapter"):
         nxt = advance_res["next_chapter"]
         lines = [
@@ -524,7 +561,7 @@ def render_campaign_arc_banner(arc_state: Dict[str, Any], advance_res: Dict[str,
             c("💬 Talk to Guildmaster Varek or pick #1 on the Quest Board!", "cyan"),
         ]
         print()
-        print(panel("📖 NEW CAMPAIGN CHAPTER UNLOCKED", lines, width=72, tone="violet"))
+        print(panel("📖 NEW CAMPAIGN CHAPTER UNLOCKED", lines, width=STANDARD_PANEL_WIDTH, tone="violet"))
 
 
 def render_journal(
@@ -538,8 +575,7 @@ def render_journal(
 
     if world_lore:
         lines.append(c("[ WORLD LORE ]", "gold", "bold"))
-        for ln in wrap_lines(world_lore, width=64):
-            lines.append(c(ln, "gold", "bold") if ln.startswith("#") else f"  {ln}")
+        lines.extend(format_world_lore_lines(world_lore, width=64, indent_body="  "))
 
     origin = ""
     if isinstance(global_state, dict):
@@ -576,7 +612,7 @@ def render_journal(
                 lines.append(f"{prefix}{ln}")
 
     print()
-    print(panel("📖 ADVENTURER'S JOURNAL & WORLD CODEX", lines, width=70, tone="cyan"))
+    print(panel("📖 ADVENTURER'S JOURNAL & WORLD CODEX", lines, width=STANDARD_PANEL_WIDTH, tone="cyan"))
 
 
 def render_help(mode: str = "exploration") -> None:
@@ -585,34 +621,34 @@ def render_help(mode: str = "exploration") -> None:
     if m == "combat":
         title = "🔱 COMBAT HELP"
         lines = [
-            f"{c('Attack / Spell:', 'gold')}  \"attack e2\", \"shoot goblin 2\", \"cast fireball on e1\"",
-            f"{c('Class Skills:', 'gold')}    \"use Second Wind\", \"cast Smite on e1\", \"Power Strike e1\", unlocked skills",
+            f"{c('Attack / Spell:', 'gold')}  \"attack e2\", \"shoot goblin 2\", \"cast bolt on e1\"",
+            f"{c('Class Skills:', 'gold')}    \"use Second Wind\", \"cast Smite e1\", \"Power Strike e1\"",
             f"{c('Items / Bombs:', 'gold')}   \"drink healing potion\", \"throw bomb at e2\"",
-            f"{c('Positioning:', 'gold')}     \"move MID\" / \"advance NEAR\" / \"fall back FAR\" (1 zone/turn)",
+            f"{c('Positioning:', 'gold')}     \"move MID\" / \"advance NEAR\" / \"fall back FAR\"",
             f"{c('Combo Action:', 'gold')}    \"move MID and throw dagger at e1\"",
-            f"{c('Creative Stunt:', 'gold')}  Any improvised tabletop idea (Arbiter sets DC & stat!)",
-            f"{c('Saves & Death:', 'gold')}   1d20 + Stat vs DC; at 0 HP roll 1x Last Stand (DC 10+) -> else Hub Rescue",
-            f"{c('Other:', 'gold')}           \"flee\" (contested PHYS) · \"debug\" (math trace) · \"quit\" (saves fight)",
+            f"{c('Creative Stunt:', 'gold')}  Any improvised idea (Arbiter sets DC & stat!)",
+            f"{c('Saves & Death:', 'gold')}   1d20+Stat vs DC; 0 HP -> 1x Last Stand -> Hub Rescue",
+            f"{c('Other:', 'gold')}           \"flee\" (PHYS check) · \"debug\" (math) · \"quit\" (save)",
         ]
     elif m == "hub":
         title = "🏠 GUILDHALL HELP"
         lines = [
-            f"{c('Quests:', 'gold')}     \"quest\" / \"quest board\" -> Campaign Chapter #1 & Easy–Deadly bounties",
-            f"{c('Talk NPCs:', 'gold')}  \"talk\" / \"guildmaster\" / \"archivist\" -> Lore-grounded NPCs & Campaign Chain",
-            f"{c('Merchant:', 'gold')}   \"shop\" / \"merchant\" -> Buy potions, permanent gear upgrades & sell loot",
-            f"{c('Long Rest:', 'gold')}  \"rest\" -> Restores 100% HP + all Short & Long Rest abilities (+8h)",
-            f"{c('Inspect:', 'gold')}    \"status\" (Level/XP/Gold) | \"inventory\" | \"journal\" (Lore + Beats)",
+            f"{c('Quests:', 'gold')}     \"quest\" -> Campaign Ch.#1 & Easy–Deadly bounties",
+            f"{c('Talk NPCs:', 'gold')}  \"talk\" / \"guildmaster\" / \"archivist\" -> Lore & Arcs",
+            f"{c('Merchant:', 'gold')}   \"shop\" / \"merchant\" -> Potions, gear & sell loot",
+            f"{c('Long Rest:', 'gold')}  \"rest\" -> 100% HP + all Short/Long abilities (+8h)",
+            f"{c('Inspect:', 'gold')}    \"status\" (Lv/XP/Gold) | \"inventory\" | \"journal\"",
             f"{c('Quit:', 'gold')}       \"quit\" -> Saves progress cleanly",
         ]
     else:
         title = "🧭 EXPLORATION HELP"
         lines = [
-            f"{c('Move Fast:', 'gold')}  Type exit number [1], [2], exit name, or \"go forward\" / \"back\"",
-            f"{c('Interact:', 'gold')}   \"disarm\" (trap) · \"open\" / \"force\" (chest) · \"pray\" (shrine)",
-            f"{c('Map:', 'gold')}        \"map\" -> View Fog-of-War map of explored chambers & locked doors",
-            f"{c('Puzzles:', 'gold')}    Describe how your hero tackles the obstacle creatively!",
-            f"{c('Use/Rest:', 'gold')}   \"use <potion>\" · \"rest\" (50% HP + Short Rest skills, 2/delve, +1h)",
-            f"{c('Look/UI:', 'gold')}    \"look [target]\" | \"status\" | \"inventory\" | \"journal\" | \"hub\" | \"quit\"",
+            f"{c('Move Fast:', 'gold')}  Exit [1], [2], room name, or \"go forward\" / \"back\"",
+            f"{c('Interact:', 'gold')}   \"disarm\" (trap) · \"open\"/\"force\" (chest) · \"pray\"",
+            f"{c('Map:', 'gold')}        \"map\" -> Fog-of-War map of explored rooms & locks",
+            f"{c('Puzzles:', 'gold')}    Describe how your hero tackles the obstacle!",
+            f"{c('Use/Rest:', 'gold')}   \"use <potion>\" · \"rest\" (50% HP + Short Rest, +1h)",
+            f"{c('Look/UI:', 'gold')}    \"look [target]\" | \"status\" | \"inventory\" | \"journal\"",
         ]
     print()
-    print(panel(title, lines, width=72, tone="cyan"))
+    print(panel(title, lines, width=STANDARD_PANEL_WIDTH, tone="cyan"))

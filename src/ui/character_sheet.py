@@ -13,7 +13,15 @@ Exported:
 import time
 from typing import List, Optional
 from src.models.character import Stat
-from src.ui.theme import c, hp_bar, panel, wrap_lines, clear_screen as _clear_screen
+from src.ui.theme import (
+    STANDARD_PANEL_WIDTH,
+    c,
+    format_world_lore_lines,
+    hp_bar,
+    panel,
+    wrap_lines,
+    clear_screen as _clear_screen,
+)
 
 
 # ─────────────────────────────────────────────────────────────
@@ -90,35 +98,35 @@ def render_character_sheet(
             if isinstance(a, dict) else str(a)
             for a in abilities
         )
-        for idx, ab_ln in enumerate(wrap_lines(ab_names, width=54)):
+        for idx, ab_ln in enumerate(wrap_lines(ab_names, width=58)):
             lbl = "Skills : " if idx == 0 else "         "
             lines.append(f"{lbl}{c(ab_ln, 'violet')}")
 
     if stat_justification:
         lines.append("---")
         lines.append(c("✦ Destiny:", "gold", "bold"))
-        for line in wrap_lines(stat_justification, width=60):
+        for line in wrap_lines(stat_justification, width=66):
             lines.append(f"  {line}")
 
     lines.append("---")
     gear = ", ".join(math.get("inventory", [])) or "None"
-    for idx, g_ln in enumerate(wrap_lines(gear, width=52)):
+    for idx, g_ln in enumerate(wrap_lines(gear, width=56)):
         lbl = f"{c('🎒 Gear    :', 'cyan')} " if idx == 0 else "             "
         lines.append(f"{lbl}{g_ln}")
     if flavor_trinkets:
         tr_str = ", ".join(flavor_trinkets)
-        for idx, t_ln in enumerate(wrap_lines(tr_str, width=52)):
+        for idx, t_ln in enumerate(wrap_lines(tr_str, width=56)):
             lbl = f"{c('🪶 Trinkets:', 'cyan')} " if idx == 0 else "             "
             lines.append(f"{lbl}{t_ln}")
 
     if lore:
         lines.append("---")
         lines.append(c("📖 Backstory:", "amber", "bold"))
-        for line in wrap_lines(lore, width=60):
+        for line in wrap_lines(lore, width=66):
             lines.append(f"  {line}")
 
     print()
-    print(panel(f"💠 CHARACTER SHEET — {name.upper()}", lines, width=68, tone="gold"))
+    print(panel(f"💠 CHARACTER SHEET — {name.upper()}", lines, width=STANDARD_PANEL_WIDTH, tone="gold"))
 
 
 # ─────────────────────────────────────────────────────────────
@@ -127,10 +135,6 @@ def render_character_sheet(
 def render_world_lore_preview(lore_text: str):
     """Renders a structured world lore document inside a framed panel."""
     clear_screen()
-    wrapped = wrap_lines(lore_text, width=64)
-    styled = [
-        c(line, "gold", "bold") if line.startswith("#") else line
-        for line in wrapped
-    ]
+    styled = format_world_lore_lines(lore_text, width=68)
     print()
-    print(panel("🌍 WORLD LORE PREVIEW", styled, width=68, tone="violet"))
+    print(panel("🌍 WORLD LORE PREVIEW", styled, width=STANDARD_PANEL_WIDTH, tone="violet"))

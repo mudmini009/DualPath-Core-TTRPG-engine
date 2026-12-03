@@ -58,7 +58,7 @@ Linked Suites: [evaluation/](../../evaluation) &bull; [tests/](../../tests) &bul
 
 ---
 
-## 3. Automated Test Suite (`tests/`, 157 `pytest` Cases)
+## 3. Automated Test Suite (`tests/`, 161 `pytest` Cases)
 
 Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 
@@ -86,4 +86,5 @@ Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 | [test_saving_throws_and_death_saves.py](../../tests/test_saving_throws_and_death_saves.py) | `PHYS/MENT/SOC` Saving Throws, Nat 1/20 & half-damage rules, Boss/Brute even-round specials, 1x/combat Last Stand rally & Hub Rescue, ANSI alignment |
 | [test_quest_generation.py](../../tests/test_quest_generation.py) | 7-layer quest schema validation, BFS reachability, fallback loading |
 | [test_toon_bidirectional.py](../../tests/test_toon_bidirectional.py) | `TOONConverter.decode()` edge cases (`null`, booleans, ints, arrays) |
+| [test_ux_polish.py](../../tests/test_ux_polish.py) | Playtest UX polish: inline Hero rename (`[2]`) with 0 extra LLM calls & custom onboarding skip, single-per-player-turn combat dashboard, semicolon/comma trinket splitting & `CharacterAgent` normalization, `✦` styled world lore headings, and uniform 76-column `panel()`/`dm_speech()` widths |
 | [test_mock.py](../../tests/test_mock.py), [test_wraps.py](../../tests/test_wraps.py) | Small standalone `unittest.mock` utility snippets (no `def test_*` functions) |

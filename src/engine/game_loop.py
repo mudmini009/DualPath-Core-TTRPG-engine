@@ -72,6 +72,7 @@ from src.ui.exploration_ui import (
     render_trap_banner,
 )
 from src.ui.theme import (
+    STANDARD_PANEL_WIDTH,
     c,
     clear_status_line,
     diff_badge,
@@ -131,7 +132,7 @@ def _print_status_panel(player) -> None:
         lines.extend(wrap_lines(f"BAG     {', '.join(player.inventory)}", width=64))
     else:
         lines.append(c("BAG     (Empty)", "slate"))
-    print("\n" + panel("👤 CHARACTER STATUS", lines, width=68, tone="cyan") + "\n")
+    print("\n" + panel("👤 CHARACTER STATUS", lines, width=STANDARD_PANEL_WIDTH, tone="cyan") + "\n")
 
 
 def _parse_ascii_int(raw: str) -> Optional[int]:
@@ -219,7 +220,7 @@ def _print_inventory_panel(player) -> None:
         lines.extend(f"[{idx}] {item}" for idx, item in enumerate(player.inventory, 1))
     else:
         lines.append(c("Your backpack is currently empty.", "slate"))
-    print("\n" + panel(f"🎒 {player.name.upper()}'S PACK", lines, width=64, tone="gold") + "\n")
+    print("\n" + panel(f"🎒 {player.name.upper()}'S PACK", lines, width=STANDARD_PANEL_WIDTH, tone="gold") + "\n")
 
 def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> str:
     """
@@ -230,7 +231,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
     print("\n" + panel(
         "🔱 COMBAT ENCOUNTER",
         [c("Fight for survival — use weapons, skills, or creative tactics. Type '?' for combat help.", "slate")],
-        width=68,
+        width=STANDARD_PANEL_WIDTH,
         tone="crimson",
     ))
     
@@ -261,6 +262,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
     # Set Active Characters for Testing
     # Intialize Turn Queue
     queue = InitiativeQueue(party, enemies)
+    dashboard_shown_for_turn = False
 
     while True:
         try:
@@ -281,12 +283,6 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
 
             turn_start_debuff = current_actor.condition in (Condition.PRONE, Condition.BLINDED, Condition.RESTRAINED)
 
-            # --- DASHBOARD (FIBO UI) ---
-            render_dashboard(party, enemies)
-
-            turn_banner = f"[{current_actor.name}'s Turn]"
-            print(f"  {c(turn_banner, 'cyan', 'bold')}  {c('(Type ? for combat controls)', 'slate')}")
-
             # --- TURN LOGIC ---
             if current_actor in party:
                 if current_actor.condition == Condition.STUNNED:
@@ -294,9 +290,16 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                     DataManager.append_to_log(f"[SYSTEM] {current_actor.name} is STUNNED and skipped turn (recovered).")
                     current_actor.condition = Condition.NORMAL
                     queue.advance_turn()
+                    dashboard_shown_for_turn = False
                     from src.logic.time_manager import TimeManager
                     TimeManager.advance_turn(global_state)
                     continue
+
+                if not dashboard_shown_for_turn:
+                    render_dashboard(party, enemies)
+                    turn_banner = f"[{current_actor.name}'s Turn]"
+                    print(f"  {c(turn_banner, 'cyan', 'bold')}  {c('(Type ? for combat controls)', 'slate')}")
+                    dashboard_shown_for_turn = True
 
                 print(f"   {c('Action >', 'emerald', 'bold')} ", end="", flush=True)
                 user_input = input()
@@ -466,7 +469,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                 if current_actor.condition in [Condition.DEAD, Condition.UNCONSCIOUS, Condition.PACIFIED]:
                     debug_print(f"   [SYSTEM] Skipping non-active enemy {current_actor.name} ({current_actor.condition.name}).")
                 else:
-                    print(f"   🔻 Enemy Turn:")
+                    print(f"\n  {c(f'⚔️ [{current_actor.name}\'s Turn]', 'crimson', 'bold')}")
                     enemy_logs = EnemyAI.take_single_turn(current_actor, party, round_number=queue.round_number)
                     
                     if not enemy_logs:
@@ -526,6 +529,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                 print(f"   ✨ {current_actor.name} recovers from {old_debuff}.")
 
             queue.advance_turn()
+            dashboard_shown_for_turn = False
             from src.logic.time_manager import TimeManager
             TimeManager.advance_turn(global_state)
 
@@ -543,7 +547,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                         c("Darkness closes in as the last hero collapses.", "crimson"),
                         c("Your campaign progress remains safely recorded.", "slate"),
                     ],
-                    width=66,
+                    width=STANDARD_PANEL_WIDTH,
                     tone="crimson",
                 ) + "\n")
                 return "DEFEAT"
@@ -578,7 +582,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                         DataManager.append_to_log(f"[LEVEL UP] {main_player.name} reached Level {main_player.level} ({', '.join(prog['level_events'])})")
                     data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 
-                print("\n" + panel("🏆 VICTORY — ENEMIES DEFEATED", victory_lines, width=66, tone="emerald") + "\n")
+                print("\n" + panel("🏆 VICTORY — ENEMIES DEFEATED", victory_lines, width=STANDARD_PANEL_WIDTH, tone="emerald") + "\n")
                 if prog and prog["leveled_up"] and party:
                     render_level_up_banner(party[0], prog)
 
@@ -702,7 +706,7 @@ def _finalize_quest_victory(
             f"📜 Quest   : {c(chosen_name, 'white', 'bold')}  {diff_badge(q_diff)}",
             f"🏆 Bounty  : {c(f'+{b_xp} XP', 'cyan', 'bold')}   ·   🪙 {c(f'+{b_gold}g', 'gold', 'bold')} (Purse: {party[0].gold}g)",
         ]
-        print("\n" + panel("🪙 GUILD BOUNTY CLAIMED", bounty_lines, width=68, tone="emerald"))
+        print("\n" + panel("🪙 GUILD BOUNTY CLAIMED", bounty_lines, width=STANDARD_PANEL_WIDTH, tone="emerald"))
         if prog["leveled_up"]:
             render_level_up_banner(party[0], prog)
             story_memory.append(f"[LEVEL UP] {party[0].name} reached Level {party[0].level}.")
@@ -892,7 +896,7 @@ def start_exploration_loop(
                         c(quest_name, "gold", "bold"),
                         c("All objectives cleared! Returning to the Adventurer's Guild...", "slate"),
                     ],
-                    width=68,
+                    width=STANDARD_PANEL_WIDTH,
                     tone="emerald",
                 ) + "\n")
                 data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
@@ -1126,7 +1130,7 @@ def start_exploration_loop(
     print("\n" + panel(
         f"🧭 {mode_tag}",
         [f"{c(quest_name, 'white', 'bold')}  {diff_badge(q_diff)}"],
-        width=68,
+        width=STANDARD_PANEL_WIDTH,
         tone="cyan",
     ))
 
@@ -1452,7 +1456,7 @@ def start_exploration_loop(
                             "---",
                             c(f"Describe how you overcome it (Roll Check DC {base_dc}). Type 'back' or [exit#] to retreat.", "amber"),
                         ],
-                        width=68,
+                        width=STANDARD_PANEL_WIDTH,
                         tone="amber",
                     ))
                     DataManager.append_to_log(f"[PUZZLE] Encountered: {obstacle}")
@@ -1619,7 +1623,7 @@ def start_exploration_loop(
                                     c(quest_name, "gold", "bold"),
                                     c("All objectives cleared! Returning to the Adventurer's Guild...", "slate"),
                                 ],
-                                width=68,
+                                width=STANDARD_PANEL_WIDTH,
                                 tone="emerald",
                             ) + "\n")
                             data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
@@ -1696,7 +1700,7 @@ def _run_hub_merchant(
                     f"  {c(f'[{idx}]', 'cyan', 'bold')} {pad_right(entry['name'], 32)} {c(price_lbl, 'gold', 'bold')}"
                 )
             sell_lines.extend(["---", f"  {c('[0]', 'slate', 'bold')} Cancel"])
-            print("\n" + panel("🪙 SELL LOOT & SALVAGE", sell_lines, width=64, tone="cyan"))
+            print("\n" + panel("🪙 SELL LOOT & SALVAGE", sell_lines, width=STANDARD_PANEL_WIDTH, tone="cyan"))
             sel_in = input(f"   {c('Sell item number (0 cancel) >', 'cyan', 'bold')} ").strip()
             sel_num = _parse_ascii_int(sel_in)
             if sel_num is None or sel_num == 0 or sel_num > len(sellables):
@@ -1789,7 +1793,7 @@ def _run_hub_npc_talk(
                 f"  👑 {c('Active Campaign:', 'gold', 'bold')} {active_chapter['name']} {diff_badge(active_chapter['difficulty'])}",
             ])
         roster_lines.extend(["---", f"  {c('[0]', 'slate', 'bold')} Step away"])
-        print("\n" + panel("💬 GUILDHALL RESIDENTS", roster_lines, width=76, tone="cyan"))
+        print("\n" + panel("💬 GUILDHALL RESIDENTS", roster_lines, width=STANDARD_PANEL_WIDTH, tone="cyan"))
         pick = input(f"   {c('Speak with ([1-3], name, or 0 leave) >', 'emerald', 'bold')} ").strip()
         if not pick or pick.lower() in ("0", "back", "leave", "exit", "quit", "q"):
             return None
@@ -2181,15 +2185,17 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                         tag_col = "slate"
                     b_xp, b_gold = calculate_quest_bounty(diff)
                     board_lines.append(
-                        f"{c(f'[{i}]', 'cyan', 'bold')} {c(q['name'], 'white', 'bold')}  {diff_badge(diff)} "
-                        f"{c(f'({tag})', tag_col)}  ·  {c(f'Bounty: +{b_xp} XP / +{b_gold}g', 'gold')}"
+                        f"{c(f'[{i}]', 'cyan', 'bold')} {c(q['name'], 'white', 'bold')}  {diff_badge(diff)}"
                     )
-                    for d_line in wrap_lines(q.get("description", ""), width=64):
+                    board_lines.append(
+                        f"    {c(tag, tag_col)}  ·  {c(f'Bounty: +{b_xp} XP / +{b_gold}g', 'gold')}"
+                    )
+                    for d_line in wrap_lines(q.get("description", ""), width=66):
                         board_lines.append(f"    {c(d_line, 'slate')}")
                     if i < len(board_entries):
                         board_lines.append("")
                 board_lines.extend(["---", f"{c('[0]', 'slate', 'bold')} Cancel & return to Guildhall"])
-                print("\n" + panel("📋 ADVENTURER'S GUILD QUEST BOARD", board_lines, width=76, tone="gold"))
+                print("\n" + panel("📋 ADVENTURER'S GUILD QUEST BOARD", board_lines, width=STANDARD_PANEL_WIDTH, tone="gold"))
 
                 choice = input(f"\n   {c('Choose quest (number) >', 'emerald', 'bold')} ").strip()
                 choice_int = _parse_ascii_int(choice)
