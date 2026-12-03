@@ -58,7 +58,7 @@ Linked Suites: [evaluation/](../../evaluation) &bull; [tests/](../../tests) &bul
 
 ---
 
-## 3. Automated Test Suite (`tests/`, 161 `pytest` Cases)
+## 3. Automated Test Suite (`tests/`, 165 `pytest` Cases)
 
 Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 
@@ -78,6 +78,7 @@ Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 | [test_interactive_loops.py](../../tests/test_interactive_loops.py) | End-to-end Hub/Exploration/Combat loop execution (`journal`, `[1..N]` quick-exits, Fog-of-War `map`, `help`, save preview, ANSI/plain box alignment, puzzle gates, mid-combat `Continue`) + adversarial QA regression guards |
 | [test_pacified.py](../../tests/test_pacified.py) | `PACIFIED` condition handling in `EnemyAI` and victory loop |
 | [test_persistence.py](../../tests/test_persistence.py) | `DataManager` JSON save/load roundtrip and state migration |
+| [test_playtest_round3_fixes.py](../../tests/test_playtest_round3_fixes.py) | 7-agent live playtest fixes: Paladin `Smite` ability & miss refund, full-HP heal guard, consumable-in-ABILITY redirect, `debug_mode: false`, zero-turn combat fast commands, no premature `ROUND N+1` or `Dead (UNCONSCIOUS)`, `DEFEAT` `combat_memory` clear, Hub `story_memory` continuity, and strict `<= 76`-col rendering across `BANNER`, `main_menu`, `recap_menu`, `dm_speech`, `render_hub_dashboard`, `render_dashboard` (multi-foe), `render_campaign_arc_banner`, `render_dungeon_map`, `render_exploration_dashboard`, and `render_journal` (`###` stripped) |
 | [test_progression_and_merchant.py](../../tests/test_progression_and_merchant.py) | XP thresholds, 6-class level-up skills, combat/puzzle/quest payouts, Hub Merchant catalog & upgrade/sell guards, `load_settings`, `crypt_of_embers`, ANSI alignment |
 | [test_prologue.py](../../tests/test_prologue.py) | `LLMService.generate_prologue()` beat output |
 | [test_puzzle_and_enemies.py](../../tests/test_puzzle_and_enemies.py) | `EnemyFactory` scaling, `required_item` / `grants_item`, `PUZZLE_ATTEMPT`, schema checks |

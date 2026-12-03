@@ -2,6 +2,7 @@
 exploration_ui.py — Terminal HUD renderers for Exploration, Hub, Dungeon Map,
 Adventurer's Journal, and contextual Help cards.
 """
+import re
 from typing import List, Optional, Any, Dict
 from src.models.character import Character, Condition, Stat
 from src.logic.progression import xp_for_next_level
@@ -69,7 +70,8 @@ def _format_party_line(p: Character) -> str:
     ac_str = c(f"AC:{p.ac}", "gold")
     gold_str = c(f"🪙{gold_val}g", "gold")
     bag_str = c(f"🎒{len(p.inventory or [])}", "cyan")
-    return f"{status_icon} {c(p.name, 'white', 'bold')} [Lv.{lvl} {p.role}] {bar} {p.hp}/{p.max_hp}  {ac_str}  {gold_str}  {bag_str}"
+    p_disp = (p.name[:13] + "…") if len(p.name) > 14 else p.name
+    return f"{status_icon} {c(p_disp, 'white', 'bold')} [Lv.{lvl} {p.role}] {bar} {p.hp}/{p.max_hp} {ac_str} {gold_str} {bag_str}"
 
 
 def _exit_status_tag(
@@ -133,13 +135,14 @@ def render_exploration_dashboard(
     # Progress + Time header
     prog_str = ""
     if quest_data and isinstance(quest_data.get("nodes"), dict):
-        threats = [n for n in quest_data["nodes"].values() if n.get("event_type") in ("combat", "boss")]
+        threats = [n for n in quest_data["nodes"].values() if n.get("event_type") in ("combat", "boss", "puzzle")]
         cleared_t = sum(1 for n in threats if n.get("cleared", False))
         rests_left = quest_data.get("short_rests_remaining", 2)
+        rests_max = quest_data.get("short_rests_max", 2)
         parts = []
         if threats:
             parts.append(f"Cleared: {cleared_t}/{len(threats)}")
-        parts.append(f"⛺ Rests: {rests_left}/2")
+        parts.append(f"⛺ Rests: {rests_left}/{rests_max}")
         prog_str = "  |  " + "  |  ".join(parts)
 
     time_str = _format_time(global_state)
@@ -153,7 +156,9 @@ def render_exploration_dashboard(
         lines.append(_format_party_line(p))
         if p.abilities:
             ab_parts = [f"{a.name}({a.current_uses}/{a.max_uses})" for a in p.abilities]
-            lines.append(f"   ✨ Skills: {c(', '.join(ab_parts), 'violet')}")
+            for idx, ab_ln in enumerate(wrap_lines(", ".join(ab_parts), width=55)):
+                pref = "   ✨ Skills: " if idx == 0 else "              "
+                lines.append(f"{pref}{c(ab_ln, 'violet')}")
         buff_str = format_temp_buffs(p)
         if buff_str:
             lines.append(f"   ✨ Blessings: {c(buff_str, 'emerald', 'bold')}")
@@ -206,6 +211,10 @@ def render_exploration_dashboard(
             t_name = t_node.get("name", nid) if t_node else nid
             status_tag = _exit_status_tag(t_node, nid, quest_data, hero_inv, previous_node_id=previous_node_id)
             lines.append(f"  {c(f'[{idx}]', 'gold', 'bold')} {pad_right(t_name, 26)} {status_tag}")
+        ent_id = quest_data.get("entrance_node", "") if quest_data else ""
+        ent_node = (quest_data.get("nodes") or {}).get(ent_id) if (quest_data and ent_id) else None
+        if ent_node is node:
+            lines.append(f"  {c('[0]', 'slate', 'bold')} {pad_right('Return to Guildhall', 26)} {c('🏠 Safe Haven', 'slate')}")
     else:
         lines.append(c("🚪 Exits: None — you are at a dead end.", "amber"))
 
@@ -270,7 +279,7 @@ def render_dungeon_map(quest_data: Optional[dict], current_node_id: str) -> None
 
         lines.append(f"{here}{c(nd.get('name', nid), 'white', 'bold')}{ent} {state_badge}")
         exits_str = ", ".join(exit_labels) if exit_labels else "Dead end"
-        for idx, ex_ln in enumerate(wrap_lines(exits_str, width=52)):
+        for idx, ex_ln in enumerate(wrap_lines(exits_str, width=42)):
             hdr = f"         {c('↳ connects to:', 'slate')} " if idx == 0 else "                        "
             lines.append(f"{hdr}{ex_ln}")
 
@@ -303,8 +312,8 @@ def render_hub_dashboard(
         gold_val = getattr(p, "gold", 0)
         bar = hp_bar(p.hp, p.max_hp, width=12)
         stats = (
-            f"PHYS:{p.stats.get(Stat.PHYS, 0):+d}  "
-            f"MENT:{p.stats.get(Stat.MENT, 0):+d}  "
+            f"PHYS:{p.stats.get(Stat.PHYS, 0):+d} "
+            f"MENT:{p.stats.get(Stat.MENT, 0):+d} "
             f"SOC:{p.stats.get(Stat.SOC, 0):+d}"
         )
         atk_b = getattr(p, "attack_bonus", 0)
@@ -314,15 +323,19 @@ def render_hub_dashboard(
             gear_bits.append(f"ATK:+{atk_b}")
         if spl_b > 0:
             gear_bits.append(f"MAG:+{spl_b}")
-        gear_str = f"  |  🔱 Gear: {c('  '.join(gear_bits), 'emerald')}" if gear_bits else ""
+        gear_str = f"🔱 Gear: {c('  '.join(gear_bits), 'emerald')}" if gear_bits else ""
         lines.append(
-            f"👤 {c(p.name, 'white', 'bold')} [Lv.{c(str(lvl), 'gold', 'bold')} {c(p.role, 'cyan')}]   "
-            f"AC: {c(str(p.ac), 'gold', 'bold')}   🪙 {c(f'{gold_val}g', 'gold', 'bold')}   🎒 {len(p.inventory or [])} items"
+            f"👤 {c(p.name, 'white', 'bold')} [Lv.{c(str(lvl), 'gold', 'bold')} {c(p.role, 'cyan')}]  "
+            f"AC:{c(str(p.ac), 'gold', 'bold')}  🪙{c(f'{gold_val}g', 'gold', 'bold')}  🎒{len(p.inventory or [])}"
         )
-        lines.append(f"   HP: {bar} {p.hp}/{p.max_hp}   XP: {c(xp_txt, 'cyan')}   |   {c(stats, 'slate')}{gear_str}")
+        lines.append(f"   HP: {bar} {p.hp}/{p.max_hp}  XP: {c(xp_txt, 'cyan')} | {c(stats, 'slate')}")
+        if gear_str:
+            lines.append(f"   {gear_str}")
         if p.abilities:
             ab_parts = [f"{a.name} ({a.current_uses}/{a.max_uses})" for a in p.abilities]
-            lines.append(f"   ✨ Abilities: {c(' | '.join(ab_parts), 'violet')}")
+            for idx, ab_ln in enumerate(wrap_lines(" | ".join(ab_parts), width=52)):
+                pref = "   ✨ Abilities: " if idx == 0 else "                 "
+                lines.append(f"{pref}{c(ab_ln, 'violet')}")
 
     lines.append("---")
     arc = ensure_campaign_arc(global_state)
@@ -556,7 +569,8 @@ def render_campaign_arc_banner(arc_state: Dict[str, Any], advance_res: Dict[str,
     elif advance_res.get("next_chapter"):
         nxt = advance_res["next_chapter"]
         lines = [
-            f"📖 {c(arc_name, 'white', 'bold')} advances to {c(nxt['name'], 'gold', 'bold')} {diff_badge(nxt.get('difficulty', 'normal'))}",
+            f"📖 {c(arc_name, 'gold', 'bold')}",
+            f"   ↳ Next: {c(nxt['name'], 'white', 'bold')} {diff_badge(nxt.get('difficulty', 'normal'))}",
             "---",
             c("💬 Talk to Guildmaster Varek or pick #1 on the Quest Board!", "cyan"),
         ]
@@ -607,7 +621,10 @@ def render_journal(
         lines.append("---")
         lines.append(c(f"[ ACTIVE DUNGEON CLUES ({len(discovered_clues)}) ]", "emerald", "bold"))
         for clue in discovered_clues:
-            for idx, ln in enumerate(wrap_lines(str(clue), width=62)):
+            clean_clue = re.sub(r"^#{1,6}\s+", "", str(clue), flags=re.MULTILINE)
+            clean_clue = re.sub(r":\s*#{1,6}\s+", ": ", clean_clue)
+            clean_clue = re.sub(r"\*\*([^*]+)\*\*", r"\1", clean_clue)
+            for idx, ln in enumerate(wrap_lines(clean_clue, width=62)):
                 prefix = "  📜 " if idx == 0 else "     "
                 lines.append(f"{prefix}{ln}")
 

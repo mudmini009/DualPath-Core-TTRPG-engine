@@ -46,6 +46,7 @@ QUEST_BOUNTIES: Dict[str, Dict[str, int]] = {
 }
 
 OFFENSIVE_ABILITIES = {
+    "smite",
     "quick slash",
     "aimed shot",
     "power strike",

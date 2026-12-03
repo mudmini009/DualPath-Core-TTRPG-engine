@@ -172,7 +172,27 @@ def _handle_out_of_combat_use(
 
     found = _match_inventory_item(query, inv, settings=settings)
     if not found:
-        print(f"   {c(f'⚠️ You do not have `{query}` in your inventory.', 'amber')}")
+        q_low = query.lower()
+        heal_ab_names = {"second wind", "lay on hands", "pray", "sacred shield", "sanctuary heal", "hunter's mend"}
+        for ab in getattr(player, "abilities", []):
+            if ab.name.lower() in heal_ab_names and (ab.name.lower() in q_low or q_low in ab.name.lower()):
+                if ab.current_uses <= 0:
+                    print(f"   {c(f'⚠️ No {ab.name} uses left ({ab.recharge_type.value.replace("_", " ")}).', 'amber')}")
+                    return
+                if player.hp >= player.max_hp and (ab.name.lower() not in ("sacred shield", "sanctuary heal") or player.condition == Condition.NORMAL):
+                    print(f"   {c(f'⚠️ {player.name} is already at full HP ({player.hp}/{player.max_hp})!', 'amber')}")
+                    return
+                ab.current_uses -= 1
+                res = RulesEngine.resolve_ability(player, player, ab.name, enemies=[])
+                print(f"   ✨ {res.get('message', f'Used {ab.name}!')}")
+                if data_manager:
+                    data_manager.save_game(party, [], combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+                return
+        miss_msg = f"⚠️ You do not have '{query}' in your inventory."
+        print(f"   {c(miss_msg, 'amber')}")
+        if player.hp < player.max_hp:
+            tip_msg = "💡 Tip: Type 'rest' in a safe/cleared room to recover 50% HP!"
+            print(f"   {c(tip_msg, 'slate')}")
         return
 
     spec = KNOWN_MERCHANT_CONSUMABLES.get(found.lower().strip())
@@ -230,7 +250,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
     global DEBUG_MODE
     print("\n" + panel(
         "🔱 COMBAT ENCOUNTER",
-        [c("Fight for survival — use weapons, skills, or creative tactics. Type '?' for combat help.", "slate")],
+        [c(ln, "slate") for ln in wrap_lines("Fight for survival — use weapons, skills, or creative tactics. Type '?' for combat help.", width=68)],
         width=STANDARD_PANEL_WIDTH,
         tone="crimson",
     ))
@@ -250,7 +270,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
     # --- 0. INITIALIZE SERVICES ---
     try:
         llm_service = LLMService(settings=settings)
-        print("✅ LLM Arbiter Online")
+        debug_print("✅ LLM Arbiter Online")
     except Exception as e:
         print(f"❌ Failed to load LLM Service: {e}")
         return "EXIT"
@@ -304,14 +324,21 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                 print(f"   {c('Action >', 'emerald', 'bold')} ", end="", flush=True)
                 user_input = input()
 
-                # RESTART LOGIC
+                # RESTART / FAST COMMANDS LOGIC
                 cmd_lower = user_input.lower().strip()
+                cmd_clean = re.sub(r"[?!.]+$", "", cmd_lower).strip()
                 if cmd_lower == 'debug':
                     DEBUG_MODE = not DEBUG_MODE
                     print(f"   🔧 Debug Mode is now {'ON' if DEBUG_MODE else 'OFF'}")
                     continue
-                if cmd_lower in ['help', 'h', '?']:
+                if cmd_lower in ['help', 'h', '?'] or cmd_clean in ('what do i do', 'what can i do', 'controls', 'commands'):
                     render_help("combat")
+                    continue
+                if cmd_clean in ('inventory', 'inv', 'bag', 'pack', 'items', 'check bag', 'check my bag', 'open bag', 'my items'):
+                    _print_inventory_panel(current_actor)
+                    continue
+                if cmd_clean in ('status', 'stats', 'sheet', 'character', 'hp'):
+                    _print_status_panel(current_actor)
                     continue
                 if cmd_lower == 'restart':
                     if global_state.get("current_quest_id") not in (None, "", "hub"):
@@ -528,19 +555,16 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                 current_actor.condition = Condition.NORMAL
                 print(f"   ✨ {current_actor.name} recovers from {old_debuff}.")
 
-            queue.advance_turn()
-            dashboard_shown_for_turn = False
-            from src.logic.time_manager import TimeManager
-            TimeManager.advance_turn(global_state)
-
-            # --- 4.5 AUTO-SAVE ---
-            data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
-
-            # --- 5. CHECK WIN/LOSS CONDITIONS ---
+            # --- 5. CHECK WIN/LOSS CONDITIONS BEFORE ADVANCING ROUND ---
             active_players = [p for p in party if p.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]]
             active_enemies = [e for e in enemies if e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS, Condition.PACIFIED]]
 
             if not active_players:
+                if story_memory is not None and party:
+                    story_memory.append(f"[DEFEAT] {party[0].name} fell unconscious in battle.")
+                combat_memory.clear()
+                global_state["is_in_combat"] = False
+                data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
                 print("\n" + panel(
                     "💀 DEFEAT — THE PARTY HAS FALLEN",
                     [
@@ -589,7 +613,9 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                 if combat_memory:
                     print(f"\n   [System] Summarizing combat for Story Memory...")
                     summary = llm_service.summarize_combat(combat_memory)
-                    print(f"   📖 [STORY MEMORY] {summary}")
+                    for idx, s_ln in enumerate(wrap_lines(summary, width=60)):
+                        pref = "   📖 [STORY MEMORY] " if idx == 0 else "                      "
+                        print(f"{pref}{s_ln}")
                     DataManager.append_to_log(f"\n[STORY SUMMARY] {summary}\n")
                     story_memory.append(summary)
                     combat_memory.clear()
@@ -602,6 +628,14 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                 data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 
                 return "VICTORY"
+
+            queue.advance_turn()
+            dashboard_shown_for_turn = False
+            from src.logic.time_manager import TimeManager
+            TimeManager.advance_turn(global_state)
+
+            # --- 4.5 AUTO-SAVE ---
+            data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
         
         except KeyboardInterrupt:
             print("\nShutting down...")
@@ -1150,7 +1184,8 @@ def start_exploration_loop(
             QuestLoader.mark_visited(quest_data, current_node_id)
             data_manager.save_quest_state(quest_id, quest_data)
             if current_node.get("lore_fragment"):
-                print(f"   📜 [CODEX] Discovered lore clue in {current_node.get('name', current_node_id)}! (Type 'journal' to review.)")
+                for ln in wrap_lines(f"📜 [CODEX] Discovered lore clue in {current_node.get('name', current_node_id)}! (Type 'journal' to review.)", width=70):
+                    print(f"   {ln}")
 
         active_clues = QuestLoader.get_discovered_lore(quest_data)
         if current_node:
@@ -1203,7 +1238,10 @@ def start_exploration_loop(
             choice_num = _parse_ascii_int(stripped)
             if choice_num is not None:
                 connected = current_node.get("connected_to", [])
-                if 1 <= choice_num <= len(connected):
+                entrance_id = QuestLoader.get_entrance_node_id(quest_data)
+                if choice_num == 0 and global_state.get("current_node_id") == entrance_id:
+                    intent = {"type": "EXIT_HUB", "raw_target": ""}
+                elif 1 <= choice_num <= len(connected):
                     intent = {"type": "MOVE", "raw_target": connected[choice_num - 1]}
                 else:
                     if connected:
@@ -1212,7 +1250,16 @@ def start_exploration_loop(
                         print("   ⚠️  No numbered exits available here. Type 'help' to see commands.")
                     continue
             else:
-                print(f"   {c('🔮 Thinking...', 'slate')}", end="\r", flush=True)
+                low_clean = stripped.lower().rstrip("?!.")
+                _instant_cmds = {
+                    "look", "l", "rest", "camp", "sleep", "quest", "quests", "status", "stats",
+                    "sheet", "inventory", "inv", "bag", "pack", "items", "journal", "codex",
+                    "lore", "map", "m", "help", "h", "?", "what do i do", "what can i do",
+                    "hub", "leave dungeon", "return to guild", "quit", "exit", "q",
+                    "disarm", "open", "pick", "force", "smash", "pray", "back", "go back",
+                }
+                if low_clean not in _instant_cmds:
+                    print(f"   {c('🔮 Thinking...', 'slate')}", end="\r", flush=True)
                 intent = classify_exploration_intent_smart(
                     user_input,
                     current_node,
@@ -1302,7 +1349,13 @@ def start_exploration_loop(
                         quest_data["short_rests_remaining"] = rests_left - 1
                         data_manager.save_quest_state(quest_id, quest_data)
                         rest_log = TimeManager.apply_short_rest(party, global_state)
-                        print(f"   💤 [SYSTEM] {rest_log} (Short Rests left this delve: {quest_data['short_rests_remaining']}/{max_r})")
+                        for idx, r_ln in enumerate(wrap_lines(f"{rest_log} (Short Rests left: {quest_data['short_rests_remaining']}/{max_r})", width=68)):
+                            pref = "   💤 [SYSTEM] " if idx == 0 else "               "
+                            print(f"{pref}{r_ln}")
+                        from src.models.character import RechargeType
+                        depleted_lr = [a.name for a in getattr(player, "abilities", []) if a.recharge_type == RechargeType.LONG_REST and a.current_uses < a.max_uses]
+                        if depleted_lr:
+                            print(f"   {c('💡 Note: Long Rest skills (' + ', '.join(depleted_lr) + ') recharge at the Guildhall.', 'slate')}")
                         DataManager.append_to_log(f"[SYSTEM] {rest_log} (Rests left: {quest_data['short_rests_remaining']}/{max_r})")
                         data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 
@@ -1394,7 +1447,8 @@ def start_exploration_loop(
                     QuestLoader.mark_visited(quest_data, target_node_id)
                     data_manager.save_quest_state(quest_id, quest_data)  # Instance save, not template
                     if new_node.get("lore_fragment"):
-                        print(f"   📜 [CODEX] Discovered lore clue in {new_node['name']}! (Type 'journal' to review.)")
+                        for ln in wrap_lines(f"📜 [CODEX] Discovered lore clue in {new_node['name']}! (Type 'journal' to review.)", width=70):
+                            print(f"   {ln}")
 
                     # grants_item: auto-pickup on first visit (withheld behind uncleared puzzle until solved!)
                     granted = new_node.get("grants_item")
@@ -1452,9 +1506,11 @@ def start_exploration_loop(
                     base_dc = new_node.get("puzzle_base_dc", default_puzzle_dc)
                     print(panel(
                         "🧩 OBSTACLE DETECTED",
-                        wrap_lines(obstacle, width=62) + [
-                            "---",
-                            c(f"Describe how you overcome it (Roll Check DC {base_dc}). Type 'back' or [exit#] to retreat.", "amber"),
+                        wrap_lines(obstacle, width=64) + ["---"] + [
+                            c(ln, "amber") for ln in wrap_lines(
+                                f"Describe how you overcome it (Roll Check DC {base_dc}). Type 'back' or [exit#] to retreat.",
+                                width=66,
+                            )
                         ],
                         width=STANDARD_PANEL_WIDTH,
                         tone="amber",
@@ -1577,7 +1633,9 @@ def start_exploration_loop(
                     roll = random.randint(1, 20)
                     total = roll + modifier
 
-                    print(f"\n   🎯 [ARBITER] \"{reason}\"")
+                    for idx, a_ln in enumerate(wrap_lines(f'"{reason}"', width=58)):
+                        pref = "\n   🎯 [ARBITER] " if idx == 0 else "                "
+                        print(f"{pref}{a_ln}")
                     print(f"   🎲 Roll: d20({roll}) + {check_stat}({modifier}) = {total}  vs  DC {modified_dc}")
 
                     if total >= modified_dc:
@@ -1637,8 +1695,8 @@ def start_exploration_loop(
             # ─── UNKNOWN ─────────────────────────────────────────
             else:
                 print(
-                    f"   {c('🤔 [SYSTEM]', 'amber')} Not sure how to interpret that here. "
-                    f"Try {c('LOOK', 'white')}, {c('[1..N] exit', 'white')}, {c('DISARM/OPEN/PRAY', 'white')}, "
+                    f"   {c('🤔 [SYSTEM]', 'amber')} Not sure how to interpret that here.\n"
+                    f"      Try {c('LOOK', 'white')}, {c('[1..N] exit', 'white')}, {c('DISARM/OPEN/PRAY', 'white')}, "
                     f"{c('MAP', 'white')}, {c('JOURNAL', 'white')}, {c('REST', 'white')}, or {c('HELP', 'white')}."
                 )
 
@@ -1680,7 +1738,7 @@ def _run_hub_merchant(
         if not raw:
             needs_redraw = False
             continue
-        if low in ("0", "back", "leave", "exit", "quit", "q"):
+        if low in ("0", "back", "go back", "leave", "leave shop", "exit", "exit shop", "return", "step away", "quit", "q"):
             farewell = llm_service.narrate_merchant_voice(
                 player, event_type="leave", world_lore=world_lore, global_state=global_state
             )
@@ -1732,7 +1790,9 @@ def _run_hub_merchant(
             chosen_item = catalog[idx - 1]
             b_res = buy_item(player, chosen_item["id"], global_state=global_state)
             if b_res["ok"]:
-                print(f"   {c('✅ ' + b_res['message'], 'emerald', 'bold')}  🪙 Purse left: {b_res['gold_left']}g")
+                for idx, p_ln in enumerate(wrap_lines(f"{b_res['message']}  🪙 Purse left: {b_res['gold_left']}g", width=66)):
+                    pref = "   ✅ " if idx == 0 else "      "
+                    print(f"{pref}{c(p_ln, 'emerald', 'bold')}")
                 DataManager.append_to_log(f"[MERCHANT] {b_res['message']}")
                 data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
                 voice = llm_service.narrate_merchant_voice(
@@ -1786,7 +1846,8 @@ def _run_hub_npc_talk(
                 f"  {c(f'[{idx}]', 'cyan', 'bold')} {entry['icon']} {c(entry['name'], 'white', 'bold')} "
                 f"{c(f'({entry['role']})', 'slate')}  [{badge}]"
             )
-            roster_lines.append(f"      {c(entry['specialty'], 'slate')}")
+            for sp_ln in wrap_lines(entry['specialty'], width=62):
+                roster_lines.append(f"      {c(sp_ln, 'slate')}")
         if active_chapter:
             roster_lines.extend([
                 "---",
@@ -1814,11 +1875,11 @@ def _run_hub_npc_talk(
     data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 
     while True:
-        hint = "Ask anything"
+        hint = "ask"
         if npc["id"] == "guildmaster" and active_chapter:
-            hint += ", type 'start' for Campaign"
+            hint += ", 'start' for Campaign"
         elif npc["id"] == "quartermaster":
-            hint += ", or type 'shop' to trade"
+            hint += ", 'shop' to trade"
         talk_prompt_lbl = f"Talk to {npc['name']} ({hint}, 0 leave) >"
         prompt_str = input(f"   {c(talk_prompt_lbl, 'cyan', 'bold')} ").strip()
         low = prompt_str.lower()
@@ -1975,8 +2036,9 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                 global_state["prologue_summary"] = prologue_text
                 break
 
+    has_prior_beats = any(not str(e).startswith("[PROLOGUE] ") for e in (story_memory or []))
     welcome = llm_service.narrate_hub_welcome(
-        player.name, world_lore, story_memory, prologue_text, global_state=global_state
+        player.name, world_lore, story_memory, "" if has_prior_beats else prologue_text, global_state=global_state
     )
     clear_status_line()
     dm_speech(welcome, label="DM — ADVENTURER'S GUILD")
@@ -2042,7 +2104,15 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                 continue
 
             lower = user_input.lower()
-            print(f"   {c('🔮 Thinking...', 'slate')}", end="\r", flush=True)
+            stripped_hub = user_input.strip().lower().rstrip("?!.")
+            _instant_hub_cmds = {
+                "look", "l", "rest", "camp", "sleep", "quest", "quests", "quest board", "board",
+                "status", "stats", "sheet", "inventory", "inv", "bag", "pack", "items",
+                "journal", "codex", "lore", "help", "h", "?", "what do i do", "what can i do",
+                "shop", "merchant", "store", "talk", "speak", "quit", "exit", "q",
+            }
+            if stripped_hub not in _instant_hub_cmds:
+                print(f"   {c('🔮 Thinking...', 'slate')}", end="\r", flush=True)
             hub_intent = classify_exploration_intent_smart(
                 user_input,
                 {"name": "The Adventurer's Guild", "event_type": "hub", "connected_to": [], "cleared": True},
@@ -2092,16 +2162,17 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
             # ── Look Around Guild ─────────────────────────────
             elif hub_type == "LOOK":
                 look_tgt = str(hub_intent.get("raw_target", "") or "").strip()
+                total_q = len(available_quests) + (1 if get_active_campaign_chapter(global_state) else 0)
                 if look_tgt and look_tgt.lower() not in ("around", "room", "surroundings", "guild", "guildhall"):
                     dm_speech(
                         f"You inspect '{look_tgt}' inside the Adventurer's Guildhall. Everything here is orderly under the "
-                        f"Quartermaster's watchful eye, with the Quest Board ({len(available_quests)} bounties posted) glowing softly nearby.",
+                        f"Quartermaster's watchful eye, with the Quest Board ({total_q} active posting(s)) nearby.",
                         label="DM — GUILDHALL",
                     )
                 else:
                     dm_speech(
-                        f"You glance around the Adventurer's Guildhall. Warm torchlight flickers over scarred oak tables, "
-                        f"a crackling hearth, and the parchment-covered Quest Board ({len(available_quests)} posted quest(s)).",
+                        f"You survey the Adventurer's Guildhall — sturdy tables, guild banners, the Quartermaster's counter, "
+                        f"and the Quest Board displaying {total_q} active posting(s).",
                         label="DM — GUILDHALL",
                     )
 
@@ -2217,9 +2288,8 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
 
             else:
                 print(
-                    f"   {c('🤔 [HUB]', 'amber')} Try: {c('QUEST BOARD', 'white')} | {c('TALK', 'white')} | {c('SHOP', 'white')} | {c('REST', 'white')} | "
-                    f"{c('STATUS', 'white')} | {c('INVENTORY', 'white')} | {c('JOURNAL', 'white')} | "
-                    f"{c('HELP', 'white')} | {c('QUIT', 'white')}"
+                    f"   {c('🤔 [HUB]', 'amber')} Try: {c('QUEST', 'white')} | {c('TALK', 'white')} | {c('SHOP', 'white')} | {c('REST', 'white')} |\n"
+                    f"             {c('STATUS', 'white')} | {c('BAG', 'white')} | {c('JOURNAL', 'white')} | {c('HELP', 'white')} | {c('QUIT', 'white')}"
                 )
 
         except KeyboardInterrupt:

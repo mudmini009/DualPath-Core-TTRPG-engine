@@ -20,7 +20,7 @@ from typing import Dict, Optional
 # Load environment variables
 load_dotenv()
 
-DEBUG_MODE = os.getenv("DEBUG_MODE", "True").lower() == "true"
+DEBUG_MODE = os.getenv("DEBUG_MODE", "False").lower() == "true"
 
 def debug_print(*args, **kwargs):
     if DEBUG_MODE:
@@ -262,8 +262,9 @@ def classify_intent(user_input: str, toon_context: str) -> dict:
           - If command is MOVE, "target" MUST be exactly NEAR, MID, or FAR.
           - If command is REST, "target" MUST be short_rest or long_rest.
           - If command is USE, output: type:FIXED|command:USE|item_name:<exact item name>|target:<player1 or eN> (e.g. type:FIXED|command:USE|item_name:bomb|target:e2)
+          - For "heal up" / "heal myself": if the player has a healing potion in inventory and no healing ability (or mentions a potion), emit USE|item_name:Healing Potion|target:player1. NEVER put an inventory item name into command:ABILITY.
           - If combining an explicit attack-rider ability with a weapon strike (like Paladin Smite), output: type:FIXED|command:ATTACK|target:e1|attack_type:melee|ability_name:Smite. NEVER attach healing or defensive skills (like Second Wind or Lay on Hands) onto an ATTACK; and for improvised physical stunts like shoulder-bashing or kicking sand, use Path B CREATIVE instead.
-          - If using ANY standalone ability listed in the player's `abilities` (like Second Wind, Pray, Quick Slash, Aimed Shot, Power Strike, Arcane Surge, Radiant Burst, Backstab, Volley, Meteor Shard, etc.), output: type:FIXED|command:ABILITY|target:<eN for offensive skills, player1 for heals/shields>|ability_name:<exact ability name>
+          - ONLY emit command:ABILITY when ability_name exists verbatim in the player's TOON abilities list (like Second Wind, Pray, Quick Slash, Aimed Shot, Power Strike, Arcane Surge, Radiant Burst, Backstab, Volley, Meteor Shard, etc.): type:FIXED|command:ABILITY|target:<eN for offensive skills, player1 for heals/shields>|ability_name:<exact ability name>. If a player prays or attempts something not in their abilities, route to CREATIVE.
           
         For Path A (Combo Action): type:FIXED_COMBO|move_target:MID|attack_target:e1|attack_type:ranged|action_order:[MOVE,ATTACK]
           - If moving to FAR and then attacking, use attack_type:ranged (or action_order:[MOVE,CAST] for spells), NOT attack_type:melee.

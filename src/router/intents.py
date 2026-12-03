@@ -6,6 +6,7 @@ from src.logic.rules_engine import RulesEngine
 from src.logic.progression import OFFENSIVE_ABILITIES
 from src.logic.merchant import KNOWN_MERCHANT_CONSUMABLES
 from src.services.llm_service import LLMService
+from src.ui.theme import dm_speech, wrap_lines
 
 _ORDINAL_WORDS = {
     "first": 1, "1st": 1,
@@ -107,6 +108,7 @@ def _match_inventory_item(query: str, inventory: List[str], settings: Optional[D
 _SELF_HEAL_ABILITIES = {
     "second wind", "lay on hands", "sacred shield", "sanctuary heal", "hunter's mend",
 }
+_CLEANSE_HEAL_ABILITIES = {"sacred shield", "sanctuary heal"}
 _ALLOWED_CREATIVE_CONDITIONS = {"RESTRAINED", "PRONE", "BLINDED", "STUNNED", "PACIFIED"}
 
 
@@ -136,6 +138,11 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
                 break
 
         if not ability_found:
+            if action_type == 'ABILITY' and player.inventory:
+                inv_match = _match_inventory_item(ability_name, player.inventory, settings=settings)
+                if inv_match:
+                    use_dec = {"command": "USE", "item_name": inv_match, "target": decision.get("target") or "player1"}
+                    return execute_fixed_action("USE", use_dec, player, enemies, debug_print, settings=settings)
             msg = f"⚠️ {player.name} does not have the ability: {ability_name}."
             print(f"   {msg}")
             return False, msg
@@ -242,7 +249,10 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             # ---------------------------------------
 
             print(f"   🩸 Damage Dealt: {result.get('damage', 0)}")
-            print(f"   📉 {target.name} is now {target.get_health_status()} ({target.condition.name})")
+            if target.hp <= 0:
+                print(f"   💀 {target.name} has fallen! (DEFEATED)")
+            else:
+                print(f"   📉 {target.name} is now {target.get_health_status()} ({target.condition.name})")
             log_msg = f"{player.name} attacked {target.name}: {outcome} for {result.get('damage', 0)} damage."
         elif result.get('message') == 'Target is out of melee range!':
             # Do NOT waste the player's turn action if target is still out of melee range
@@ -300,7 +310,13 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             print(f"   {msg}")
             return False, msg
 
-        # Spend standalone ability charge ONLY after validating target
+        if ab_lower in _SELF_HEAL_ABILITIES and target.hp >= target.max_hp:
+            if ab_lower not in _CLEANSE_HEAL_ABILITIES or target.condition == Condition.NORMAL:
+                msg = f"⚠️ {target.name} is already at full HP ({target.hp}/{target.max_hp})! {ability_name} was NOT used."
+                print(f"   {msg}")
+                return False, msg
+
+        # Spend standalone ability charge ONLY after validating target & full-HP guard
         spent_ability = None
         for ability in player.abilities:
             if ability.name.lower() == (ability_name or "").lower():
@@ -318,6 +334,9 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             msg = f"⚠️ {result.get('message', 'Out of range!')}"
             print(f"   {msg}")
             return False, msg
+
+        if result.get("refund_charge") and spent_ability is not None:
+            spent_ability.current_uses = min(spent_ability.max_uses, spent_ability.current_uses + 1)
         
         if player.condition not in [Condition.STUNNED, Condition.UNCONSCIOUS, Condition.DEAD]:
             player.has_acted = True
@@ -342,6 +361,8 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
 
         target_name = decision.get('target', decision.get('attack_target'))
         spell_name = decision.get('spell_name') or 'Arcane Bolt'
+        if str(spell_name).strip().lower() == 'spells':
+            spell_name = 'Empowered Arcane Blast'
         generic_targets = {"", "none", "null", "enemy", "monster", "target", "closest"}
         if target_name is None or str(target_name).strip().lower() in generic_targets:
             target = active_enemies[0]
@@ -376,7 +397,10 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
                  print(f"   💥 HIT!")
             
             print(f"   🩸 Damage Dealt: {result.get('damage', 0)}")
-            print(f"   📉 {target.name} is now {target.get_health_status()} ({target.condition.name})")
+            if target.hp <= 0:
+                print(f"   💀 {target.name} has fallen! (DEFEATED)")
+            else:
+                print(f"   📉 {target.name} is now {target.get_health_status()} ({target.condition.name})")
             log_msg = f"{player.name} cast {spell_name} on {target.name}: {outcome} for {result.get('damage', 0)} damage."
         else:
             if player.condition not in [Condition.STUNNED, Condition.UNCONSCIOUS, Condition.DEAD]:
@@ -579,9 +603,11 @@ def handle_creative_intent(decision: dict, user_input: str, player: Character, p
                 narration_desc = re.sub(rf"\b{re.escape(cid)}\b", cname, narration_desc, flags=re.IGNORECASE)
 
         narration = llm_service.narrate_result(narration_desc, "Hidden", dc, success)
-        print(f"   🗣️  DM: \"{narration}\"")
+        dm_speech(narration, label="DM — CREATIVE ACTION")
         return True, log_msg
     else:
         reason = judgment.get('reason', 'Action denied by Arbiter.')
-        print(f"   🚫 Denied! Reason: {reason}")
+        for idx, r_ln in enumerate(wrap_lines(reason, width=56)):
+            pref = "   🚫 Denied! Reason: " if idx == 0 else "                      "
+            print(f"{pref}{r_ln}")
         return False, f"{player.name} attempted: {description}. Result: DENIED ({reason})"

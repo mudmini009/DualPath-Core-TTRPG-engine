@@ -76,7 +76,7 @@ _MAP_KEYWORDS = re.compile(
     re.IGNORECASE
 )
 _HELP_KEYWORDS = re.compile(
-    r"\b(help|commands|controls|tutorial|what can i do)\b",
+    r"\b(help|commands|controls|tutorial|what can i do|what do i do)\b",
     re.IGNORECASE
 )
 _MERCHANT_KEYWORDS = re.compile(

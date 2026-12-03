@@ -25,16 +25,16 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
     )
 
     stats = (
-        f"PHYS:{player.stats.get(Stat.PHYS, 0):+d}  "
-        f"MENT:{player.stats.get(Stat.MENT, 0):+d}  "
+        f"PHYS:{player.stats.get(Stat.PHYS, 0):+d} "
+        f"MENT:{player.stats.get(Stat.MENT, 0):+d} "
         f"SOC:{player.stats.get(Stat.SOC, 0):+d}"
     )
     atk_b = getattr(player, "attack_bonus", 0)
     spl_b = getattr(player, "spell_bonus", 0)
     if atk_b > 0:
-        stats += f"  ATK:+{atk_b}"
+        stats += f" ATK:+{atk_b}"
     if spl_b > 0:
-        stats += f"  MAG:+{spl_b}"
+        stats += f" MAG:+{spl_b}"
     inv_items = player.inventory or []
     inventory = " | ".join(inv_items) if inv_items else "Empty"
     p_bar = hp_bar(player.hp, player.max_hp, width=10)
@@ -48,9 +48,10 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
     ac_txt = f"{player.ac}(+{ac_bonus})" if ac_bonus > 0 else str(player.ac)
     buff_str = format_temp_buffs(player)
 
+    p_disp = (player.name[:11] + "…") if len(player.name) > 12 else player.name
     lines: List[str] = [
         (
-            f"⚡ {c(player.name.upper(), 'white', 'bold')} [Lv.{getattr(player, 'level', 1)} {player.role}] "
+            f"⚡ {c(p_disp.upper(), 'white', 'bold')} [Lv.{getattr(player, 'level', 1)} {player.role}] "
             f"{p_bar} {player.hp}/{player.max_hp} AC:{c(ac_txt, 'gold', 'bold')} "
             f"{zone_badge(player.zone.name)} {player.condition.name}"
         ),
@@ -60,7 +61,9 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
         lines.append(f"   ✨ Blessings: {c(buff_str, 'emerald', 'bold')}")
     if getattr(player, "abilities", None):
         ab_str = " | ".join(f"{a.name} ({a.current_uses}/{a.max_uses})" for a in player.abilities)
-        lines.append(f"   ✨ Abilities: [{c(ab_str, 'violet')}]")
+        for idx, ab_ln in enumerate(wrap_lines(f"[{ab_str}]", width=52)):
+            pref = "   ✨ Abilities: " if idx == 0 else "                 "
+            lines.append(f"{pref}{c(ab_ln, 'violet')}")
     for idx, b_ln in enumerate(wrap_lines(f"Bag: [{inventory}]", width=62)):
         prefix = "   🎒 " if idx == 0 else "      "
         lines.append(f"{prefix}{b_ln}")
@@ -69,15 +72,22 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
     # Visual 3-zone strip
     lines.append(c("🔱 ZONES (NEAR = Front · MID = Center · FAR = Rear · 1 step/MOVE):", "gold", "bold"))
     for z in (Zone.NEAR, Zone.MID, Zone.FAR):
-        allies_here = [p.name for p in party if p.zone == z and p.condition != Condition.DEAD]
+        allies_here = [p.name[:11] + "…" if len(p.name) > 12 else p.name for p in party if p.zone == z and p.condition != Condition.DEAD]
         foes_here = [
-            f"[{e.id}] {e.name}"
+            f"[{e.id}] {e.name[:15] + '…' if len(e.name) > 16 else e.name}"
             for e in enemies
             if e.zone == z and e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]
         ]
         ally_txt = c(f"★ {', '.join(allies_here)}", "emerald", "bold") if allies_here else c("·", "slate")
-        foe_txt = c(", ".join(foes_here), "crimson" if foes_here else "slate") if foes_here else c("·", "slate")
-        lines.append(f"   {pad_right(zone_badge(z.name), 7)} Hero: {pad_right(ally_txt, 16)} |  Foes: {foe_txt}")
+        if not foes_here:
+            lines.append(f"   {pad_right(zone_badge(z.name), 7)} Hero: {pad_right(ally_txt, 16)} |  Foes: {c('·', 'slate')}")
+        else:
+            wrapped_foes = wrap_lines(", ".join(foes_here), width=30)
+            for f_idx, f_ln in enumerate(wrapped_foes):
+                if f_idx == 0:
+                    lines.append(f"   {pad_right(zone_badge(z.name), 7)} Hero: {pad_right(ally_txt, 16)} |  Foes: {c(f_ln, 'crimson')}")
+                else:
+                    lines.append(f"   {' ' * 33} {c(f_ln, 'crimson')}")
 
     lines.append("---")
     lines.append(c("🎯 TARGETS (use [e1], [e2] IDs or names):", "gold", "bold"))

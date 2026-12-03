@@ -4,7 +4,7 @@
         "max_story_events": 30
     },
     "engine": {
-        "debug_mode": true,
+        "debug_mode": false,
         "default_dc": 10,
         "fuzzy_match_cutoff": 0.4,
         "cinematic_print": true

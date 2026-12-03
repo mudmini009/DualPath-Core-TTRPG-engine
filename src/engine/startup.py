@@ -140,7 +140,7 @@ def _select_premade_character() -> tuple:
             class_lines.append(
                 f"{c(f'[{i+1}]', 'gold', 'bold')} {pad_right(c(arch_id.capitalize(), 'cyan', 'bold'), 10)} "
                 f"HP {c(str(m.get('hp', '?')), 'emerald')} | AC {c(str(m.get('ac', '?')), 'gold')} "
-                f"| Focus: {best_stat} | Skill: {ab_names}"
+                f"| {best_stat} | {ab_names}"
             )
         class_lines.append(f"{c('[0]', 'slate')} Back")
         print()
@@ -306,7 +306,7 @@ def _select_premade_lore() -> str:
                 with open(f, "r", encoding="utf-8") as lf:
                     first_lines = [ln.strip() for ln in lf.read().splitlines() if ln.strip() and not ln.strip().startswith("#")]
                     if first_lines:
-                        tagline = first_lines[0][:44] + ("..." if len(first_lines[0]) > 44 else "")
+                        tagline = first_lines[0][:36] + ("..." if len(first_lines[0]) > 36 else "")
             except Exception:
                 pass
             world_lines.append(f"{c(f'[{i+1}]', 'violet', 'bold')} {pad_right(c(name, 'white', 'bold'), 20)} {c(tagline, 'slate')}")

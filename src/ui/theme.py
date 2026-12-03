@@ -83,7 +83,10 @@ def pad_right(text: str, width: int) -> str:
 
 
 def clear_status_line() -> None:
-    print("\r" + " " * 72 + "\r", end="", flush=True)
+    if sys.stdout.isatty():
+        print("\r\033[2K", end="", flush=True)
+    else:
+        print("\r" + " " * 74 + "\r", end="", flush=True)
 
 
 def clear_screen() -> None:
@@ -210,9 +213,15 @@ def panel(
 
 def dm_speech(text: str, label: str = "DUNGEON MASTER", width: int = STANDARD_PANEL_WIDTH + 2) -> None:
     """Renders DM prose cleanly word-wrapped inside an atmospheric story quote block."""
-    top_prefix = f"  ╔═ 🎭 {label} "
+    lbl_clean = str(label or "DUNGEON MASTER").strip()
+    if lbl_clean and ord(lbl_clean[0]) > 127:
+        top_prefix = f"  ╔═ {lbl_clean} "
+    else:
+        top_prefix = f"  ╔═ 🎭 {lbl_clean} "
+    clean_text = re.sub(r"\*\*([^*]+)\*\*", r"\1", str(text or ""))
+    clean_text = re.sub(r"(?<!\w)\*([^*\n]+)\*(?!\w)", r"\1", clean_text)
     outer_w = max(width, visible_len(top_prefix) + 4)
-    wrapped = wrap_lines(text, width=outer_w - 6)
+    wrapped = wrap_lines(clean_text, width=outer_w - 6)
     top_fill = max(4, outer_w - visible_len(top_prefix))
     print()
     print(c(top_prefix, "amber", "bold") + c("═" * top_fill, "amber"))

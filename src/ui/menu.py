@@ -27,11 +27,31 @@ def _load_save_preview(save_path: str = "data/active/campaign_active.json") -> s
         hero = party[0]
         gs = data.get("global_state") or {}
         phase = str(gs.get("current_phase") or "HUB").upper()
-        qid = gs.get("current_quest_id") or ""
-        loc = f" · Quest: {qid}" if qid and qid != "hub" else " · Guildhall"
+        qid = str(gs.get("current_quest_id") or "")
+        loc_name = "Guildhall"
+        if qid and qid != "hub":
+            loc_name = qid
+            try:
+                from src.logic.campaign_arcs import CAMPAIGN_CHAPTERS
+                from src.services.quest_loader import QuestLoader
+                ch = next((c_item for c_item in CAMPAIGN_CHAPTERS if c_item["id"] == qid), None)
+                if ch:
+                    loc_name = ch["name"]
+                else:
+                    qd = QuestLoader.load_quest(qid)
+                    if qd and qd.get("name"):
+                        loc_name = qd["name"]
+            except Exception:
+                pass
+            if len(loc_name) > 9:
+                loc_name = loc_name[:8] + "…"
+        loc = f" · {loc_name}"
+        hero_name = str(hero.get("name", "Hero") or "Hero")
+        if len(hero_name) > 10:
+            hero_name = hero_name[:9] + "…"
         return c(
-            f"{hero.get('name', 'Hero')} [Lv.{hero.get('level', 1)} {hero.get('role', '?')}] "
-            f"{hero.get('hp', '?')}/{hero.get('max_hp', '?')} HP · {hero.get('gold', 0)}g · {phase}{loc}",
+            f"{hero_name} [Lv.{hero.get('level', 1)} {hero.get('role', '?')}] "
+            f"{hero.get('hp', '?')}/{hero.get('max_hp', '?')}HP · {hero.get('gold', 0)}g · {phase}{loc}",
             "cyan",
         )
     except Exception:
@@ -41,12 +61,17 @@ def _load_save_preview(save_path: str = "data/active/campaign_active.json") -> s
 def main_menu() -> str:
     clear_screen()
     save_summary = _load_save_preview()
+    has_save = os.path.exists("data/active/campaign_active.json")
     lines = [
         f"{c('[1]', 'gold', 'bold')} Start New Campaign   {c('(Hero -> World -> Prologue -> Guild)', 'slate')}",
-        f"{c('[2]', 'gold', 'bold')} Continue Campaign    {save_summary}",
+        f"{c('[2]', 'gold', 'bold')} Continue Campaign    {'' if has_save else save_summary}",
+    ]
+    if has_save:
+        lines.append(f"  {c('↳', 'slate')} {save_summary}")
+    lines.extend([
         f"{c('[3]', 'gold', 'bold')} Quick Battle         {c('(Skip straight into combat sandbox)', 'slate')}",
         f"{c('[4]', 'gold', 'bold')} Exit",
-    ]
+    ])
     print()
     print(panel("🏰 MAIN MENU", lines, width=STANDARD_PANEL_WIDTH, tone="gold"))
 
@@ -63,7 +88,8 @@ def main_menu() -> str:
 def recap_menu() -> bool:
     save_summary = _load_save_preview()
     lines = [
-        f"Active Save: {save_summary}",
+        f"Active Save:",
+        f"  {save_summary}",
         "Would you like the Dungeon Master to summarize your journey so far?",
     ]
     print()

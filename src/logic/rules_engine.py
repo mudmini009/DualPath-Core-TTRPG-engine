@@ -472,7 +472,7 @@ class RulesEngine:
                     sp['message'] = f"Empowered Arcane Blast misses {target.name} (rolled {sp.get('total', 0)} vs AC {target.ac})."
             return sp
 
-        if ab_key in ("power strike", "action surge", "backstab", "assassinate", "quick slash"):
+        if ab_key in ("power strike", "action surge", "backstab", "assassinate", "quick slash", "smite"):
             if getattr(user, "zone", Zone.NEAR) != getattr(target, "zone", Zone.NEAR):
                 return {
                     'is_hit': False,
@@ -516,6 +516,22 @@ class RulesEngine:
             return {'is_hit': True, 'message': f"Hunter's Mend restores {actual} HP to {target.name}!"}
 
         # Unlocked & Starter Single-Target Offensive Skills
+        if ab_key == "smite":
+            res = RulesEngine.resolve_attack(user, target, attack_type="melee", ability_name="Smite")
+            if res.get("range_failed"):
+                return res
+            if res.get("is_hit"):
+                crit_txt = " CRITICAL!" if res.get("is_crit") else ""
+                res["message"] = (
+                    f"Divine Smite strikes {target.name} for {res.get('damage', 0)} damage!{crit_txt}"
+                    f" ({target.name}: {target.hp}/{target.max_hp} HP)"
+                )
+            else:
+                res["message"] = (
+                    f"Divine Smite misses {target.name} (rolled {res.get('total', 0)} vs AC {target.ac}). Charge refunded."
+                )
+                res["refund_charge"] = True
+            return res
         if ab_key == "quick slash":
             return RulesEngine._apply_damage_ability(user, target, "1d8", Stat.PHYS, atk_bonus, "Quick Slash", extra_dmg=2)
         if ab_key == "aimed shot":

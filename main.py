@@ -2,6 +2,12 @@ import sys
 import os
 import time
 import shutil
+import tempfile
+import warnings
+
+# Suppress noisy third-party deprecation warnings before importing Gemini clients
+warnings.filterwarnings("ignore", category=FutureWarning, module=r"google\..*")
+warnings.filterwarnings("ignore", category=FutureWarning, message=r".*google\.generativeai.*")
 
 # Ensure we can import from src
 sys.path.append(os.getcwd())
@@ -15,14 +21,14 @@ from src.engine.game_loop import (
 from src.engine.startup import run_startup, ACTIVE_FILE
 from src.models.character import Condition, Zone
 from src.services.data_manager import DataManager
-from src.ui.theme import c, clear_screen, panel
+from src.ui.theme import STANDARD_PANEL_WIDTH, c, clear_screen, panel
 
 BANNER = r"""
-  ___ _____   ___  _   _ _  _  ___ ___ ___  _  _   __  __   _   ___ _____ ___ ___ 
- /_\ |_   _| |   \| | | | \| |/ __| __/ _ \| \| | |  \/  | /_\ / __|_   _| __| _ \
-/ _ \  | |   | |) | |_| | .` | (_ | _| (_) | .` | | |\/| |/ _ \\__ \ | | | _||   /
-/_/ \_\|_|   |___/ \___/|_|\_|\___|___\___/|_|\_| |_|  |_/_/ \_\___/ |_| |___|_|_\
-                AI DUNGEON MASTER (PHASE 3: MAIN PRODUCTION)
+  _   ___  ___  _   _ _  _  ___ ___ ___  _  _   __  __   _   ___ _____ ___
+ /_\ |_ _||   \| | | | \| |/ __| __/ _ \| \| | |  \/  | /_\ / __|_   _| __|
+/ _ \ | | | |) | |_| | .` | (_ | _| (_) | .` | | |\/| |/ _ \\__ \ | | | _|
+/_/ \_\___||___/\___/|_|\_|\___|___\___/|_|\_| |_|  |_/_/ \_\___/ |_| |___|
+                 AI DUNGEON MASTER · DualPath-Core Engine
 """
 
 
@@ -39,7 +45,7 @@ def check_api_setup():
                 c("It looks like you don't have a Gemini API key set up.", "amber"),
                 c("Get one for free at: https://aistudio.google.com/app/apikey", "cyan"),
             ],
-            width=66,
+            width=STANDARD_PANEL_WIDTH,
             tone="amber",
         ))
         
@@ -76,29 +82,19 @@ def main():
 
         # 2. Route based on selected mode
         if mode == "quick_battle":
-            # Quick Battle: bypass Hub, drop directly into combat (dev shortcut)
-            print(f"\n  {c('🔥 [QUICK BATTLE] Launching direct combat...', 'amber', 'bold')}")
-            ensure_quick_battle_enemies(data_path=ACTIVE_FILE)
-            result = start_combat_loop(data_path=ACTIVE_FILE)
-            if result == "DEFEAT":
-                # Recover save state so choosing 'Continue' later never resumes at 0 HP / UNCONSCIOUS
-                try:
-                    qb_dm = DataManager(ACTIVE_FILE)
-                    qb_party, _, qb_cm, qb_sm, qb_gs = qb_dm.load_game()
-                    if qb_party:
-                        for p in qb_party:
-                            p.hp = max(1, int(p.max_hp) // 2)
-                            p.condition = Condition.NORMAL
-                            p.zone = Zone.NEAR
-                            p.used_last_stand = False
-                            p.reset_turn()
-                        qb_gs["current_phase"] = "HUB"
-                        qb_gs["current_quest_id"] = "hub"
-                        qb_gs["current_node_id"] = "hub_main"
-                        qb_gs["is_in_combat"] = False
-                        qb_dm.save_game(qb_party, [], combat_memory=qb_cm, story_memory=qb_sm, global_state=qb_gs)
-                except Exception:
-                    pass
+            # Quick Battle: isolated sandbox copy so ACTIVE_FILE campaign save is NEVER overwritten
+            print(f"\n  {c('🔥 [QUICK BATTLE] Launching direct combat sandbox...', 'amber', 'bold')}")
+            with tempfile.TemporaryDirectory() as qb_dir:
+                qb_path = os.path.join(qb_dir, "quick_battle.json")
+                while True:
+                    shutil.copy2(ACTIVE_FILE, qb_path)
+                    ensure_quick_battle_enemies(data_path=qb_path)
+                    result = start_combat_loop(data_path=qb_path)
+                    if result == "RESTART":
+                        print(f"\n  {c('🔄 Resetting Quick Battle...', 'amber')}")
+                        time.sleep(0.5)
+                        continue
+                    break
         elif mode == "continue":
             # Resume exact saved phase (HUB / EXPLORATION / COMBAT)
             result = resume_from_save(data_path=ACTIVE_FILE)
