@@ -593,6 +593,7 @@ class DungeonGenerator:
         quest_data: dict,
         require_bidirectional: bool = True,
         valid_bestiary_tags: Optional[Set[str]] = None,
+        require_uncleared_combats: bool = True,
     ) -> List[str]:
         """
         Formally verifies schema integrity, bidirectional navigation, enemy validity,
@@ -649,6 +650,8 @@ class DungeonGenerator:
                 has_boss = True
 
             if etype in ("combat", "boss"):
+                if require_uncleared_combats and node.get("cleared") is True:
+                    errors.append(f"{prefix}: combat/boss node must not start pre-cleared")
                 arch = node.get("enemy_archetype")
                 if arch and arch not in valid_archetypes:
                     errors.append(f"{prefix}: invalid enemy_archetype '{arch}'")
@@ -688,8 +691,11 @@ class DungeonGenerator:
                                 encounter_names.add(ex_name)
 
             if etype == "puzzle":
+                obs = str(node.get("puzzle_obstacle") or "").strip()
+                if not obs:
+                    errors.append(f"{prefix}: puzzle node missing non-empty 'puzzle_obstacle'")
                 dc = node.get("puzzle_base_dc")
-                if dc is not None and (not isinstance(dc, int) or dc < 5 or dc > 20):
+                if dc is None or isinstance(dc, bool) or not isinstance(dc, int) or dc < 5 or dc > 20:
                     errors.append(f"{prefix}: puzzle_base_dc '{dc}' out of bounds [5..20]")
 
             trap = node.get("trap")
@@ -699,10 +705,21 @@ class DungeonGenerator:
                 else:
                     s_stat = str(trap.get("save_stat", "PHYS")).upper()
                     s_dc = trap.get("save_dc", 12)
+                    d_dc = trap.get("detect_dc", 12)
+                    arm_dc = trap.get("disarm_dc", 12)
+                    dmg_expr = str(trap.get("damage_dice", "1d6+1") or "")
                     if s_stat not in ("PHYS", "MENT", "SOC"):
                         errors.append(f"{prefix}: invalid trap save_stat '{s_stat}'")
-                    if not isinstance(s_dc, int) or s_dc < 5 or s_dc > 25:
-                        errors.append(f"{prefix}: trap save_dc '{s_dc}' out of bounds [5..25]")
+                    for dc_lbl, dc_val in (("save_dc", s_dc), ("detect_dc", d_dc), ("disarm_dc", arm_dc)):
+                        if isinstance(dc_val, bool) or not isinstance(dc_val, int) or dc_val < 5 or dc_val > 25:
+                            errors.append(f"{prefix}: trap {dc_lbl} '{dc_val}' out of bounds [5..25]")
+                    try:
+                        from src.logic.dice_roller import roll as _roll_dice
+                        r_chk = _roll_dice(dmg_expr)
+                        if not dmg_expr.strip() or not isinstance(r_chk.get("total"), int):
+                            errors.append(f"{prefix}: invalid trap damage_dice '{dmg_expr}'")
+                    except Exception:
+                        errors.append(f"{prefix}: invalid trap damage_dice '{dmg_expr}'")
 
             interactables = node.get("interactables")
             if interactables is not None:
@@ -712,8 +729,21 @@ class DungeonGenerator:
                     for o_idx, obj in enumerate(interactables):
                         if not isinstance(obj, dict):
                             errors.append(f"{prefix}: interactables[{o_idx}] must be a dict")
-                        elif obj.get("kind") not in ("chest", "shrine"):
-                            errors.append(f"{prefix}: invalid interactable kind '{obj.get('kind')}'")
+                            continue
+                        okind = obj.get("kind")
+                        if okind not in ("chest", "shrine"):
+                            errors.append(f"{prefix}: invalid interactable kind '{okind}'")
+                        elif okind == "chest":
+                            for dc_lbl in ("lock_dc", "force_dc"):
+                                c_dc = obj.get(dc_lbl, 12)
+                                if isinstance(c_dc, bool) or not isinstance(c_dc, int) or c_dc < 5 or c_dc > 25:
+                                    errors.append(f"{prefix}: chest {dc_lbl} '{c_dc}' out of bounds [5..25]")
+                        elif okind == "shrine":
+                            sh_dc = obj.get("dc", 10)
+                            if isinstance(sh_dc, bool) or not isinstance(sh_dc, int) or sh_dc < 5 or sh_dc > 20:
+                                errors.append(f"{prefix}: shrine dc '{sh_dc}' out of bounds [5..20]")
+                            if not isinstance(obj.get("buffs", {}), dict):
+                                errors.append(f"{prefix}: shrine buffs must be a dict")
 
             connected = node.get("connected_to", [])
             if not isinstance(connected, list):

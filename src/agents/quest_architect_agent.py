@@ -6,6 +6,7 @@ Uses the Arbiter model (low temp) for structured output reliability.
 Python validates the schema before returning.
 """
 import json
+import re
 from typing import List, Dict, Any, Optional
 from src.agents.base import BaseLLMProvider
 from src.logic.dungeon_generator import normalize_difficulty
@@ -140,23 +141,31 @@ quest_id:burned_chapel|name:The Burned Chapel|description:Strange lights flicker
 
                 # Validate each quest entry
                 validated = []
-                for q in quests:
+                for idx, q in enumerate(quests, 1):
                     if not all(k in q for k in ("quest_id", "name", "description", "enemy_tags", "num_nodes")):
                         continue
-                    # Sanitize quest_id
-                    q["quest_id"] = str(q["quest_id"]).lower().replace(" ", "_").replace("-", "_")
+                    # Strict path-safe slug for quest_id (prevents ../ traversal)
+                    raw_qid = re.sub(r"[^a-z0-9_]", "_", str(q["quest_id"]).lower())
+                    raw_qid = re.sub(r"_+", "_", raw_qid).strip("_")
+                    if not raw_qid or raw_qid.startswith("_"):
+                        raw_qid = f"quest_{idx}"
+                    q["quest_id"] = raw_qid
                     # Enforce enemy_tags against bestiary
                     if not isinstance(q["enemy_tags"], list):
                         q["enemy_tags"] = [str(q["enemy_tags"])]
                     q["enemy_tags"] = [t for t in q["enemy_tags"] if t in bestiary_tags]
                     if not q["enemy_tags"]:
                         q["enemy_tags"] = [bestiary_tags[0]]  # fallback to first tag
-                    # Clamp num_nodes
-                    q["num_nodes"] = max(3, min(10, int(q.get("num_nodes", 4))))
+                    # Clamp num_nodes safely per entry without aborting the batch
+                    try:
+                        parsed_nodes = int(q.get("num_nodes", 4))
+                    except (ValueError, TypeError):
+                        parsed_nodes = 4
+                    q["num_nodes"] = max(3, min(10, parsed_nodes))
                     # Normalize difficulty tier
                     q["difficulty"] = normalize_difficulty(q.get("difficulty", "normal"))
                     # Set theme default
-                    if "theme" not in q:
+                    if "theme" not in q or not q["theme"]:
                         q["theme"] = "adventure"
                     validated.append(q)
 

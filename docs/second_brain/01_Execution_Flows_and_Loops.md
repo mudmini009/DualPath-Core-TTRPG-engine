@@ -31,7 +31,7 @@ flowchart LR
 - **`startup.py` Hybrid "Skeleton-and-Flesh" Creation ([startup.py](../../src/engine/startup.py#L25-L102)):**
   - During custom character creation (`_generate_custom_character`), the LLM supplies narrative flesh (`archetype_tag`, suggested `name`, `dynamic_title`, `lore`, `stat_justification`, `flavor_trinkets`) with a terminal `[1] Accept / [2] Reroll / [3] Refine` preview loop.
   - `_load_archetype_math(archetype)` loads fixed numbers from [data/premade/characters/](../../data/premade/characters) or falls back to `HARDCODED_ARCHETYPES` (`fighter`, `mage`, `rogue`, `cleric`, `ranger`, `paladin`). The LLM can **never** choose HP, AC, stats, or ability charges.
-  - Note: Only `fighter`, `mage`, `cleric`, and `paladin` currently have premade JSON templates; `rogue` and `ranger` fall back to `HARDCODED_ARCHETYPES`.
+  - All six classes ship premade JSON templates (`fighter`, `mage`, `cleric`, `paladin`, `rogue`, `ranger`); `HARDCODED_ARCHETYPES` mirrors them as a fallback (Rogue/Ranger: `17 HP`, `AC 14`, `Quick Slash` / `Aimed Shot`).
 - **Save Files Initialized ([startup.py](../../src/engine/startup.py#L14-L19)):**
   - `ACTIVE_FILE`: [data/active/campaign_active.json](../../data/active/campaign_active.json)
   - `LOG_FILE`: [data/active/campaign_log.txt](../../data/active/campaign_log.txt)

@@ -56,14 +56,12 @@ CRITICAL: Output exactly 1 line. No JSON. No line breaks. Replace any commas ins
             if raw.startswith("```"): raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
             data = TOONConverter.decode(raw)
 
-            if "archetype_tag" not in data: data["archetype_tag"] = "fighter"
-            if "name" not in data: data["name"] = "Hero"
-            if "dynamic_title" not in data: data["dynamic_title"] = ""
-            if "lore" not in data: data["lore"] = "A brave adventurer seeking glory."
-            if "stat_justification" not in data: data["stat_justification"] = "A well-rounded warrior."
-            if "flavor_trinkets" not in data: data["flavor_trinkets"] = ""
-
-            data["archetype_tag"] = data["archetype_tag"].lower().strip()
+            data["archetype_tag"] = str(data.get("archetype_tag") or "fighter").lower().strip()
+            data["name"] = str(data.get("name") or "Hero").strip() or "Hero"
+            data["dynamic_title"] = str(data.get("dynamic_title") or "").strip()
+            data["lore"] = str(data.get("lore") or "A brave adventurer seeking glory.").strip()
+            data["stat_justification"] = str(data.get("stat_justification") or "A well-rounded warrior.").strip()
+            data["flavor_trinkets"] = str(data.get("flavor_trinkets") or "").strip()
             return data
 
         except Exception:

@@ -1,5 +1,6 @@
 import os
 import glob
+import re
 import time
 from src.ui.menu import main_menu, recap_menu
 from src.ui.character_sheet import (
@@ -37,10 +38,10 @@ HARDCODED_ARCHETYPES = {
         "abilities": [{"name": "Spells", "recharge_type": "long_rest", "max_uses": 2, "current_uses": 2}],
     },
     "rogue": {
-        "hp": 15, "max_hp": 15, "ac": 14,
+        "hp": 17, "max_hp": 17, "ac": 14,
         "stats": {Stat.PHYS: 2, Stat.MENT: 1, Stat.SOC: 1},
-        "inventory": ["Smoke Bomb", "Twin Daggers"],
-        "abilities": [],
+        "inventory": ["Healing Potion", "Smoke Bomb", "Twin Daggers"],
+        "abilities": [{"name": "Quick Slash", "recharge_type": "short_rest", "max_uses": 2, "current_uses": 2}],
     },
     "cleric": {
         "hp": 18, "max_hp": 18, "ac": 18,
@@ -49,10 +50,10 @@ HARDCODED_ARCHETYPES = {
         "abilities": [{"name": "Pray", "recharge_type": "short_rest", "max_uses": 99, "current_uses": 99}],
     },
     "ranger": {
-        "hp": 16, "max_hp": 16, "ac": 14,
+        "hp": 17, "max_hp": 17, "ac": 14,
         "stats": {Stat.PHYS: 2, Stat.MENT: 1, Stat.SOC: 0},
         "inventory": ["Healing Potion", "Longbow"],
-        "abilities": [],
+        "abilities": [{"name": "Aimed Shot", "recharge_type": "short_rest", "max_uses": 2, "current_uses": 2}],
     },
     "paladin": {
         "hp": 20, "max_hp": 20, "ac": 16,
@@ -135,7 +136,7 @@ def _select_premade_character() -> tuple:
         choice = input(f"  {c('Choose a class (number):', 'gold')} ").strip()
         if choice == "0":
             return None, "fighter"
-        if not choice.isdigit() or not (1 <= int(choice) <= len(files)):
+        if not (choice.isascii() and choice.isdigit()) or not (1 <= int(choice) <= len(files)):
             continue
 
         selected_file = files[int(choice) - 1]
@@ -185,7 +186,7 @@ def _generate_custom_character(llm_service: LLMService) -> tuple:
     while True:
         print(f"\n   {c('✦ Consulting the Fates...', 'cyan')}")
         profile = llm_service.generate_narrative_profile(bio, edit_instructions)
-        archetype = profile.get("archetype_tag", "fighter")
+        archetype = str(profile.get("archetype_tag") or "fighter").lower().strip()
 
         # Fallback if archetype doesn't have a template
         if archetype not in HARDCODED_ARCHETYPES and not os.path.exists(f"{PREMADE_CHAR_DIR}/{archetype}.json"):
@@ -193,9 +194,9 @@ def _generate_custom_character(llm_service: LLMService) -> tuple:
 
         math = _load_archetype_math(archetype)
 
-        # Parse flavor trinkets
+        # Parse flavor trinkets cleanly whether LLM used commas or semicolons
         raw_trinkets = profile.get("flavor_trinkets", "")
-        trinkets = [t.strip() for t in raw_trinkets.split(",") if t.strip()] if raw_trinkets else []
+        trinkets = [t.strip() for t in re.split(r"[,;]+", str(raw_trinkets)) if t.strip()] if raw_trinkets else []
 
         render_character_sheet(
             name=profile.get("name", "Hero"),
@@ -292,7 +293,7 @@ def _select_premade_lore() -> str:
         choice = input(f"  {c('Choose world (number):', 'violet')} ").strip()
         if choice == "0":
             return ""
-        if not choice.isdigit() or not (1 <= int(choice) <= len(files)):
+        if not (choice.isascii() and choice.isdigit()) or not (1 <= int(choice) <= len(files)):
             continue
 
         selected = files[int(choice) - 1]
@@ -373,8 +374,6 @@ def _get_character_name(suggested_name: str = "") -> str:
 #  MAIN INITIALIZE NEW GAME
 # ─────────────────────────────────────────────────────────────
 def initialize_new_game(llm_service: LLMService) -> bool:
-    DataManager.clear_log()
-
     # ── STEP 0: CLEAN UP OLD GENERATED QUESTS ─────────────────
     # Remove any generated quest files from previous playthroughs
     # so the board starts fresh. Protected files are preserved.
@@ -528,6 +527,7 @@ def initialize_new_game(llm_service: LLMService) -> bool:
         "prologue_summary": prologue_text,
     }
     # Store prologue in global_state (pinned permanently) AND initial story_memory entry.
+    DataManager.clear_log()
     bootstrap_memory = deque([f"[PROLOGUE] {prologue_text}"], maxlen=max_story)
     DataManager.append_to_log("[PROLOGUE]")
     DataManager.append_to_log(prologue_text.replace('\\n', '\n'))
@@ -541,12 +541,12 @@ def initialize_new_game(llm_service: LLMService) -> bool:
     print()
     print(c("  ╔═ 📜 STEP 3/3 — THE JOURNEY BEGINS ", "gold", "bold") + c("═" * 31, "gold"))
     if cinematic:
-        wrapped_p = "\n".join("  " + ln for ln in wrap_lines(formatted_prologue, width=64))
+        wrapped_p = "\n".join(c("  ║ ", "gold") + c(ln, "white") for ln in wrap_lines(formatted_prologue, width=64))
         print_slow(wrapped_p, delay=0.005, cinematic=True)
     else:
         for ln in wrap_lines(formatted_prologue, width=64):
             print(c("  ║ ", "gold") + c(ln, "white"))
-    print(c("  ╚" + "═" * 66, "gold"))
+    print(c("  ╚" + "═" * 67, "gold"))
     print()
     input(f"  {c('[Press ENTER to step into the Adventurer\'s Guild]', 'emerald', 'bold')}")
     return True
@@ -586,10 +586,10 @@ def run_continue_flow(llm_service: LLMService) -> bool:
             clear_screen()
             if cinematic := _load_cinematic_setting():
                 print()
-                print(c("  ╔═ 📜 PREVIOUSLY ON YOUR ADVENTURE ", "gold", "bold") + c("═" * 33, "gold"))
-                wrapped_r = "\n".join("  " + ln for ln in wrap_lines(recap_text, width=64))
+                print(c("  ╔═ 📜 PREVIOUSLY ON YOUR ADVENTURE ", "gold", "bold") + c("═" * 31, "gold"))
+                wrapped_r = "\n".join(c("  ║ ", "gold") + c(ln, "white") for ln in wrap_lines(recap_text, width=64))
                 print_slow(wrapped_r, delay=0.005, cinematic=True)
-                print(c("  ╚" + "═" * 66, "gold"))
+                print(c("  ╚" + "═" * 67, "gold"))
                 print()
             else:
                 dm_speech(recap_text, label="PREVIOUSLY ON YOUR ADVENTURE")

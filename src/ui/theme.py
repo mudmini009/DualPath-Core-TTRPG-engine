@@ -168,12 +168,15 @@ def panel(
 
 def dm_speech(text: str, label: str = "DUNGEON MASTER", width: int = 68) -> None:
     """Renders DM prose cleanly word-wrapped inside an atmospheric story quote block."""
-    wrapped = wrap_lines(text, width=width - 4)
+    outer_w = max(width, visible_len(label) + 12)
+    wrapped = wrap_lines(text, width=outer_w - 4)
+    top_prefix = f"  ╔═ 🎭 {label} "
+    top_fill = max(4, outer_w - visible_len(top_prefix))
     print()
-    print(c(f"  ╔═ 🎭 {label} ", "amber", "bold") + c("═" * max(8, width - visible_len(label) - 9), "amber"))
+    print(c(top_prefix, "amber", "bold") + c("═" * top_fill, "amber"))
     for line in wrapped:
         print(c("  ║ ", "amber") + c(line, "white"))
-    print(c("  ╚" + "═" * (width - 2), "amber"))
+    print(c("  ╚" + "═" * (outer_w - 3), "amber"))
     print()
 
 

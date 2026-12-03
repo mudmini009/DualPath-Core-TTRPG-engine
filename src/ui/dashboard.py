@@ -2,7 +2,7 @@
 from typing import List
 from src.models.character import Character, Stat, Condition, Zone
 from src.logic.dungeon_objects import format_temp_buffs
-from src.ui.theme import c, hp_bar, pad_right, zone_badge, panel
+from src.ui.theme import c, hp_bar, pad_right, zone_badge, panel, wrap_lines
 
 
 def _distance_label(player_zone: Zone, enemy_zone: Zone) -> str:
@@ -17,6 +17,8 @@ def _distance_label(player_zone: Zone, enemy_zone: Zone) -> str:
 
 def render_dashboard(party: List[Character], enemies: List[Character]):
     """Renders hero vitals, 3-zone battlefield strip, and short-ID enemy roster."""
+    if not party:
+        return
     player = next(
         (p for p in party if p.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]),
         party[0],
@@ -59,7 +61,9 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
     if getattr(player, "abilities", None):
         ab_str = " | ".join(f"{a.name} ({a.current_uses}/{a.max_uses})" for a in player.abilities)
         lines.append(f"   ✨ Abilities: [{c(ab_str, 'violet')}]")
-    lines.append(f"   🎒 Bag: [{inventory}]")
+    for idx, b_ln in enumerate(wrap_lines(f"Bag: [{inventory}]", width=70)):
+        prefix = "   🎒 " if idx == 0 else "      "
+        lines.append(f"{prefix}{b_ln}")
     lines.append("---")
 
     # Visual 3-zone strip
@@ -86,8 +90,9 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
             cond_tag = f" {c(e.condition.name, 'amber', 'bold')}" if e.condition != Condition.NORMAL else ""
             rng_tag = _distance_label(player.zone, e.zone) if e.condition != Condition.UNCONSCIOUS else c("Down", "slate")
             id_label = c(f"[{e.id}]", "cyan", "bold")
+            disp_name = (e.name[:21] + "…") if len(e.name) > 22 else e.name
             lines.append(
-                f"   {status_icon} {id_label} {pad_right(e.name, 22)} {e_bar} {health_status:<10} {pad_right(zone_badge(e.zone.name), 7)} {rng_tag}{cond_tag}"
+                f"   {status_icon} {id_label} {pad_right(disp_name, 22)} {e_bar} {health_status:<10} {pad_right(zone_badge(e.zone.name), 7)} {rng_tag}{cond_tag}"
             )
 
     lines.append("---")

@@ -11,6 +11,7 @@ Exported:
   - render_world_lore_preview()
 """
 import time
+from typing import List, Optional
 from src.models.character import Stat
 from src.ui.theme import c, hp_bar, panel, wrap_lines, clear_screen as _clear_screen
 
@@ -62,7 +63,7 @@ def render_character_sheet(
     title: str = "",
     lore: str = "",
     stat_justification: str = "",
-    flavor_trinkets: list = [],
+    flavor_trinkets: Optional[List[str]] = None,
 ):
     """Renders a framed D&D-style Character Sheet to the terminal."""
     clear_screen()
@@ -89,24 +90,31 @@ def render_character_sheet(
             if isinstance(a, dict) else str(a)
             for a in abilities
         )
-        lines.append(f"Skills : {c(ab_names, 'violet')}")
+        for idx, ab_ln in enumerate(wrap_lines(ab_names, width=54)):
+            lbl = "Skills : " if idx == 0 else "         "
+            lines.append(f"{lbl}{c(ab_ln, 'violet')}")
 
     if stat_justification:
         lines.append("---")
         lines.append(c("✦ Destiny:", "gold", "bold"))
-        for line in _word_wrap(stat_justification, 60):
+        for line in wrap_lines(stat_justification, width=60):
             lines.append(f"  {line}")
 
     lines.append("---")
     gear = ", ".join(math.get("inventory", [])) or "None"
-    lines.append(f"{c('🎒 Gear    :', 'cyan')} {gear}")
+    for idx, g_ln in enumerate(wrap_lines(gear, width=52)):
+        lbl = f"{c('🎒 Gear    :', 'cyan')} " if idx == 0 else "             "
+        lines.append(f"{lbl}{g_ln}")
     if flavor_trinkets:
-        lines.append(f"{c('🪶 Trinkets:', 'cyan')} {', '.join(flavor_trinkets)}")
+        tr_str = ", ".join(flavor_trinkets)
+        for idx, t_ln in enumerate(wrap_lines(tr_str, width=52)):
+            lbl = f"{c('🪶 Trinkets:', 'cyan')} " if idx == 0 else "             "
+            lines.append(f"{lbl}{t_ln}")
 
     if lore:
         lines.append("---")
         lines.append(c("📖 Backstory:", "amber", "bold"))
-        for line in _word_wrap(lore, 60):
+        for line in wrap_lines(lore, width=60):
             lines.append(f"  {line}")
 
     print()
@@ -126,20 +134,3 @@ def render_world_lore_preview(lore_text: str):
     ]
     print()
     print(panel("🌍 WORLD LORE PREVIEW", styled, width=68, tone="violet"))
-
-
-# ─────────────────────────────────────────────────────────────
-#  Internal Helpers
-# ─────────────────────────────────────────────────────────────
-def _word_wrap(text: str, width: int) -> list:
-    words = text.split()
-    lines, line = [], ""
-    for w in words:
-        if len(line) + len(w) + 1 <= width:
-            line = (line + " " + w).strip()
-        else:
-            lines.append(line)
-            line = w
-    if line:
-        lines.append(line)
-    return lines

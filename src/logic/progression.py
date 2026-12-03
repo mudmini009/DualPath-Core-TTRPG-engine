@@ -46,6 +46,8 @@ QUEST_BOUNTIES: Dict[str, Dict[str, int]] = {
 }
 
 OFFENSIVE_ABILITIES = {
+    "quick slash",
+    "aimed shot",
     "power strike",
     "action surge",
     "judgment",
@@ -71,6 +73,8 @@ CLASS_PROGRESSION: Dict[str, Dict[str, Any]] = {
             2: {"action": "unlock", "name": "Power Strike", "recharge_type": "short_rest", "max_uses": 2},
             3: {"action": "upgrade", "name": "Second Wind", "add_uses": 1},
             5: {"action": "unlock", "name": "Action Surge", "recharge_type": "long_rest", "max_uses": 1},
+            7: {"action": "upgrade", "name": "Power Strike", "add_uses": 1},
+            9: {"action": "upgrade", "name": "Action Surge", "add_uses": 1},
         },
     },
     "paladin": {
@@ -83,6 +87,8 @@ CLASS_PROGRESSION: Dict[str, Dict[str, Any]] = {
             2: {"action": "unlock", "name": "Sacred Shield", "recharge_type": "short_rest", "max_uses": 2},
             3: {"action": "upgrade", "name": "Smite", "add_uses": 1},
             5: {"action": "unlock", "name": "Judgment", "recharge_type": "long_rest", "max_uses": 1},
+            7: {"action": "upgrade", "name": "Lay on Hands", "add_uses": 1},
+            9: {"action": "upgrade", "name": "Judgment", "add_uses": 1},
         },
     },
     "mage": {
@@ -95,6 +101,8 @@ CLASS_PROGRESSION: Dict[str, Dict[str, Any]] = {
             2: {"action": "unlock", "name": "Arcane Surge", "recharge_type": "short_rest", "max_uses": 2},
             3: {"action": "upgrade", "name": "Spells", "add_uses": 1},
             5: {"action": "unlock", "name": "Meteor Shard", "recharge_type": "long_rest", "max_uses": 1},
+            7: {"action": "upgrade", "name": "Spells", "add_uses": 1},
+            9: {"action": "upgrade", "name": "Meteor Shard", "add_uses": 1},
         },
     },
     "cleric": {
@@ -107,6 +115,8 @@ CLASS_PROGRESSION: Dict[str, Dict[str, Any]] = {
             2: {"action": "unlock", "name": "Radiant Burst", "recharge_type": "short_rest", "max_uses": 2},
             3: {"action": "unlock", "name": "Sanctuary Heal", "recharge_type": "short_rest", "max_uses": 2},
             5: {"action": "unlock", "name": "Divine Wrath", "recharge_type": "long_rest", "max_uses": 1},
+            7: {"action": "upgrade", "name": "Radiant Burst", "add_uses": 1},
+            9: {"action": "upgrade", "name": "Divine Wrath", "add_uses": 1},
         },
     },
     "rogue": {
@@ -119,6 +129,8 @@ CLASS_PROGRESSION: Dict[str, Dict[str, Any]] = {
             2: {"action": "unlock", "name": "Backstab", "recharge_type": "short_rest", "max_uses": 2},
             3: {"action": "unlock", "name": "Shadowstep", "recharge_type": "short_rest", "max_uses": 2},
             5: {"action": "unlock", "name": "Assassinate", "recharge_type": "long_rest", "max_uses": 1},
+            7: {"action": "upgrade", "name": "Backstab", "add_uses": 1},
+            9: {"action": "upgrade", "name": "Assassinate", "add_uses": 1},
         },
     },
     "ranger": {
@@ -131,6 +143,8 @@ CLASS_PROGRESSION: Dict[str, Dict[str, Any]] = {
             2: {"action": "unlock", "name": "Volley", "recharge_type": "short_rest", "max_uses": 2},
             3: {"action": "unlock", "name": "Hunter's Mend", "recharge_type": "short_rest", "max_uses": 2},
             5: {"action": "unlock", "name": "Rain of Arrows", "recharge_type": "long_rest", "max_uses": 1},
+            7: {"action": "upgrade", "name": "Volley", "add_uses": 1},
+            9: {"action": "upgrade", "name": "Rain of Arrows", "add_uses": 1},
         },
     },
 }

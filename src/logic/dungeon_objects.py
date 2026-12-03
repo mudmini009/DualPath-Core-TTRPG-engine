@@ -213,8 +213,10 @@ def check_trap_on_entry(player: Character, node: dict) -> Optional[Dict[str, Any
         return None
 
     ment = player.stats.get(Stat.MENT, 0)
+    is_scout = str(getattr(player, "role", "") or "").strip().lower() in ("rogue", "ranger")
+    notice_bonus = (max(ment, player.stats.get(Stat.PHYS, 0)) + 1) if is_scout else ment
     detect_dc = max(5, min(25, int(trap.get("detect_dc", 12))))
-    spot = roll(f"1d20{ment:+}")
+    spot = roll(f"1d20{notice_bonus:+}")
     spotted = spot["is_critical"] or (not spot["is_fumble"] and spot["total"] >= detect_dc)
 
     trap["detected"] = True
@@ -339,8 +341,17 @@ def interact_chest(player: Character, chest: dict, mode: str = "pick") -> Dict[s
     else:
         ment_b = player.stats.get(Stat.MENT, 0)
         soc_b = player.stats.get(Stat.SOC, 0)
-        bonus = max(ment_b, soc_b)
-        stat_lbl = "MENT" if ment_b >= soc_b else "SOC"
+        is_rogue = str(getattr(player, "role", "") or "").strip().lower() == "rogue"
+        if is_rogue:
+            phys_b = player.stats.get(Stat.PHYS, 0)
+            bonus = max(phys_b, ment_b, soc_b)
+            if phys_b >= ment_b and phys_b >= soc_b:
+                stat_lbl = "PHYS"
+            else:
+                stat_lbl = "MENT" if ment_b >= soc_b else "SOC"
+        else:
+            bonus = max(ment_b, soc_b)
+            stat_lbl = "MENT" if ment_b >= soc_b else "SOC"
         dc = max(5, min(25, int(chest.get("lock_dc", 12))))
 
     r = roll(f"1d20{bonus:+}")
@@ -461,12 +472,17 @@ def interact_shrine(player: Character, shrine: dict) -> Dict[str, Any]:
         old_hp = player.hp
         player.hp = min(player.max_hp, player.hp + heal_amt)
         healed = player.hp - old_hp
+        cleansed = False
         if is_full and player.condition in (Condition.PRONE, Condition.BLINDED, Condition.RESTRAINED):
             player.condition = Condition.NORMAL
             applied_effects.append("Debuffs cleansed")
-        applied_effects.append(f"+{healed} HP")
+            cleansed = True
+        if healed > 0:
+            applied_effects.append(f"+{healed} HP")
+        elif not cleansed:
+            applied_effects.append("Already at full HP")
 
-    if shrine.get("restore_charge"):
+    if shrine.get("restore_charge") and is_full:
         depleted = [a for a in (getattr(player, "abilities", []) or []) if a.current_uses < a.max_uses]
         if depleted:
             depleted[0].current_uses += 1

@@ -110,7 +110,8 @@ valid_enemy_ids: e1:Goblin
 
 ### Decoder (`TOONConverter.decode(toon_string)`)
 Parses `1`-line LLM outputs from Routers, Arbiter, Character, Campaign, and Quest Agents:
-- Strips accidental ```` ```text ```` / ```` ``` ```` wrappers.
+- Strips accidental ```` ```text ```` / ```` ``` ```` wrappers, then keeps **only the first non-empty line** (a model cannot smuggle extra `key:value` lines past the parser).
+- Encoder fields pass through `_clean_field`, which strips ANSI escapes and newlines; merchant event `"broke"` is normalized to `"cannot_afford"`, and `convert_npc_context` includes `completed_chapters`.
 - Splits by `|`, splits each pair on the first `:`, lowercases keys, and strips quotes.
 - Coerces values: `null` / empty -> `None`, `true`/`false` -> `bool`, ASCII digits (`val.isascii() and val.isdigit()`, ignoring Unicode superscripts like `²`) -> `int`, `[a, b]` -> Python `list`.
 
@@ -126,7 +127,7 @@ Parses `1`-line LLM outputs from Routers, Arbiter, Character, Campaign, and Ques
 
 ### Atomic Parity (`save_game` + `flush_log`)
 - `DataManager.append_to_log()` and `append_phase_header()` buffer log lines in `DataManager._log_buffer`.
-- `save_game()`, `save_quest_state()`, and `delete_quest_state()` pre-serialize `json.dumps(data, indent=4)` in memory before opening [campaign_active.json](../../data/active/campaign_active.json) for writing (preventing partial-write truncation if serialization fails), then flush with `os.fsync(f.fileno())`. `save_game()` immediately calls `flush_log()` (also `os.fsync`-ed) to guarantee **100% atomic parity** with [campaign_log.txt](../../data/active/campaign_log.txt).
+- `save_game()`, `save_quest_state()`, and `delete_quest_state()` pre-serialize `json.dumps(data, indent=4)` in memory, then write via `DataManager._atomic_write_text()` (temp file in the same directory + `os.fsync` + `os.replace()`), so [campaign_active.json](../../data/active/campaign_active.json) is never left half-written. Malformed numeric fields in old saves are coerced safely on load. `save_game()` immediately calls `flush_log()` (also `os.fsync`-ed) to guarantee **100% atomic parity** with [campaign_log.txt](../../data/active/campaign_log.txt).
 - **Backward Compatibility:** `load_game()` injects missing `global_state` keys (`current_phase`, `current_quest_id`, `current_node_id`, `campaign_arc`) for legacy saves.
 
 ### Template-vs-Instance Quest Separation ([quest_loader.py](../../src/services/quest_loader.py))
@@ -147,6 +148,6 @@ Self-heals automatically in `DataManager.load_settings()` from [settings_backup.
 
 ### Data Directory Layout
 - **Bestiary ([data/config/bestiary.json](../../data/config/bestiary.json)):** Fixed stats/AC/inventory for legacy tags (`goblin`, `bandit`, `skeleton`, `wolf`, `cultist`, `goblin_ambusher`, `mine_boss`).
-- **Premade Characters ([data/premade/characters/](../../data/premade/characters)):** `fighter.json`, `mage.json`, `cleric.json`, `paladin.json` (plus `rogue` and `ranger` code templates in `startup.py`).
+- **Premade Characters ([data/premade/characters/](../../data/premade/characters)):** `fighter.json`, `mage.json`, `cleric.json`, `paladin.json`, `rogue.json`, `ranger.json` (mirrored by `HARDCODED_ARCHETYPES` in `startup.py`).
 - **Premade Lore ([data/premade/lore/](../../data/premade/lore)):** `classic_fantasy.txt`, `cyberpunk.txt`, `dark_fantasy.txt`, `thai_mythology.txt`.
 - **Quests ([data/quests/](../../data/quests)):** Node graphs (`entrance_node`, `nodes` with `node_id`, `name`, `base_description`, `connected_to`, `event_type`, `visited`, `cleared`, `grants_item`, `required_item`, `enemy_tag` / `enemy_archetype`, `puzzle_obstacle`, `puzzle_base_dc`, `lore_fragment`, optional `trap` dict, and optional `interactables` list of chests/shrines; `crypt_of_embers.json` ships with `Ashen Strongbox`, `Scorching Floor Vent`, and `Shrine of Valor`). Campaign chapter maps (`arc_ch1_outpost`, `arc_ch2_foundry`, `arc_ch3_sanctum`) persist per-save inside `campaign_active.json["quest_states"]`.

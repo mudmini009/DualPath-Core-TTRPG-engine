@@ -11,6 +11,7 @@ Architecture:
 """
 import json
 import os
+import re
 from typing import Dict, Any, List, Optional
 from collections import deque
 from src.agents.base import BaseLLMProvider
@@ -130,11 +131,15 @@ Note: Replace commas inside field values with semicolons so delimiters stay clea
             raw = response.text.strip()
             lines = [line.strip() for line in raw.split("\n") if line.strip() and not line.startswith("```")]
             nodes = quest_data.get("nodes", {})
+            used_obj_names: set = set()
 
             for line in lines:
-                if not line.startswith("node:"):
+                clean_line = re.sub(r"^[-*•\s]+", "", line)
+                if not clean_line.lower().startswith("node:"):
                     continue
-                parsed = TOONConverter.decode(line)
+                if not clean_line.startswith("node:"):
+                    clean_line = "node:" + clean_line[5:]
+                parsed = TOONConverter.decode(clean_line)
                 nid = str(parsed.get("node", "")).strip()
                 if nid not in nodes:
                     continue
@@ -170,16 +175,19 @@ Note: Replace commas inside field values with semicolons so delimiters stay clea
                             continue
                     target_node[field] = val.strip()
 
-                # Optional narrative skinning for trap / chest object names (zero math touched)
+                # Optional narrative skinning for trap / chest / shrine object names (zero math touched)
                 trap_skin = parsed.get("trap_name")
                 if isinstance(trap_skin, str) and trap_skin.strip() and isinstance(target_node.get("trap"), dict):
                     target_node["trap"]["name"] = trap_skin.strip()
                 obj_skin = parsed.get("obj_name")
                 if isinstance(obj_skin, str) and obj_skin.strip():
-                    for obj in (target_node.get("interactables") or []):
-                        if isinstance(obj, dict) and obj.get("kind") == "chest":
-                            obj["name"] = obj_skin.strip()
-                            break
+                    skin_clean = obj_skin.strip()
+                    if skin_clean.lower() not in used_obj_names:
+                        for obj in (target_node.get("interactables") or []):
+                            if isinstance(obj, dict) and obj.get("kind") in ("chest", "shrine"):
+                                obj["name"] = skin_clean
+                                used_obj_names.add(skin_clean.lower())
+                                break
         except Exception:
             # Default Python flesh already populated on skeleton; keep playable dungeon seamlessly
             pass

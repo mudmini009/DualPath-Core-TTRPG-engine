@@ -1,4 +1,5 @@
 from typing import List, Dict, Any, Optional
+import re
 import sys
 import os
 sys.path.append(os.getcwd())
@@ -13,8 +14,9 @@ class TOONConverter:
     
     @staticmethod
     def _clean_field(val: Any) -> str:
-        """Sanitizes field values so commas, pipes, and newlines never corrupt TOON rows."""
-        return str(val or "").replace(",", ";").replace("|", "/").replace("\n", " ").strip()
+        """Sanitizes field values so ANSI escapes, newlines, commas, and pipes never corrupt TOON rows."""
+        stripped = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", str(val or ""))
+        return stripped.replace("\r", " ").replace("\n", " ").replace(",", ";").replace("|", "/").strip()
 
     @staticmethod
     def convert(players: List[Character], enemies: List[Character], global_state: Dict[str, Any] = None) -> str:
@@ -63,7 +65,7 @@ class TOONConverter:
 
             active_pairs = []
             for e in enemies:
-                clean_name = str(e.name).replace(",", ";").replace("|", "/").replace(":", "")
+                clean_name = clean(e.name).replace(":", "")
                 line = f"  {e.id},{clean_name},{e.hp}/{e.max_hp}({e.get_health_status()}),{e.zone.name},{e.condition.name}"
                 toon_output.append(line)
                 if e.condition not in (Condition.DEAD, Condition.UNCONSCIOUS, Condition.PACIFIED):
@@ -134,7 +136,8 @@ class TOONConverter:
         header = "hero{name,role,lvl,gold,hp}:"
         row = f"  {clean(player.name)},{clean(player.role)},{getattr(player, 'level', 1)},{getattr(player, 'gold', 0)},{player.hp}/{player.max_hp}"
         clean_item = clean(item_name)
-        event_line = f"shop_event: {clean(event_type)}" + (f"|item:{clean_item}" if clean_item else "")
+        wire_event = "cannot_afford" if str(event_type or "").strip().lower() == "broke" else clean(event_type)
+        event_line = f"shop_event: {wire_event}" + (f"|item:{clean_item}" if clean_item else "")
         return "\n".join([header, row, event_line])
 
     @staticmethod
@@ -164,6 +167,9 @@ class TOONConverter:
             ch_name = clean(active_chapter.get("name", "None")) if isinstance(active_chapter, dict) else "Completed"
             lines.append("campaign{arc,stage,total,active_quest,completed}:")
             lines.append(f"  {clean(arc.get('arc_name', 'The Shattered Signet Conspiracy'))},{min(stage + 1, 3)},3,{ch_name},{completed}")
+            done_stages = [clean(s) for s in (arc.get("completed_stages") or []) if s]
+            if done_stages:
+                lines.append(f"completed_chapters: [{'|'.join(done_stages)}]")
         return "\n".join(lines)
 
     @staticmethod
@@ -179,9 +185,16 @@ class TOONConverter:
             
         # Clean up Markdown artifacts if LLM accidentally wrapped it
         toon_string = toon_string.replace('```text', '').replace('```', '').strip()
-        
+
+        # Use strictly the first non-empty TOON line so multi-line LLM replies never overwrite/corrupt keys
+        non_empty_lines = [ln.strip() for ln in toon_string.splitlines() if ln.strip()]
+        if non_empty_lines:
+            toon_line = next((ln for ln in non_empty_lines if ':' in ln), non_empty_lines[0])
+        else:
+            toon_line = ""
+
         # Split by the primary delimiter |
-        pairs = toon_string.split('|')
+        pairs = toon_line.split('|')
         
         for pair in pairs:
             if ':' not in pair:

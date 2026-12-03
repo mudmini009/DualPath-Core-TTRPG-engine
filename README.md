@@ -79,6 +79,8 @@ Across our **90-scenario automated benchmark (360 metric evaluations)**, DUALPAT
    - Pure-Python XP thresholds (`Lv.1–10`), HP/stat growth, unlocked class skills across all 6 archetypes (`Power Strike`, `Action Surge`, `Sacred Shield`, `Judgment`, `Arcane Surge`, `Meteor Shard`, `Radiant Burst`, `Sanctuary Heal`, `Divine Wrath`, `Backstab`, `Shadowstep`, `Assassinate`, `Volley`, `Hunter's Mend`, `Rain of Arrows`), encounter/puzzle/quest gold & XP payouts, and a **5-quest Guild Board** (with pre-made `sample_dungeon.json` & trap/chest/shrine-equipped `crypt_of_embers.json`).
    - **Interactive Dungeon Objects & Traps (`dungeon_objects.py`):** Passive trap notice (`1d20 + MENT`), `LOOK` trap search, `DISARM` checks, Saving Throw trap hazards, `pick` (`MENT/SOC`) vs `force` (`PHYS`) locked chests with 2-attempt jam protection, and Blessing Shrines granting delve-scoped `temp_buffs` (`+ATK/MAG`, `+AC`, `+Saves`).
    - **TOON** state snapshots include carried `gold` + CSV/pipe sanitization, while `KNOWN_MERCHANT_CONSUMABLES`, `categorize_item()` equipment guards, and `Mana Potion` ability recovery keep consumable usage deterministic.
+   - **16-item Quartermaster & full 6-class roster:** 5 consumables plus Tier-1/2/3 gear (Tier-3 unlocks at Lv.6), ownership-based trade-in credit, and premade JSON kits for all six classes, including `rogue.json` (`Quick Slash`, `Smoke Bomb`) and `ranger.json` (`Aimed Shot`).
+   - **Hardened anti-exploit layer:** The Creative Arbiter clamps DCs to `5–20`, whitelists inflicted conditions, and verifies consumed items/gold in Python; `TOONConverter.decode()` reads only the first non-empty line and strips ANSI; melee skills enforce range without wasting charges; AoE skills grant Saving Throws; `restart` is blocked mid-quest; saves are written atomically (`tempfile` + `os.replace`).
    - **Guildhall NPCs & Persistent 3-Chapter Campaign Chain (`TALK` / `campaign_arcs.py`):** Speak with `Guildmaster Varek`, `Quartermaster Bram` (`SHOP`), and `Archivist Lyra` grounded on TOON `story_memory`; conquer the pinned 3-chapter *"The Shattered Signet Conspiracy"* (`arc_ch1_outpost` -> `arc_ch2_foundry` -> `arc_ch3_sanctum`) to earn `+200 XP`, `+150g`, and the permanent **`Champion of the Guild`** title.
 
 ---
@@ -218,7 +220,7 @@ DualPath-Core-TTRPG-engine/
 ├── data/
 │   ├── active/                     # Live campaign JSON, log & active world lore
 │   ├── config/                     # settings.json, settings_backup.json & bestiary.json
-│   ├── premade/                    # 4 premade characters & 4 lore presets
+│   ├── premade/                    # 6 premade characters & 4 lore presets
 │   └── quests/                     # Point-crawl quest graphs (sample_dungeon, crypt_of_embers) & _fallback_template.json
 │
 ├── docs/

@@ -1,6 +1,7 @@
 import os
 import json
 import random
+import re
 from typing import Optional
 from src.models.character import Condition, Character, Stat, Zone
 from src.services.llm_service import LLMService
@@ -278,7 +279,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                 print("   ⚠️ Error: No active actors in queue!")
                 break
 
-            turn_start_debuff = current_actor.condition in (Condition.PRONE, Condition.BLINDED)
+            turn_start_debuff = current_actor.condition in (Condition.PRONE, Condition.BLINDED, Condition.RESTRAINED)
 
             # --- DASHBOARD (FIBO UI) ---
             render_dashboard(party, enemies)
@@ -309,7 +310,11 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                 if cmd_lower in ['help', 'h', '?']:
                     render_help("combat")
                     continue
-                if cmd_lower == 'restart': return "RESTART"
+                if cmd_lower == 'restart':
+                    if global_state.get("current_quest_id") not in (None, "", "hub"):
+                        print(f"   {c('🛑 [SYSTEM] You cannot restart a dungeon encounter — fight, use a skill, or type flee!', 'amber')}")
+                        continue
+                    return "RESTART"
                 if cmd_lower in ['exit', 'quit', 'q']: return "EXIT"
                 if not user_input.strip(): continue
 
@@ -365,7 +370,10 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                             continue
 
                 elif decision.get('type') == 'FIXED_COMBO':
-                    action_order = decision.get('action_order', ['MOVE', 'ATTACK'])
+                    action_order = [str(a).upper() for a in decision.get('action_order', ['MOVE', 'ATTACK'])]
+                    if 'FLEE' in action_order and 'MOVE' in action_order:
+                        action_order = ['FLEE']
+                        print(f"   {c('⚠️ Fleeing takes your full turn — attempting to escape from your current zone!', 'amber')}")
                     for action in action_order:
                         if action == 'FLEE':
                             if current_actor.has_acted:
@@ -511,8 +519,8 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                     combat_memory.append(f"Last Stand ({p.name}): {ls_res['message']}")
                     DataManager.append_to_log(f"[LAST STAND] {ls_res['message']}")
 
-            # 1-turn debuff decay (D&D 5e pacing: PRONE/BLINDED clear at end of the affected combatant's turn)
-            if turn_start_debuff and current_actor.condition in (Condition.PRONE, Condition.BLINDED) and current_actor.hp > 0:
+            # 1-turn debuff decay (PRONE/BLINDED/RESTRAINED clear at end of the affected combatant's turn)
+            if turn_start_debuff and current_actor.condition in (Condition.PRONE, Condition.BLINDED, Condition.RESTRAINED) and current_actor.hp > 0:
                 old_debuff = current_actor.condition.name
                 current_actor.condition = Condition.NORMAL
                 print(f"   ✨ {current_actor.name} recovers from {old_debuff}.")
@@ -606,6 +614,31 @@ if __name__ == "__main__":
 #  Wraps start_combat_loop() — does NOT modify it.
 # =============================================================================
 
+def ensure_quick_battle_enemies(data_path: str = "data/active/campaign_active.json") -> bool:
+    """Populates a level-scaled Quick Battle encounter if the save currently has no standing foes."""
+    dm = DataManager(data_path)
+    settings = dm.load_settings()
+    party, enemies, cm, sm, gs = dm.load_game(settings=settings)
+    if not party:
+        return False
+    living_enemies = [e for e in (enemies or []) if e.condition not in (Condition.DEAD, Condition.UNCONSCIOUS)]
+    if living_enemies:
+        return True
+
+    hero = party[0]
+    spawned = [EnemyFactory.create("skirmisher", hero, enemy_index=1, enemy_name="Arena Raider")]
+    if getattr(hero, "level", 1) >= 2:
+        spawned.append(EnemyFactory.create("minion", hero, enemy_index=2, enemy_name="Arena Scrapper"))
+    for p in party:
+        p.zone = Zone.NEAR
+        p.reset_turn()
+        p.used_last_stand = False
+    gs["current_phase"] = "COMBAT"
+    gs["is_in_combat"] = True
+    dm.save_game(party, spawned, combat_memory=cm, story_memory=sm, global_state=gs)
+    return True
+
+
 def _inject_enemy_from_bestiary(
     enemy_tag: str,
     enemy_index: int = 1,
@@ -635,10 +668,11 @@ def _inject_enemy_from_bestiary(
         except KeyError:
             pass
 
+    role_inferred = "Boss" if "boss" in tag else ("Skirmisher" if "ambusher" in tag else "Enemy")
     return Character(
         id=f"e{enemy_index}",
         name=tag.replace("_", " ").title(),
-        role="Enemy",
+        role=role_inferred,
         hp=raw.get("hp", 10),
         max_hp=raw.get("max_hp", 10),
         ac=raw.get("ac", 10),
@@ -771,7 +805,10 @@ def start_exploration_loop(
     if not quest_data:
         print(f"   \u274c Quest '{quest_id}' could not be loaded.")
         return "HUB"
-    quest_data.setdefault("short_rests_remaining", 2)
+    q_diff_init = quest_data.get("difficulty") or quest_data.get("_meta", {}).get("difficulty", "normal")
+    default_max_rests = 3 if str(q_diff_init).strip().lower() == "deadly" else 2
+    quest_data.setdefault("short_rests_max", default_max_rests)
+    quest_data.setdefault("short_rests_remaining", default_max_rests)
 
     # Resolve starting node cleanly against quest_data["nodes"]
     nodes_dict = quest_data.get("nodes", {})
@@ -796,8 +833,10 @@ def start_exploration_loop(
     player = party[0]
 
     def _apply_combat_resolution(combat_res: str, active_node_id: str, prev_node_id: str):
-        nonlocal party, enemies, combat_memory, story_memory, global_state, world_lore
+        nonlocal party, player, enemies, combat_memory, story_memory, global_state, world_lore
         party, enemies, combat_memory, story_memory, global_state = data_manager.load_game(settings=settings)
+        if party:
+            player = party[0]
         global_state["current_node_id"] = active_node_id
         global_state["current_quest_id"] = quest_id
 
@@ -819,7 +858,6 @@ def start_exploration_loop(
             for p in party:
                 p.zone = Zone.NEAR
                 p.reset_turn()
-                p.used_last_stand = False
             return None
 
         global_state["current_phase"] = "EXPLORATION"
@@ -881,6 +919,7 @@ def start_exploration_loop(
             render_last_stand_banner(player, ls_res)
             story_memory.append(f"[LAST STAND] {ls_res['message']} ({source_label})")
             DataManager.append_to_log(f"[LAST STAND] {ls_res['message']} ({source_label})")
+            data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
         if player.hp <= 0 or player.condition in (Condition.UNCONSCIOUS, Condition.DEAD):
             global_state["is_in_combat"] = False
             enemies = []
@@ -888,6 +927,29 @@ def start_exploration_loop(
             data_manager.save_quest_state(quest_id, quest_data)
             return "DEFEAT"
         return None
+
+    def _pick_interactable(candidates: list, query_low: str, is_active_fn) -> Optional[dict]:
+        """Selects the named chest/shrine matching `query_low`, defaulting to first active."""
+        if not candidates:
+            return None
+        active = [obj for obj in candidates if is_active_fn(obj)] or candidates
+        for obj in active:
+            nm = str(obj.get("name", "")).strip().lower()
+            if nm and nm in query_low:
+                return obj
+        stop = {"of", "the", "a", "an", "and", "to", "at", "in", "shrine", "chest", "coffer", "lockbox", "crate", "open", "pick", "force", "smash", "pray"}
+        q_tokens = set(query_low.split()) - stop
+        if q_tokens:
+            scored = []
+            for obj in active:
+                o_tokens = set(str(obj.get("name", "")).lower().split()) - stop
+                overlap = len(q_tokens & o_tokens)
+                if overlap > 0:
+                    scored.append((overlap, obj))
+            if scored:
+                scored.sort(key=lambda pair: pair[0], reverse=True)
+                return scored[0][1]
+        return active[0]
 
     def _handle_exploration_interact(active_node: dict, interact_query: str) -> Optional[str]:
         """Disarms traps, opens/forces locked chests, or prays at shrines inside `active_node`."""
@@ -898,8 +960,8 @@ def start_exploration_loop(
         shrines = [o for o in objs if o.get("kind") == "shrine"]
 
         trap_active = bool(trap and not trap.get("disarmed") and not trap.get("triggered"))
-        active_chest = next((c_obj for c_obj in chests if not c_obj.get("opened") and not c_obj.get("broken")), chests[0] if chests else None)
-        active_shrine = next((s_obj for s_obj in shrines if not s_obj.get("used")), shrines[0] if shrines else None)
+        active_chest = _pick_interactable(chests, low, lambda o: not o.get("opened") and not o.get("broken"))
+        active_shrine = _pick_interactable(shrines, low, lambda o: not o.get("used"))
 
         wants_trap = any(w in low for w in ("disarm", "disable", "defuse", "trap", "wire", "vent", "glyph", "dart"))
         if trap and str(trap.get("name", "")).lower() in low:
@@ -1102,6 +1164,8 @@ def start_exploration_loop(
     # ── Main Exploration Loop ───────────────────────────────────
     while True:
         try:
+            if party:
+                player = party[0]
             # Reload node on each iteration (may have changed after combat)
             current_node = QuestLoader.get_node(quest_data, global_state["current_node_id"])
             if not current_node:
@@ -1204,9 +1268,8 @@ def start_exploration_loop(
 
             # ─── INTERACT (Trap Disarm / Chest / Shrine) ─────────
             elif intent_type == "INTERACT":
-                interact_res = _handle_exploration_interact(
-                    current_node, intent.get("raw_target", "") or stripped
-                )
+                interact_query = f"{intent.get('raw_target', '')} {stripped}".strip()
+                interact_res = _handle_exploration_interact(current_node, interact_query)
                 if interact_res == "DEFEAT":
                     return "DEFEAT"
 
@@ -1225,17 +1288,18 @@ def start_exploration_loop(
                     print(f"   {rejection}")
                     DataManager.append_to_log(f"[SYSTEM] REST blocked: {rejection}")
                 else:
-                    rests_left = int(quest_data.get("short_rests_remaining", 2))
+                    max_r = int(quest_data.get("short_rests_max", 2))
+                    rests_left = int(quest_data.get("short_rests_remaining", max_r))
                     if rests_left <= 0:
-                        msg = "🛑 [SYSTEM] No camp supplies left for this delve (2/2 Short Rests used). Drink potions, use skills, or return to the Guild for a Long Rest."
+                        msg = f"🛑 [SYSTEM] No camp supplies left for this delve ({max_r}/{max_r} Short Rests used). Drink potions, use skills, or return to the Guild for a Long Rest."
                         print(f"   {msg}")
                         DataManager.append_to_log(f"[SYSTEM] {msg}")
                     else:
                         quest_data["short_rests_remaining"] = rests_left - 1
                         data_manager.save_quest_state(quest_id, quest_data)
                         rest_log = TimeManager.apply_short_rest(party, global_state)
-                        print(f"   💤 [SYSTEM] {rest_log} (Short Rests left this delve: {quest_data['short_rests_remaining']}/2)")
-                        DataManager.append_to_log(f"[SYSTEM] {rest_log} (Rests left: {quest_data['short_rests_remaining']}/2)")
+                        print(f"   💤 [SYSTEM] {rest_log} (Short Rests left this delve: {quest_data['short_rests_remaining']}/{max_r})")
+                        DataManager.append_to_log(f"[SYSTEM] {rest_log} (Rests left: {quest_data['short_rests_remaining']}/{max_r})")
                         data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 
             # ─── STATUS ──────────────────────────────────────────
@@ -1423,11 +1487,15 @@ def start_exploration_loop(
                     dm_speech(encounter_narration, label=f"⚔️ ENCOUNTER — {display_name}")
                     DataManager.append_to_log(f"[ENCOUNTER] {display_name} in {new_node['name']}\n[DM] {encounter_narration}\n")
 
-                    # Shift phase to COMBAT and start party at default NEAR zone (fresh combat resets Last Stand)
+                    # Preserve Last Stand consumption if the hero just survived this room's entry trap
+                    spent_ls_on_entry = bool(trap_res and trap_res.get("event") == "triggered" and player.used_last_stand)
                     for p in party:
                         p.zone = Zone.NEAR
                         p.reset_turn()
-                        p.used_last_stand = False
+                        if p is player and spent_ls_on_entry:
+                            p.used_last_stand = True
+                        else:
+                            p.used_last_stand = False
                     global_state["current_phase"] = "COMBAT"
                     global_state["is_in_combat"] = True
                     DataManager.append_phase_header("COMBAT", display_name)
@@ -1438,8 +1506,10 @@ def start_exploration_loop(
                     # ── Handoff to existing Combat Loop (UNTOUCHED) ────
                     combat_result = start_combat_loop(data_path=data_path)
 
-                    # Reload state after combat (combat loop saves its own data)
+                    # Reload state after combat and refresh local `player` alias cleanly
                     party, enemies, combat_memory, story_memory, global_state = data_manager.load_game(settings=settings)
+                    if party:
+                        player = party[0]
                     # Re-inject exploration phase keys (combat loop doesn't know about them)
                     global_state["current_phase"] = "EXPLORATION"
                     global_state["is_in_combat"] = False
@@ -1672,7 +1742,7 @@ def _run_hub_merchant(
                 print(f"   {c('⚠️ ' + b_res['message'], tone)}")
                 if b_res.get("reason") == "insufficient_gold":
                     voice = llm_service.narrate_merchant_voice(
-                        player, event_type="broke", item_name=chosen_item["name"],
+                        player, event_type="cannot_afford", item_name=chosen_item["name"],
                         world_lore=world_lore, global_state=global_state,
                     )
                     dm_speech(voice, label="🪙 GUILD QUARTERMASTER")
@@ -1757,7 +1827,9 @@ def _run_hub_npc_talk(
         if npc["id"] == "guildmaster" and active_chapter and any(
             kw in low for kw in ("start", "accept", "embark", "begin", "ready")
         ):
-            if "?" not in prompt_str and not any(q in low for q in ("tell", "what", "why", "who", "about", "explain", "ask")):
+            has_negation = bool(re.search(r"\b(not|don't|dont|never|wait|later|hold|no|nope|can't|cant|won't)\b", low))
+            is_question = ("?" in prompt_str) or any(q in low for q in ("tell", "what", "why", "who", "about", "explain", "ask"))
+            if not is_question and not has_negation:
                 return "START_CAMPAIGN"
 
         print(f"   {c(npc['icon'] + ' ' + npc['name'] + ' thinks...', 'slate')}", end="\r", flush=True)

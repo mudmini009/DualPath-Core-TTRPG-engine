@@ -53,6 +53,17 @@ MERCHANT_CATALOG: List[Dict[str, Any]] = [
         "description": "Volatile glass flask for packed foes.",
     },
     {
+        "id": "mana_potion",
+        "name": "Mana Potion",
+        "category": "consumable",
+        "price": 30,
+        "min_level": 1,
+        "tier": 0,
+        "upgrade_group": None,
+        "effect_summary": "Restores +1 Ability or Spell charge",
+        "description": "Distilled cerulean arcane draught.",
+    },
+    {
         "id": "tempered_weapon_1",
         "name": "Tempered Weapon (+1)",
         "category": "upgrade",
@@ -136,6 +147,54 @@ MERCHANT_CATALOG: List[Dict[str, Any]] = [
         "effect_summary": "+2 AC (Permanent)",
         "description": "Runed steel breastplate.",
     },
+    {
+        "id": "heartstone_amulet",
+        "name": "Heartstone Amulet (+10 Max HP)",
+        "category": "upgrade",
+        "price": 280,
+        "min_level": 5,
+        "tier": 2,
+        "upgrade_group": "relic_hp",
+        "bonus_value": 10,
+        "effect_summary": "+10 Max HP (Permanent)",
+        "description": "Ruby-bound elder relic of fortification.",
+    },
+    {
+        "id": "legendary_weapon_3",
+        "name": "Mythril Edge (+3)",
+        "category": "upgrade",
+        "price": 360,
+        "min_level": 6,
+        "tier": 3,
+        "upgrade_group": "weapon",
+        "bonus_value": 3,
+        "effect_summary": "+3 Attack Hit & Weapon Damage",
+        "description": "Master-tempered astrally folded edge.",
+    },
+    {
+        "id": "astral_focus_3",
+        "name": "Astral Conduit (+3)",
+        "category": "upgrade",
+        "price": 360,
+        "min_level": 6,
+        "tier": 3,
+        "upgrade_group": "focus",
+        "bonus_value": 3,
+        "effect_summary": "+3 Spell Hit & Arcane/Holy Dmg",
+        "description": "Prismatic starlight focus.",
+    },
+    {
+        "id": "dragonscale_armor_3",
+        "name": "Dragonscale Ward (+3 AC)",
+        "category": "upgrade",
+        "price": 400,
+        "min_level": 6,
+        "tier": 3,
+        "upgrade_group": "armor",
+        "bonus_value": 3,
+        "effect_summary": "+3 AC (Permanent)",
+        "description": "Scale-forged guild champion plate.",
+    },
 ]
 
 # Deterministic fast-paths for standard/merchant consumables (0 LLM calls)
@@ -147,12 +206,13 @@ KNOWN_MERCHANT_CONSUMABLES: Dict[str, Dict[str, Any]] = {
     "antidote vial": {"is_consumable": True, "effect_type": "CURE"},
     "antidote": {"is_consumable": True, "effect_type": "CURE"},
     "alchemist firebomb": {"is_consumable": True, "effect_type": "DAMAGE"},
+    "smoke bomb": {"is_consumable": True, "effect_type": "SMOKE"},
 }
 
 _PROTECTED_SELL_KEYWORDS = ("key", "seal", "signet", "passkey", "charm", "sigil", "holy symbol", "spellbook")
 _PROTECTED_STARTER_GEAR = {
-    "longsword", "chainmail", "arcane staff", "twin daggers",
-    "warhammer", "plate", "shield", "longbow", "holy sword",
+    "longsword", "chainmail", "arcane staff", "quarterstaff", "robes",
+    "twin daggers", "warhammer", "plate", "shield", "longbow", "holy sword", "greatsword",
 }
 _UPGRADE_NAMES = {it["name"].lower() for it in MERCHANT_CATALOG if it["category"] == "upgrade"}
 _EXACT_SELL_PRICES: Dict[str, int] = {
@@ -222,24 +282,22 @@ def get_effective_price(
     item: Dict[str, Any],
     global_state: Optional[Dict[str, Any]] = None,
 ) -> int:
-    """Computes gold cost, crediting Tier-1 upgrade price when trading up to Tier 2."""
+    """Computes gold cost, crediting owned lower-tier gear in the same upgrade_group."""
     base_price = int(item["price"])
-    if item.get("category") != "upgrade" or int(item.get("tier", 1)) != 2:
+    tier = int(item.get("tier", 1))
+    if item.get("category") != "upgrade" or tier < 2:
         return base_price
 
     group = item.get("upgrade_group")
     purchased = set(global_state.get("purchased_upgrades", [])) if isinstance(global_state, dict) else set()
     inv = list(getattr(player, "inventory", []) or [])
+    best_credit = 0
     for other in MERCHANT_CATALOG:
-        if other.get("upgrade_group") == group and int(other.get("tier", 0)) == 1:
-            owns_t1 = (
-                other["id"] in purchased
-                or other["name"] in inv
-                or (group == "weapon" and int(getattr(player, "attack_bonus", 0)) == 1)
-                or (group == "focus" and int(getattr(player, "spell_bonus", 0)) == 1)
-            )
-            if owns_t1:
-                return max(10, base_price - int(other["price"]))
+        if other.get("upgrade_group") == group and int(other.get("tier", 0)) < tier:
+            if other["id"] in purchased or other["name"] in inv:
+                best_credit = max(best_credit, int(other["price"]))
+    if best_credit > 0:
+        return max(10, base_price - best_credit)
     return base_price
 
 
@@ -297,12 +355,15 @@ def buy_item(
             other["name"] for other in MERCHANT_CATALOG
             if other.get("upgrade_group") == group and int(other.get("tier", 0)) < int(item.get("tier", 1))
         }
-        had_tier1_armor = (
-            group == "armor"
-            and (
-                "reinforced_armor_1" in purchased_list
-                or "Reinforced Armor (+1 AC)" in player.inventory
-            )
+        prior_owned_bonus = max(
+            [
+                int(other.get("bonus_value", 0))
+                for other in MERCHANT_CATALOG
+                if other.get("upgrade_group") == group
+                and int(other.get("tier", 0)) < int(item.get("tier", 1))
+                and (other["id"] in purchased_list or other["name"] in player.inventory)
+            ],
+            default=0,
         )
         player.inventory = [x for x in player.inventory if x not in prior_tier_names]
         player.inventory.append(item["name"])
@@ -312,10 +373,10 @@ def buy_item(
         elif group == "focus":
             player.spell_bonus = max(int(getattr(player, "spell_bonus", 0)), int(item["bonus_value"]))
         elif group == "armor":
-            delta_ac = 1 if (item["id"] == "aegis_plate_2" and had_tier1_armor) else int(item["bonus_value"])
+            delta_ac = max(0, int(item["bonus_value"]) - prior_owned_bonus)
             player.ac += delta_ac
         elif group == "relic_hp":
-            hp_add = int(item["bonus_value"])
+            hp_add = max(0, int(item["bonus_value"]) - prior_owned_bonus)
             player.max_hp += hp_add
             player.hp = min(player.max_hp, player.hp + hp_add)
 

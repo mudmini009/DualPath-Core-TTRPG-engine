@@ -69,13 +69,18 @@ class EnemyAI:
         target_idx = all_zones.index(target.zone)
         distance = abs(enemy_idx - target_idx)
         
-        # Move closer if out of range For 5e Lite, let's assume all basic enemies want to be in MELEE right now. 
-        # In the future we can add 'role_preferred_range'.
+        # Move closer if out of range (standing up from PRONE consumes movement; RESTRAINED prevents advance)
         if distance > 0:
-            step = 1 if target_idx > enemy_idx else -1
-            new_zone = all_zones[enemy_idx + step]
-            enemy.zone = new_zone
-            logs.append(f"🏃 👹 {enemy.name} moves to the {new_zone.name} zone toward {target.name}.")
+            if enemy.condition == Condition.PRONE:
+                enemy.condition = Condition.NORMAL
+                logs.append(f"🧍 {enemy.name} scrambles back to their feet cleanly.")
+            elif enemy.condition == Condition.RESTRAINED:
+                logs.append(f"⛓️ {enemy.name} is RESTRAINED and cannot advance!")
+            else:
+                step = 1 if target_idx > enemy_idx else -1
+                new_zone = all_zones[enemy_idx + step]
+                enemy.zone = new_zone
+                logs.append(f"🏃 👹 {enemy.name} moves to the {new_zone.name} zone toward {target.name}.")
                 
         # (Re-evaluate distance after moving)
         enemy_idx = all_zones.index(enemy.zone)

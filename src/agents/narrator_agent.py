@@ -86,7 +86,7 @@ class NarratorAgent(BaseLLMProvider):
         1. Keep the narration brief (2-3 sentences max).
         2. Describe the physical action dynamically.
         3. Do NOT invent new mechanical outcomes or numbers.
-        4. Focus on flavor and tension.
+        4. Focus on flavor and tension. NEVER write internal IDs like e1, e2, p1, or player1 — always use natural creature/hero names.
         CRITICAL: Do NOT use numbers. Instead, use the Health Status (e.g. "Values is Bloodied", "Grok is Critical") to describe their physical state.
         Focus on the visual impact, sound, and pain.
         """
@@ -401,13 +401,15 @@ class NarratorAgent(BaseLLMProvider):
         global_state: Optional[Dict[str, Any]] = None,
     ) -> str:
         """Voices the Guild Quartermaster using TOON context only (never prices or stats)."""
-        shop_toon = TOONConverter.convert_merchant_context(player, event_type, item_name)
+        event_key = "cannot_afford" if str(event_type or "").strip().lower() == "broke" else str(event_type or "greeting").strip().lower()
+        shop_toon = TOONConverter.convert_merchant_context(player, event_key, item_name)
         lore_ctx = DataManager.format_lore_and_clues(world_lore, None, lore_char_limit=800)
         lore_block = f"\n{lore_ctx}\n" if lore_ctx else ""
         fallbacks = {
             "greeting": f"\"Step up to the counter, {player.name}. Steel and draughts don't forge themselves.\"",
             "buy": f"\"A fine pick — that {item_name or 'supply'} may keep your bones in one piece out there.\"",
             "sell": f"\"I'll take that {item_name or 'salvage'} off your hands. Coin's weighed fair on the Guild scale.\"",
+            "cannot_afford": "\"Come back when your coin pouch is a little heavier, adventurer.\"",
             "broke": "\"Come back when your coin pouch is a little heavier, adventurer.\"",
             "leave": "\"Watch your back in the dark, hero. Bring back something worth appraising.\"",
         }
@@ -418,16 +420,16 @@ class NarratorAgent(BaseLLMProvider):
         {shop_toon}
 
         INSTRUCTIONS:
-        1. Speak 1-2 short, atmospheric in-character sentences reacting to `{event_type}`.
+        1. Speak 1-2 short, atmospheric in-character sentences reacting to `{event_key}` (`cannot_afford` means the hero lacks enough gold coins to purchase `{item_name or 'the item'}`, NOT that any item is broken or damaged).
         2. NEVER quote gold prices, discounts, stats, HP numbers, or invent extra items for sale.
         3. Second person dialogue in quotes, grounded in the world lore.
         """
         try:
             response = self.narrator_model.generate_content(prompt)
             text = response.text.strip()
-            return text or fallbacks.get(event_type, fallbacks["greeting"])
+            return text or fallbacks.get(event_key, fallbacks["greeting"])
         except Exception:
-            return fallbacks.get(event_type, fallbacks["greeting"])
+            return fallbacks.get(event_key, fallbacks["greeting"])
 
     def narrate_npc_dialogue(
         self,

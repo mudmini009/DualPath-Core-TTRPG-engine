@@ -1,6 +1,8 @@
 import json
+import math
 import os
 import sys
+import tempfile
 sys.path.append(os.getcwd()) # Ensure root is in path for standalone execution
 from typing import Tuple, List, Dict, Any, Deque, Optional
 from collections import deque
@@ -18,7 +20,7 @@ class DataManager:
         return {
             "time": {"day": 1, "hour": 8, "phase": "Morning"},
             "turn_counter": 0,
-            "is_in_combat": True,
+            "is_in_combat": False,
             "current_phase": "HUB",
             "current_quest_id": None,
             "current_node_id": None,
@@ -106,10 +108,32 @@ class DataManager:
             print(f"❌ Error loading game data: {e}")
             return [], [], deque(maxlen=max_combat), deque(maxlen=max_story), self._default_global_state()
             
+    @staticmethod
+    def _atomic_write_text(filepath: str, payload: str) -> None:
+        """Atomically writes text to `filepath` via temp file + `os.replace()`."""
+        target_dir = os.path.dirname(os.path.abspath(filepath)) or "."
+        os.makedirs(target_dir, exist_ok=True)
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=target_dir, prefix=".tmp_", suffix=".json", delete=False
+            ) as tmp:
+                tmp_path = tmp.name
+                tmp.write(payload)
+                tmp.flush()
+                os.fsync(tmp.fileno())
+            os.replace(tmp_path, filepath)
+            tmp_path = None
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+
     def save_game(self, party: List[Character], enemies: List[Character], combat_memory: Optional[Deque[str]] = None, story_memory: Optional[Deque[str]] = None, global_state: Optional[Dict[str, Any]] = None, clear_quest_states: bool = False):
         """
-        Saves the current game state to the JSON file.
-        Overwrites existing data. Global state is written atomically.
+        Saves the current game state atomically via temp file + os.replace() and flushes logs.
         NOTE: Preserves quest_states unless clear_quest_states=True (e.g. New Game).
         """
         existing_quest_states = {}
@@ -130,17 +154,14 @@ class DataManager:
             "global_state": global_state if global_state else {
                 "time": {"day": 1, "hour": 8, "phase": "Morning"},
                 "turn_counter": 0,
-                "is_in_combat": True
+                "is_in_combat": False
             },
             "quest_states": existing_quest_states,
         }
 
         try:
             payload = json.dumps(data, indent=4)
-            with open(self.data_path, 'w') as f:
-                f.write(payload)
-                f.flush()
-                os.fsync(f.fileno())
+            self._atomic_write_text(self.data_path, payload)
 
             # Atomic Sync: Flush log text alongside JSON state
             DataManager.flush_log()
@@ -159,10 +180,7 @@ class DataManager:
                 data["quest_states"] = {}
             data["quest_states"][quest_id] = quest_data
             payload = json.dumps(data, indent=4)
-            with open(self.data_path, 'w') as f:
-                f.write(payload)
-                f.flush()
-                os.fsync(f.fileno())
+            self._atomic_write_text(self.data_path, payload)
         except Exception as e:
             print(f"\u274c Error saving quest state: {e}")
 
@@ -191,10 +209,7 @@ class DataManager:
             if "quest_states" in data and quest_id in data["quest_states"]:
                 del data["quest_states"][quest_id]
                 payload = json.dumps(data, indent=4)
-                with open(self.data_path, 'w') as f:
-                    f.write(payload)
-                    f.flush()
-                    os.fsync(f.fileno())
+                self._atomic_write_text(self.data_path, payload)
         except Exception as e:
             print(f"⚠️ Error deleting quest state '{quest_id}': {e}")
 
@@ -252,7 +267,7 @@ class DataManager:
         backup_path = "data/config/settings_backup.json"
         defaults = {
             "memory": {"max_combat_events": 25, "max_story_events": 30},
-            "engine": {"debug_mode": False, "default_dc": 10, "fuzzy_match_cutoff": 0.4},
+            "engine": {"debug_mode": False, "default_dc": 10, "fuzzy_match_cutoff": 0.4, "cinematic_print": True},
             "exploration": {
                 "quest_board_size": 5,
                 "default_puzzle_dc": 14,
@@ -368,14 +383,28 @@ class DataManager:
             print(f"   [DEBUG] Error loading lore from {filepath}: {e}")
             return "A generic dark fantasy world filled with dangerous monsters."
 
+    @staticmethod
+    def _safe_int(val: Any, default: int, lo: Optional[int] = None, hi: Optional[int] = None) -> int:
+        """Coerces untrusted JSON numeric fields cleanly without throwing on bad types/Infs."""
+        if val is None or isinstance(val, bool):
+            return default
+        if isinstance(val, float) and not math.isfinite(val):
+            return default
+        try:
+            res = int(val)
+        except (ValueError, TypeError, OverflowError):
+            return default
+        if lo is not None:
+            res = max(lo, res)
+        if hi is not None:
+            res = min(hi, res)
+        return res
+
     def _create_char(self, data: Dict[str, Any]) -> Character:
         """
         Helper to convert raw JSON dictionary into a strongly-typed Character object.
         CRITICAL: Converts 'stats' keys and 'zone' values to Enums.
         """
-        
-        # 1. Convert Stats (String keys -> Enum keys)
-        # JSON: {"PHYS": 3, "MENT": 0} -> Python: {Stat.PHYS: 3, Stat.MENT: 0}
         raw_stats = data.get("stats") or {}
         if not isinstance(raw_stats, dict):
             raw_stats = {}
@@ -384,26 +413,23 @@ class DataManager:
         for key, value in raw_stats.items():
             try:
                 stat_enum = Stat[str(key).upper()]
-                converted_stats[stat_enum] = int(value) if value is not None else 0
+                converted_stats[stat_enum] = self._safe_int(value, 0, lo=-20, hi=50)
             except (KeyError, TypeError, ValueError):
                 print(f"⚠️ Warning: Invalid stat key '{key}' in character {data.get('name')}")
 
-        # 2. Convert Zone (String value -> Enum value)
         raw_zone = str(data.get("zone") or "NEAR")
         try:
             zone_enum = Zone[raw_zone.upper()]
         except KeyError:
-            zone_enum = Zone.NEAR  # Default fallback
+            zone_enum = Zone.NEAR
 
-        # 3. Parse Condition safely
         raw_condition = str(data.get("condition") or "NORMAL").upper().strip()
         try:
             condition_enum = Condition[raw_condition]
         except KeyError:
             condition_enum = Condition.NORMAL
 
-        # 4. Handle Abilities Migration securely
-        raw_abilities = data.get("abilities") or []
+        raw_abilities = data.get("abilities") if isinstance(data.get("abilities"), list) else []
         parsed_abilities = []
         for a_data in raw_abilities:
             if not isinstance(a_data, dict):
@@ -412,38 +438,45 @@ class DataManager:
                 rt = RechargeType(a_data.get("recharge_type") or "short_rest")
             except ValueError:
                 rt = RechargeType.SHORT_REST
+            max_u = self._safe_int(a_data.get("max_uses"), 1, lo=0)
+            cur_u = self._safe_int(a_data.get("current_uses"), max_u, lo=0)
             parsed_abilities.append(Ability(
-                name=a_data.get("name") or "Unknown Ability",
+                name=str(a_data.get("name") or "Unknown Ability"),
                 recharge_type=rt,
-                max_uses=int(a_data.get("max_uses") if a_data.get("max_uses") is not None else 1),
-                current_uses=int(a_data.get("current_uses") if a_data.get("current_uses") is not None else 1),
+                max_uses=max_u,
+                current_uses=cur_u,
             ))
 
         raw_temp_buffs = data.get("temp_buffs") or {}
-        temp_buffs = (
-            {str(k): int(v) for k, v in raw_temp_buffs.items() if isinstance(v, (int, float))}
-            if isinstance(raw_temp_buffs, dict)
-            else {}
-        )
+        temp_buffs: Dict[str, int] = {}
+        if isinstance(raw_temp_buffs, dict):
+            for k, v in raw_temp_buffs.items():
+                if isinstance(v, bool) or not isinstance(v, (int, float)):
+                    continue
+                if isinstance(v, float) and not math.isfinite(v):
+                    continue
+                temp_buffs[str(k)] = int(v)
 
-        # 5. Create Object safely (coalesce null JSON fields to defaults)
+        raw_inv = data.get("inventory") if isinstance(data.get("inventory"), list) else []
+        clean_inv = [x for x in raw_inv if isinstance(x, str) and x.strip()]
+
         return Character(
             id=str(data.get("id") or "unknown"),
             name=str(data.get("name") or "Unknown"),
             role=str(data.get("role") or "Commoner"),
-            hp=int(data.get("hp") if data.get("hp") is not None else 10),
-            max_hp=int(data.get("max_hp") if data.get("max_hp") is not None else 10),
-            ac=int(data.get("ac") if data.get("ac") is not None else 10),
+            hp=self._safe_int(data.get("hp"), 10, lo=0),
+            max_hp=self._safe_int(data.get("max_hp"), 10, lo=1),
+            ac=self._safe_int(data.get("ac"), 10, lo=1),
             stats=converted_stats,
             zone=zone_enum,
-            inventory=list(data.get("inventory") or []),
+            inventory=clean_inv,
             condition=condition_enum,
             abilities=parsed_abilities,
-            level=max(1, int(data.get("level") or 1)),
-            xp=max(0, int(data.get("xp") or 0)),
-            gold=max(0, int(data.get("gold") or 0)),
-            attack_bonus=int(data.get("attack_bonus") or 0),
-            spell_bonus=int(data.get("spell_bonus") or 0),
+            level=self._safe_int(data.get("level"), 1, lo=1),
+            xp=self._safe_int(data.get("xp"), 0, lo=0),
+            gold=self._safe_int(data.get("gold"), 0, lo=0),
+            attack_bonus=self._safe_int(data.get("attack_bonus"), 0, lo=0),
+            spell_bonus=self._safe_int(data.get("spell_bonus"), 0, lo=0),
             used_last_stand=bool(data.get("used_last_stand", False)),
             temp_buffs=temp_buffs,
             lore=str(data.get("lore") or ""),

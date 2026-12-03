@@ -56,7 +56,8 @@ Each stat has a **Modifier** ranging from **–2 to +5**, which is added to your
 
 ## Hit Points (HP) & Solo Death Saves ("Last Stand")
 
-- Starting HP varies by class (e.g., Fighter/Paladin **20**, Cleric **18**, Ranger **16**, Mage/Rogue **15**), increasing each level up.
+- Starting HP varies by class (Fighter/Paladin **20**, Cleric **18**, Rogue/Ranger **17**, Mage **15**), increasing each level up.
+- **Rogue & Ranger Starter Kits:** Rogue (`AC 14`, `Healing Potion`, `Smoke Bomb`, `Twin Daggers`, **Quick Slash** `2/2` per Short Rest: `1d8 + PHYS + 2`) and Ranger (`AC 14`, `Healing Potion`, `Longbow`, **Aimed Shot** `2/2` per Short Rest: `1d8 + PHYS + 2`). A thrown `Smoke Bomb` blinds every foe in the engulfed zone.
 - Damage reduces HP (`HP_new = max(0, HP - Damage)`).
 - **Saving Throws (d20 + Stat vs DC):** Special monster abilities and traps trigger a Saving Throw (`PHYS`, `MENT`, or `SOC`). Succeeding halves incoming damage (or negates it when `half_on_save=False`) and avoids debuff conditions like `PRONE` or `BLINDED`. Natural 20 auto-saves; Natural 1 auto-fails.
 - **Solo Last Stand Save (1x per combat at 0 HP):** When your HP drops to **0** for the first time in an encounter, you roll a single flat `1d20` vs `DC 10+` (`10` Easy/Normal, `12` Hard, `13` Deadly).
@@ -153,13 +154,25 @@ To flee from combat, a player must declare their intent to escape (e.g., "I run 
 
 ---
 
+### Combat Rule Clarifications (Engine-Enforced)
+
+- **Natural 1 always misses** (weapon attacks and spell attacks), regardless of bonuses; a natural 20 always hits and crits.
+- **Spells vs. Cantrips:** A plain `CAST` is an at-will cantrip (`1d10 + MENT`). Spending a `Spells` charge (empowered cast, or `ABILITY Spells`) deals `2d8 + MENT` (`4d8` on a crit).
+- **Melee skills need melee range:** `Power Strike`, `Action Surge`, `Backstab`, `Assassinate`, and `Quick Slash` require sharing the target's zone. Out of range, the skill is refused **without** spending its charge or your turn. `Shadowstep` teleports you into the target's zone and shakes off `RESTRAINED`/`PRONE`.
+- **Area skills allow Saving Throws:** AoE abilities make each foe roll a Saving Throw (success halves the damage).
+- **Conditions:** `RESTRAINED` wears off after 1 turn; a `PRONE` enemy spends its movement standing up; a `RESTRAINED` enemy cannot change zones; `BLINDED` attackers have their attack bonus halved. Healing abilities (`Lay on Hands`, etc.) cannot target enemies, and a `CURE` item is refused (not consumed) when you have no debuff.
+- **Creative actions are bounded:** The Arbiter's DC is clamped to `5–20`, it can only inflict `RESTRAINED`, `PRONE`, `BLINDED`, `STUNNED`, or `PACIFIED`, and any item or gold it consumes must actually be in your inventory/purse.
+- **Fleeing:** Moving and fleeing in the same turn collapses to a single `FLEE` action. `restart` is only available in the Hub or Quick Battle, never mid-quest.
+
+---
+
 ## Items & Inventory
 
 Throughout the adventure, characters will acquire and use items. Our system enforces specific rules for **Consumable Items**:
 
 - **Fixed Mechanical Usage (Path A & Exploration `USE`):** Commands like `"drink healing potion"`, `"use mana potion"`, `"use antidote vial"`, or `"throw bomb at e2"` resolve deterministically against your inventory (`Healing Potion` `+10 HP`, `Greater Healing Potion` `+25 HP`, `Mana Potion` `+1` spent ability/spell charge, `Antidote Vial` cures debuffs, `Alchemist Firebomb` `15` AoE fire dmg). Potions refuse to waste charges when you are already at full HP or full ability charges.
 - **Creative Improvised Usage (Path B):** If you narratively repurpose an item or offer gold (tracked in TOON via `gold`) during combat, the AI Arbiter evaluates whether it succeeds and if any item is **consumed**.
-- **Starter Gear & Upgrades:** Starter weapons/armor (e.g., `Longsword`, `Chainmail`, `Arcane Staff`) cannot be sold at the Quartermaster, while trading up from Tier-1 to Tier-2 upgrades receives full Tier-1 gold trade-in credit.
+- **Starter Gear & Upgrades:** Starter weapons/armor (e.g., `Longsword`, `Chainmail`, `Twin Daggers`, `Longbow`) cannot be sold at the Quartermaster. The 16-item catalog includes 5 consumables (incl. `Mana Potion` 30g) and Tier-1/2/3 gear (Tier-3 `Mythril Edge (+3)` 360g, `Astral Conduit (+3)` 360g, `Dragonscale Ward (+3 AC)` 400g at Lv.6; `Heartstone Amulet (+10 Max HP)` 280g at Lv.5). Trading up within a gear line credits the tier you actually own.
 
 *Note: You cannot use or interact with items that do not currently exist within your inventory array.*
 
@@ -170,7 +183,7 @@ Throughout the adventure, characters will acquire and use items. Our system enfo
 Our streamlined system simplifies resting and sleeping to prioritize smooth pacing:
 
 ### Short Rest (Dungeon Safe Rooms — Camp Supplies)
-- **Duration & Limit:** **1 Hour**, usable only in cleared or safe rooms (capped at **2 Short Rests per dungeon delve**).
+- **Duration & Limit:** **1 Hour**, usable only in cleared or safe rooms (capped at **2 Short Rests per dungeon delve**, or **3** on `deadly` delves).
 - **Effect:** Restores **50% of Max HP**, clears non-dead debuffs/unconsciousness, and refreshes **Short Rest** abilities (e.g., `Second Wind`, `Power Strike`, `Arcane Surge`).
 
 - **Long Rest (Adventurer's Guildhall):**
@@ -184,10 +197,10 @@ Our streamlined system simplifies resting and sleeping to prioritize smooth paci
 Dungeons beyond the entrance chamber may contain mechanical **Traps**, **Locked Treasure Chests**, and **Blessing Shrines**:
 
 - **Room Traps (`check_trap_on_entry` / `LOOK` / `DISARM`):**
-  - **Passive Notice:** Entering an unvisited/unspotted trapped room rolls `1d20 + MENT` vs Trap Detect DC (`11–14`). Success reveals the trap safely on the Exploration HUD; failure springs the trap immediately via a `PHYS` or `MENT` **Saving Throw** (`1d20 + Stat` vs Save DC, half damage & condition evasion on save; full damage + `PRONE`, `RESTRAINED`, or `BLINDED` on fail).
+  - **Passive Notice:** Entering an unvisited/unspotted trapped room rolls `1d20 + MENT` vs Trap Detect DC (`11–14`). Success reveals the trap safely on the Exploration HUD (Rogues and Rangers get `+1` as natural scouts); failure springs the trap immediately via a `PHYS` or `MENT` **Saving Throw** (`1d20 + Stat` vs Save DC, half damage & condition evasion on save; full damage + `PRONE`, `RESTRAINED`, or `BLINDED` on fail).
   - **Search (`LOOK`) & Disarm (`DISARM`):** Inspecting a room with `LOOK` discovers hidden traps; typing `disarm` rolls `1d20 + max(PHYS, MENT)` vs Disarm DC for bonus XP and gold (failing springs the trap!).
 - **Locked Treasure Chests (`OPEN` / `PICK` vs `FORCE`):**
-  - **Two Approaches:** Finesse `open` / `pick` rolls `1d20 + max(MENT, SOC)` vs Lock DC; brute-force `force` / `smash` rolls `1d20 + PHYS` vs Force DC.
+  - **Two Approaches:** Finesse `open` / `pick` rolls `1d20 + max(MENT, SOC)` vs Lock DC (Rogues use `max(PHYS, MENT, SOC)`); brute-force `force` / `smash` rolls `1d20 + PHYS` vs Force DC. In rooms with several chests or shrines, name the one you want (e.g. `open iron coffer`).
   - **Trap Risk & Jamming:** Unopened chests hold consumables, gold, and XP (`+20..60 XP`), though some are rigged with a single-discharge dart/needle trap triggered on failure (`PHYS` Saving Throw). Failing **2 attempts** jams the mechanism shut permanently (`broken=True`).
 - **Blessing Shrines (`PRAY` / `SHRINE`):**
   - Rolls `1d20 + max(MENT, SOC)` vs `DC 10` (`Shrine of Valor`, `Aegis`, `Clarity`, `Renewal`):
@@ -225,4 +238,4 @@ While resting or preparing in **The Adventurer's Guild** Hub, speak with three l
 ## Leveling Up & Progression
 
 - **XP Thresholds (`Lv.1–10`):** Defeating enemies, solving exploration puzzles, and completing quests (`Easy` `+50 XP / +35g`, `Normal` `+75 XP / +65g`, `Hard` `+130 XP / +115g`, `Deadly` `+200 XP / +180g`) awards deterministic XP and gold.
-- **Level-Up Gains:** Each level grants class-based **Max HP (`+3` to `+5`)**, restores full HP and ability charges, awards milestone stat increases across all 6 classes (`Lv.2–10`, `+1 PHYS/MENT/SOC`), and unlocks or upgrades class skills (`Lv.2`, `Lv.3`, `Lv.5`).
+- **Level-Up Gains:** Each level grants class-based **Max HP (`+3` to `+5`)**, restores full HP and ability charges, awards milestone stat increases across all 6 classes (`Lv.2–10`, `+1 PHYS/MENT/SOC`), and unlocks or upgrades class skills (`Lv.2`, `Lv.3`, `Lv.5`, plus `+1` charge upgrades to signature skills at `Lv.7` and `Lv.9`).

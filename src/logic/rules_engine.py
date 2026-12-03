@@ -90,6 +90,30 @@ class RulesEngine:
                 "damage": 0,
             }
 
+        elif effect_type == "SMOKE":
+            active_enemies = [
+                e for e in (enemies or [])
+                if e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]
+            ]
+            if not active_enemies:
+                return {"success": True, "message": "Thick smoke fills the air around you!", "damage": 0}
+            zones = [Zone.NEAR, Zone.MID, Zone.FAR]
+            u_idx = zones.index(user.zone)
+            smoke_zone = user.zone if any(e.zone == user.zone for e in active_enemies) else min(
+                active_enemies, key=lambda e: abs(zones.index(e.zone) - u_idx)
+            ).zone
+            blinded = []
+            for foe in active_enemies:
+                if foe.zone == smoke_zone:
+                    foe.condition = Condition.BLINDED
+                    blinded.append(foe.name)
+            return {
+                "success": True,
+                "damage": 0,
+                "target_name": ", ".join(blinded) if blinded else user.name,
+                "message": f"Choking smoke engulfs {smoke_zone.name} zone — Blinded: {', '.join(blinded)}!",
+            }
+
         elif effect_type == "NARRATIVE":
             return {"success": True, "message": f"You examine the '{item_name}'. (Narrative Effect)", "damage": 0}
 
@@ -294,8 +318,8 @@ class RulesEngine:
         attack_total = final_roll['total']
         is_crit = final_roll['is_critical']
         
-        # Determine Hit
-        is_hit = is_crit or (attack_total >= effective_ac)
+        # Determine Hit (Natural 20 always hits; Natural 1 always misses)
+        is_hit = is_crit or (not final_roll.get('is_fumble', False) and attack_total >= effective_ac)
 
         # Step 6: Apply Damage
         damage = 0
@@ -357,12 +381,16 @@ class RulesEngine:
     ) -> dict:
         if target.condition == Condition.DEAD:
             return {'is_hit': False, 'message': 'Target is already dead!'}
-        dmg = max(0, roll(dice_expr)['total'] + user.stats.get(stat, 0) + bonus + extra_dmg)
+        dmg = max(1, roll(dice_expr)['total'] + user.stats.get(stat, 0) + bonus + extra_dmg)
+        blind_note = ""
+        if user.condition == Condition.BLINDED:
+            dmg = max(1, dmg // 2)
+            blind_note = " (Blinded: glancing)"
         target.take_damage(dmg)
         return {
             'is_hit': True,
             'damage': dmg,
-            'message': f"{ability_label} strikes {target.name} for {dmg} damage! ({target.get_health_status()})",
+            'message': f"{ability_label} strikes {target.name} for {dmg} damage!{blind_note} ({target.get_health_status()})",
         }
 
     @staticmethod
@@ -384,17 +412,29 @@ class RulesEngine:
             living = [target]
         if not living:
             return {'is_hit': False, 'message': f"No living targets in {target.zone.name} zone!"}
+        save_dc = max(10, min(18, 10 + user.stats.get(stat, 0)))
         total_dmg = 0
         hits = []
         for foe in living:
-            dmg = max(0, roll(dice_expr)['total'] + user.stats.get(stat, 0) + bonus)
-            foe.take_damage(dmg)
-            total_dmg += dmg
-            hits.append(f"{foe.name} ({dmg} dmg)")
+            raw_dmg = max(2, roll(dice_expr)['total'] + user.stats.get(stat, 0) + bonus)
+            if user.condition == Condition.BLINDED:
+                raw_dmg = max(2, raw_dmg // 2)
+            sr = RulesEngine.resolve_saving_throw(
+                foe,
+                Stat.PHYS,
+                dc=save_dc,
+                damage=raw_dmg,
+                half_on_save=True,
+                source_name=ability_label,
+            )
+            dealt = sr.get("damage_taken", 0)
+            total_dmg += dealt
+            save_tag = "Saved" if sr.get("success") else "Full"
+            hits.append(f"{foe.name} ({dealt} dmg/{save_tag})")
         return {
             'is_hit': True,
             'damage': total_dmg,
-            'message': f"{ability_label} erupts in {target.zone.name} zone: {', '.join(hits)}.",
+            'message': f"{ability_label} erupts in {target.zone.name} zone (Save DC {save_dc}): {', '.join(hits)}.",
         }
 
     @staticmethod
@@ -409,8 +449,9 @@ class RulesEngine:
             }
 
         ab_key = (ability_name or "").lower().strip()
-        atk_bonus = getattr(user, "attack_bonus", 0)
-        spl_bonus = getattr(user, "spell_bonus", 0)
+        temp_atk = int((getattr(user, "temp_buffs", None) or {}).get("attack_bonus", 0))
+        atk_bonus = getattr(user, "attack_bonus", 0) + temp_atk
+        spl_bonus = getattr(user, "spell_bonus", 0) + temp_atk
 
         if ab_key == "second wind":
             heal = roll("1d10")['total'] + 1
@@ -419,6 +460,25 @@ class RulesEngine:
 
         if target is None:
             return {'is_hit': False, 'message': f"No valid target found for {ab_key}."}
+
+        if ab_key == "spells":
+            sp = RulesEngine.resolve_spell(user, target, spell_name="Arcane Blast", empowered=True)
+            if not sp.get('message'):
+                if sp.get('is_hit'):
+                    crit_txt = " CRITICAL!" if sp.get('is_crit') else ""
+                    sp['message'] = (f"Empowered Arcane Blast hits {target.name} for {sp.get('damage', 0)} damage!{crit_txt}"
+                                     f" ({target.name}: {target.hp}/{target.max_hp} HP)")
+                else:
+                    sp['message'] = f"Empowered Arcane Blast misses {target.name} (rolled {sp.get('total', 0)} vs AC {target.ac})."
+            return sp
+
+        if ab_key in ("power strike", "action surge", "backstab", "assassinate", "quick slash"):
+            if getattr(user, "zone", Zone.NEAR) != getattr(target, "zone", Zone.NEAR):
+                return {
+                    'is_hit': False,
+                    'range_failed': True,
+                    'message': f"{ability_name} requires melee range (move to {target.zone.name} first)!",
+                }
 
         if ab_key == "lay on hands":
             heal = max(1, roll("1d8")['total'] + user.stats.get(Stat.MENT, 0))
@@ -455,7 +515,11 @@ class RulesEngine:
             actual = RulesEngine._apply_heal_and_cure(target, heal)
             return {'is_hit': True, 'message': f"Hunter's Mend restores {actual} HP to {target.name}!"}
 
-        # Unlocked Single-Target Offensive Skills
+        # Unlocked & Starter Single-Target Offensive Skills
+        if ab_key == "quick slash":
+            return RulesEngine._apply_damage_ability(user, target, "1d8", Stat.PHYS, atk_bonus, "Quick Slash", extra_dmg=2)
+        if ab_key == "aimed shot":
+            return RulesEngine._apply_damage_ability(user, target, "1d8", Stat.PHYS, atk_bonus, "Aimed Shot", extra_dmg=2)
         if ab_key == "power strike":
             return RulesEngine._apply_damage_ability(user, target, "2d8", Stat.PHYS, atk_bonus, "Power Strike")
         if ab_key == "action surge":
@@ -477,7 +541,12 @@ class RulesEngine:
         if ab_key == "shadowstep":
             if user.condition in (Condition.RESTRAINED, Condition.PRONE):
                 user.condition = Condition.NORMAL
-            return RulesEngine._apply_damage_ability(user, target, "1d8", Stat.PHYS, atk_bonus, "Shadowstep")
+            warped = user.zone != target.zone
+            user.zone = target.zone
+            res = RulesEngine._apply_damage_ability(user, target, "1d8", Stat.PHYS, atk_bonus, "Shadowstep")
+            if warped and res.get("is_hit"):
+                res["message"] = f"[Warped to {target.zone.name}] " + res["message"]
+            return res
         if ab_key == "assassinate":
             return RulesEngine._apply_damage_ability(user, target, "3d8", Stat.PHYS, atk_bonus, "Assassinate")
         if ab_key == "volley":
@@ -494,9 +563,10 @@ class RulesEngine:
         return {'is_hit': False, 'message': f"Unknown ability '{ab_key}' resolved."}
 
     @staticmethod
-    def resolve_spell(caster: Character, target: Character, spell_name: str) -> dict:
+    def resolve_spell(caster: Character, target: Character, spell_name: str, empowered: bool = False) -> dict:
         """
-        Resolves a basic spell attack, always using MENT stat, with no disadvantage for distance.
+        Resolves a spell attack, always using MENT stat, with no disadvantage for distance.
+        When `empowered=True` (spending a `Spells` slot), deals 2d8 (4d8 crit); cantrips deal 1d10.
         """
         if caster.condition in [Condition.STUNNED, Condition.UNCONSCIOUS, Condition.DEAD]:
             return {
@@ -532,13 +602,17 @@ class RulesEngine:
         attack_total = final_roll['total']
         is_crit = final_roll['is_critical']
         
-        is_hit = is_crit or (attack_total >= effective_ac)
+        is_hit = is_crit or (not final_roll.get('is_fumble', False) and attack_total >= effective_ac)
 
         damage = 0
         
         if is_hit:
-            dice_count = 2 if is_crit else 1
-            dmg_expression = f"{dice_count}d10{stat_bonus + spell_bonus + temp_atk:+}"
+            if empowered:
+                dice_count = 4 if is_crit else 2
+                dmg_expression = f"{dice_count}d8{stat_bonus + spell_bonus + temp_atk:+}"
+            else:
+                dice_count = 2 if is_crit else 1
+                dmg_expression = f"{dice_count}d10{stat_bonus + spell_bonus + temp_atk:+}"
             damage_result = roll(dmg_expression)
             
             damage = damage_result['total']

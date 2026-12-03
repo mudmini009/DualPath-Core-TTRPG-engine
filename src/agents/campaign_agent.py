@@ -85,14 +85,16 @@ class CampaignAgent(BaseLLMProvider):
                 raw_text = "prologue:" + raw_text
 
             data = TOONConverter.decode(raw_text)
-            if "prologue" not in data: data["prologue"] = "You begin your journey, but danger approaches..."
-            if "enemy_type" not in data: data["enemy_type"] = "goblin"
-            data["enemy_type"] = data["enemy_type"].lower().strip()
+            data["prologue"] = str(data.get("prologue") or "You begin your journey, but danger approaches...")
+            data["enemy_type"] = str(data.get("enemy_type") or "goblin").lower().strip() or "goblin"
             return data
         except Exception:
-            import traceback
-            import os
-            os.makedirs("data", exist_ok=True)
-            with open("data/error_log.txt", "w") as f:
-                f.write(traceback.format_exc())
+            try:
+                import traceback
+                import os
+                os.makedirs("data", exist_ok=True)
+                with open("data/error_log.txt", "w") as f:
+                    f.write(traceback.format_exc())
+            except Exception:
+                pass
             return {"prologue": "You awaken in a dark dungeon. An enemy approaches!", "enemy_type": "goblin"}

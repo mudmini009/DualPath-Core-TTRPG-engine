@@ -6,7 +6,12 @@ import shutil
 # Ensure we can import from src
 sys.path.append(os.getcwd())
 
-from src.engine.game_loop import start_combat_loop, start_hub_loop, resume_from_save
+from src.engine.game_loop import (
+    ensure_quick_battle_enemies,
+    resume_from_save,
+    start_combat_loop,
+    start_hub_loop,
+)
 from src.engine.startup import run_startup, ACTIVE_FILE
 from src.models.character import Condition, Zone
 from src.services.data_manager import DataManager
@@ -73,6 +78,7 @@ def main():
         if mode == "quick_battle":
             # Quick Battle: bypass Hub, drop directly into combat (dev shortcut)
             print(f"\n  {c('🔥 [QUICK BATTLE] Launching direct combat...', 'amber', 'bold')}")
+            ensure_quick_battle_enemies(data_path=ACTIVE_FILE)
             result = start_combat_loop(data_path=ACTIVE_FILE)
             if result == "DEFEAT":
                 # Recover save state so choosing 'Continue' later never resumes at 0 HP / UNCONSCIOUS

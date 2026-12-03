@@ -197,7 +197,7 @@ def test_merchant_catalog_upgrades_and_selling():
     hero = _make_hero(role="Fighter", level=1, gold=300)
     gs = {"purchased_upgrades": []}
     catalog = get_catalog()
-    assert len(catalog) == 11
+    assert len(catalog) == 16
 
     # Insufficient gold & level gate checks
     poor = _make_hero(role="Fighter", level=1, gold=10)
@@ -332,8 +332,8 @@ def test_hub_merchant_combat_progression_and_ansi_box_alignment(tmp_path, capsys
     mock_llm.narrate_hub_welcome.return_value = "Welcome to Guildhall."
     mock_llm.narrate_merchant_voice.return_value = "\"Fine steel, friend.\""
 
-    # shop -> [1] buy Healing Potion (20g) -> [5] buy Tempered Weapon (+1) (60g) -> [S] Sell -> [1] Rusty Blade -> [0] leave -> quest -> [0] cancel -> status -> quit
-    h_inputs = iter(["shop", "1", "5", "s", "1", "0", "quest", "0", "status", "quit"])
+    # shop -> [1] buy Healing Potion (20g) -> [6] buy Tempered Weapon (+1) (60g) -> [S] Sell -> [1] Rusty Blade -> [0] leave -> quest -> [0] cancel -> status -> quit
+    h_inputs = iter(["shop", "1", "6", "s", "1", "0", "quest", "0", "status", "quit"])
     with patch("src.engine.game_loop.LLMService", return_value=mock_llm), \
          patch("src.router.exploration_router._llm_classify_exploration", return_value=None), \
          patch("builtins.input", side_effect=lambda *a: next(h_inputs)):

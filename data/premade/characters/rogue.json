@@ -1,0 +1,21 @@
+{
+    "id": "player1",
+    "name": "Placeholder",
+    "role": "Rogue",
+    "hp": 17,
+    "max_hp": 17,
+    "ac": 14,
+    "stats": {"PHYS": 2, "MENT": 1, "SOC": 1},
+    "zone": "NEAR",
+    "inventory": ["Healing Potion", "Smoke Bomb", "Twin Daggers"],
+    "condition": "NORMAL",
+    "abilities": [
+        {
+            "name": "Quick Slash",
+            "recharge_type": "short_rest",
+            "max_uses": 2,
+            "current_uses": 2
+        }
+    ],
+    "lore": "An agile phantom of the back alleys who relies on twin daggers, choking smoke, and keen instincts."
+}

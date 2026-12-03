@@ -205,10 +205,8 @@ def render_exploration_dashboard(
         lines.append(c("💡 Describe how you overcome it! (Forward paths stay blocked until solved.)", "slate"))
 
     lines.append("---")
-    lines.append(
-        c("Actions:", "gold")
-        + " [1..N] Move | INTERACT | MAP | LOOK | USE | REST | STATUS | INV | JOURNAL | HELP | QUIT"
-    )
+    lines.append(c("Actions:", "gold") + " [1..N] Move | INTERACT | MAP | LOOK | USE | REST")
+    lines.append("         STATUS | INVENTORY | JOURNAL | HELP | QUIT")
 
     print()
     print(panel(title_str, lines, width=70, tone=frame_tone, subtitle=subtitle_str))
@@ -256,7 +254,10 @@ def render_dungeon_map(quest_data: Optional[dict], current_node_id: str) -> None
             exit_labels.append(ex_name)
 
         lines.append(f"{here}{c(nd.get('name', nid), 'white', 'bold')}{ent} {state_badge}")
-        lines.append(f"         {c('↳ connects to:', 'slate')} {', '.join(exit_labels) if exit_labels else 'Dead end'}")
+        exits_str = ", ".join(exit_labels) if exit_labels else "Dead end"
+        for idx, ex_ln in enumerate(wrap_lines(exits_str, width=52)):
+            hdr = f"         {c('↳ connects to:', 'slate')} " if idx == 0 else "                        "
+            lines.append(f"{hdr}{ex_ln}")
 
     total_nodes = len(nodes)
     lines.append("---")
@@ -315,18 +316,23 @@ def render_hub_dashboard(
         stage_num = int(arc.get("current_stage", 0)) + 1
         lines.append(
             f"📖 {c(f'CAMPAIGN (Ch.{stage_num}/3):', 'violet', 'bold')} {c(active_ch['name'], 'white', 'bold')}  "
-            f"{diff_badge(active_ch['difficulty'])}  {c('(Posted #1 on Quest Board)', 'slate')}"
+            f"{diff_badge(active_ch['difficulty'])}"
+        )
+        lines.append(
+            f"📋 {c(f'QUEST BOARD: {q_count + 1} quest(s) ({q_count} bounties + Campaign #1)', 'gold', 'bold')}  "
+            f"{c('(Type QUEST)', 'slate')}"
         )
     else:
         lines.append(
             f"👑 {c('CAMPAIGN COMPLETE:', 'emerald', 'bold')} {c(arc.get('arc_name', 'The Shattered Signet Conspiracy'), 'gold', 'bold')}"
         )
-    lines.append(f"📋 {c(f'QUEST BOARD: {q_count} quest(s) posted', 'gold', 'bold')}  {c('(Type QUEST to browse & embark)', 'slate')}")
-    lines.append(f"🪙 {c('QUARTERMASTER SHOP: Open!', 'emerald', 'bold')}  {c('(Type SHOP / MERCHANT to buy gear & sell loot)', 'slate')}")
+        lines.append(f"📋 {c(f'QUEST BOARD: {q_count} quest(s) posted', 'gold', 'bold')}  {c('(Type QUEST)', 'slate')}")
+    lines.append(f"🪙 {c('QUARTERMASTER SHOP: Open!', 'emerald', 'bold')}  {c('(Type SHOP / MERCHANT to trade gear)', 'slate')}")
     npc_names = " · ".join(n["name"] for n in HUB_NPCS)
     lines.append(f"💬 {c('GUILDHALL NPCs:', 'cyan', 'bold')} {npc_names}  {c('(Type TALK)', 'slate')}")
     lines.append("---")
-    lines.append(c("Commands:", "gold") + " QUEST BOARD | TALK | SHOP | LOOK | REST | STATUS | INVENTORY | JOURNAL | HELP | QUIT")
+    lines.append(c("Commands:", "gold") + " QUEST BOARD | TALK | SHOP | LOOK | REST")
+    lines.append("          STATUS | INVENTORY | JOURNAL | HELP | QUIT")
 
     print()
     print(panel("🏠 THE ADVENTURER'S GUILD — Safe Haven", lines, width=74, tone="gold"))
@@ -472,7 +478,8 @@ def render_trap_banner(player: Character, trap: Dict[str, Any], event_res: Dict[
             f"💥 {c(player.name, 'white', 'bold')} spotted a hidden {c(trap_name, 'amber', 'bold')}!",
             f"   🎲 Passive Notice ({event_res.get('total', 0)} vs DC {event_res.get('dc', 12)})",
             "---",
-            f"   💡 Type {c('DISARM', 'gold', 'bold')} (DC {trap.get('disarm_dc', 12)}) to neutralize it for XP/gold, or backtrack safely.",
+            f"   💡 Type {c('DISARM', 'gold', 'bold')} (DC {trap.get('disarm_dc', 12)}) to disarm (+XP/g),",
+            f"      or choose an exit / type {c('back', 'white')} safely.",
         ]
         print()
         print(panel("💥 TRAP SPOTTED!", lines, width=70, tone="amber"))
@@ -514,7 +521,7 @@ def render_campaign_arc_banner(arc_state: Dict[str, Any], advance_res: Dict[str,
         lines = [
             f"📖 {c(arc_name, 'white', 'bold')} advances to {c(nxt['name'], 'gold', 'bold')} {diff_badge(nxt.get('difficulty', 'normal'))}",
             "---",
-            c("💬 Speak with Guildmaster Varek or check the Quest Board (#1) to continue the chain!", "cyan"),
+            c("💬 Talk to Guildmaster Varek or pick #1 on the Quest Board!", "cyan"),
         ]
         print()
         print(panel("📖 NEW CAMPAIGN CHAPTER UNLOCKED", lines, width=72, tone="violet"))

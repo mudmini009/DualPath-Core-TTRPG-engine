@@ -54,7 +54,8 @@ flowchart TD
 - **Gear Weapon Bonus (`attacker.attack_bonus`):** Added cleanly to both `total_hit_bonus` and `total_bonus` damage when purchased from the Hub Merchant.
 
 ### B. Standalone Spell (`RulesEngine.resolve_spell`)
-- Always uses `Stat.MENT`, rolls `1d20 + MENT + spell_bonus + tactical_bonus` against `target.ac` with **no** zone-distance disadvantage, and deals `1d10 + MENT + spell_bonus` (`2d10 + MENT + spell_bonus` on Nat 20 crit).
+- Always uses `Stat.MENT`, rolls `1d20 + MENT + spell_bonus + tactical_bonus` against `target.ac` with **no** zone-distance disadvantage, and deals `1d10 + MENT + spell_bonus` (`2d10` on Nat 20 crit) as an at-will cantrip. With `empowered=True` (a `CAST` that spends a `Spells` charge, or `ABILITY Spells` via `resolve_ability`) it deals `2d8 + MENT + spell_bonus` (`4d8` on crit). Shrine `temp_buffs["attack_bonus"]` applies to hit and damage.
+- **Natural 1 auto-miss:** Both `resolve_attack` and `resolve_spell` treat a Nat 1 (`is_fumble`) as a miss regardless of bonuses.
 
 ### C. Class Abilities (`RulesEngine.resolve_ability`)
 - **`second wind` (Fighter):** Heals `1d10 + 1` HP (clamped at `user.max_hp`).
@@ -63,7 +64,9 @@ flowchart TD
 - **Unlocked Level 2–5 Class Skills (`progression.py` -> `resolve_ability(..., enemies=...)`):**
   - *Single-Target Damage:* `power strike` (`2d8 + PHYS + atk`), `action surge` (`2d6 + PHYS + atk` + `+5` self-heal), `judgment` (`2d8 + MENT + spell`), `arcane surge` (`2d8 + MENT + spell`), `radiant burst` (`2d6 + MENT + spell`), `backstab` (`2d8 + PHYS + atk`, `+1d6` vs debuffed foes), `shadowstep` (`1d8 + PHYS + atk` + clears `RESTRAINED`/`PRONE`), `assassinate` (`3d8 + PHYS + atk`), `volley` (`2d6 + PHYS + atk`).
   - *Zone AoE Damage:* `meteor shard` (`2d8 + MENT + spell`), `divine wrath` (`2d8 + MENT + spell`), `rain of arrows` (`2d6 + PHYS + atk`) hit every living enemy in `target.zone`.
-  - *Heal & Cleanse:* `sacred shield` (`1d8 + SOC` + cleanses debuffs), `sanctuary heal` (`2d8 + MENT` + cleanses debuffs), `hunter's mend` (`1d10 + MENT`).
+  - *Heal & Cleanse:* `sacred shield` (`1d8 + SOC` + cleanses debuffs), `sanctuary heal` (`2d8 + MENT` + cleanses debuffs), `hunter's mend` (`1d10 + MENT`). Self-heal skills refuse enemy targets without spending a charge.
+- **Starter skills:** `quick slash` (Rogue) and `aimed shot` (Ranger) deal `1d8 + PHYS + atk + 2`.
+- **Range, teleport & saves:** `power strike`, `action surge`, `backstab`, `assassinate`, `quick slash` return `range_failed` when the user is not in the target's zone; `execute_fixed_action` refunds the charge and the turn. `shadowstep` moves the user into the target's zone. Zone AoE skills call `resolve_saving_throw` per foe (save halves damage). `resolve_ability` adds `temp_buffs["attack_bonus"]` and halves the hit bonus while `BLINDED`.
 
 ### D. Tactical Flee (`RulesEngine.resolve_escape`)
 - Contested `PHYS` roll vs closest active enemy (`DEAD`, `UNCONSCIOUS`, `PACIFIED` excluded):
@@ -79,7 +82,8 @@ flowchart TD
 | `SMALL_HEAL` / `HEAL` | `+10` HP (clamped to `max_hp`; blocked at full HP) | Awakens `UNCONSCIOUS -> NORMAL` if `healed > 0` |
 | `BIG_HEAL` | `+25` HP (clamped to `max_hp`; blocked at full HP) | Awakens `UNCONSCIOUS -> NORMAL` if `healed > 0` |
 | `RESTORE_ABILITY` / `MANA` | `+1` charge to first depleted ability (`Spells` preferred; blocked if all full) | Unchanged |
-| `CURE` | Resets non-dead/non-unconscious condition to `NORMAL` | `condition -> NORMAL` |
+| `CURE` | Resets non-dead/non-unconscious condition to `NORMAL` (refused, not consumed, when already `NORMAL`) | `condition -> NORMAL` |
+| `SMOKE` | `Smoke Bomb`: blinds every living enemy in the engulfed zone | Foes in zone -> `BLINDED` |
 | `DAMAGE` | Explosive/offensive throwables deal `15` HP AoE damage to all living enemies in the targeted enemy's `Zone` (or `15` self-damage only if explicitly targeting self or with no active enemies) | Target enemy enters `UNCONSCIOUS` (`Dead`) if `hp == 0` |
 | `NARRATIVE` / `NONE` | Narrative text only; no HP/condition mutation | Unchanged |
 
@@ -106,6 +110,8 @@ flowchart TD
    - Calls `llm_service.get_creative_judgment(...)`.
    - If `allowed == True`: resolves `1d20 + Stat` vs LLM-supplied `dc` (default `10`), optionally applies valid `Condition[condition_str]` enum to target character, removes fuzzy-matched `consumed_item` if lost, sanitizes short IDs (`e1`, `e2`) into natural enemy names, and calls `llm_service.narrate_result(...)`.
    - If `allowed == False`: denies action and refunds/preserves consistency without mutating HP or items.
+   - **Guardrails (Arbiter + defense-in-depth here):** `dc` clamped to `5..20`; conditions whitelisted to `RESTRAINED/PRONE/BLINDED/STUNNED/PACIFIED`; a `consumed_item` not in inventory, or a bribe above carried `gold`, is rejected in Python.
+6. **Other combat guards:** `STUNNED` players keep their item on `USE`; `MOVE+FLEE` combos collapse to `FLEE`; `RESTRAINED` decays after 1 turn; `restart` only works in the Hub/Quick Battle; Quick Battle auto-spawns scaled foes via `ensure_quick_battle_enemies`.
 
 ---
 
@@ -115,6 +121,7 @@ flowchart TD
 - **`EnemyAI.take_single_turn(..., round_number=1)` ([enemy_ai.py](../../src/logic/enemy_ai.py)):**
   - Skips if enemy is `DEAD`, `UNCONSCIOUS`, `STUNNED` (clears to `NORMAL` afterwards), or `PACIFIED`.
   - Picks valid targets prioritized by **same zone first**, then **lowest HP** (random tiebreak).
+  - A `PRONE` enemy spends its movement standing up; a `RESTRAINED` enemy cannot change zones.
   - Steps **1 zone closer** if `distance > 0`, then on even rounds (`round >= 2`) fires Boss (`Tremor Slam` `PHYS` / `Dread Pulse` `MENT`, `1d8 + Stat`, `DC 13`) or Brute (`Crushing Sweep` `PHYS`, `1d6 + PHYS`, `DC 12`) saving-throw attacks via `RulesEngine.resolve_saving_throw()`; otherwise calls `RulesEngine.resolve_attack(enemy, target)` if `distance == 0`.
 - **Saving Throws & Solo Last Stand (`resolve_saving_throw` / `resolve_last_stand` in `rules_engine.py`, `apply_hub_rescue` in `progression.py`):**
   - `resolve_attack()` & `resolve_spell()` also apply temporary delve buff modifiers from `player.temp_buffs` (`attack_bonus` on both hit and damage rolls, and defender `ac_bonus` added to `target.ac`), cleared upon Quest Victory, `EXIT_HUB`, Hub Rescue, or Long Rest.
@@ -140,7 +147,7 @@ flowchart TD
   - *Puzzle:* `calculate_puzzle_reward(base_dc)` grants `25 + 5 * max(0, dc - 10)` XP and `10 + 2 * max(0, dc - 10)` gold.
   - *Quest Bounty:* `calculate_quest_bounty(difficulty)` awards `easy 50 XP / 35g`, `normal 75 XP / 65g`, `hard 130 XP / 115g`, `deadly 200 XP / 180g`.
 - **Hub Quartermaster (`src/logic/merchant.py`):**
-  - `MERCHANT_CATALOG` fixes base prices (`20g–160g`) and level gates (`Lv.1–3`) across 4 consumables (`Healing Potion`, `Greater Healing Potion`, `Antidote Vial`, `Alchemist Firebomb`) and 7 permanent gear upgrades (`weapon`, `focus`, `armor`, `relic_hp` groups tracked via `global_state["purchased_upgrades"]`); `get_effective_price()` grants full Tier-1 trade-in credit when upgrading to Tier 2 (`80g` weapon/focus, `90g` armor).
+  - `MERCHANT_CATALOG` (16 items) fixes base prices (`20g–400g`) and level gates (`Lv.1–6`) across 5 consumables (`Healing Potion`, `Greater Healing Potion`, `Antidote Vial`, `Alchemist Firebomb`, `Mana Potion`) and 11 permanent gear upgrades in `weapon`, `focus`, `armor`, `relic_hp` groups (tracked via `global_state["purchased_upgrades"]`), including `Heartstone Amulet (+10 Max HP)` (`280g`, Lv.5) and Tier-3 `Mythril Edge (+3)` / `Astral Conduit (+3)` (`360g`) and `Dragonscale Ward (+3 AC)` (`400g`) at Lv.6. `get_effective_price()` credits only the tier the player actually owns in that group.
   - `sell_item()` computes deterministic resale values while blocking sale of quest key items (`key`, `seal`, `signet`, `sigil`, etc.), permanent upgrades, and starter weapons/armor.
 
 ---

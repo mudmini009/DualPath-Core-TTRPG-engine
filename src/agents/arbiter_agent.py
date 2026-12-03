@@ -6,6 +6,7 @@ Methods:
   - categorize_item(): classifies an inventory item into a mechanical effect type
 """
 from typing import List, Dict, Any, Deque, Optional
+import re
 from src.agents.base import BaseLLMProvider
 from src.models.character import Character, Stat
 from src.models.toon_converter import TOONConverter
@@ -13,6 +14,8 @@ from src.services.data_manager import DataManager
 
 
 class ArbiterAgent(BaseLLMProvider):
+
+    _ALLOWED_CREATIVE_CONDITIONS = {"RESTRAINED", "PRONE", "BLINDED", "STUNNED", "PACIFIED"}
 
     def get_creative_judgment(
         self,
@@ -78,10 +81,36 @@ class ArbiterAgent(BaseLLMProvider):
 
             if data.get("allowed") is None: data["allowed"] = False
             if not data.get("check_stat"): data["check_stat"] = "PHYS"
-            if data.get("dc") is None: data["dc"] = 15
-            if "on_success_condition" not in data: data["on_success_condition"] = None
+            raw_dc = data.get("dc")
+            try:
+                data["dc"] = max(5, min(20, int(raw_dc))) if raw_dc is not None else 15
+            except (ValueError, TypeError):
+                data["dc"] = 15
+
+            raw_cond = str(data.get("on_success_condition") or "").strip().upper()
+            data["on_success_condition"] = raw_cond if raw_cond in self._ALLOWED_CREATIVE_CONDITIONS else None
             if "target_name_guess" not in data: data["target_name_guess"] = None
             if "consumed_item" not in data: data["consumed_item"] = None
+
+            # Hard Python anti-exploit: reject hallucinated consumed items & impossible gold bribes
+            if data["allowed"] and data.get("consumed_item"):
+                from src.router.intents import _match_inventory_item
+                raw_item = str(data["consumed_item"]).strip()
+                inv = [it for it in (getattr(active_player, "inventory", []) or []) if isinstance(it, str)]
+                matched = _match_inventory_item(raw_item, inv)
+                if not matched:
+                    data["allowed"] = False
+                    data["consumed_item"] = None
+                    data["reason"] = f"You do not have '{raw_item}' in your inventory."
+
+            if data["allowed"] and action_description:
+                player_gold = max(0, int(getattr(active_player, "gold", 0)))
+                for m in re.finditer(r"\b(\d+)\s*(?:g|gp|gold\s*coins?|gold|coins?)\b", action_description, re.IGNORECASE):
+                    if m.group(1).isascii() and int(m.group(1)) > player_gold:
+                        data["allowed"] = False
+                        data["consumed_item"] = None
+                        data["reason"] = f"You only have {player_gold}g and cannot offer {m.group(1)}g."
+                        break
 
             return data
 
@@ -211,14 +240,14 @@ allowed:true|check_stat:MENT|modified_dc:10|reason:Wind magic directly counters 
             response = self.model.generate_content(prompt)
             data = TOONConverter.decode(response.text.strip())
 
-            # Enforce defaults and type safety
-            if "allowed" not in data:
+            # Enforce defaults and type safety (including explicit TOON `null` values -> None)
+            if data.get("allowed") is None:
                 data["allowed"] = True
-            if "check_stat" not in data:
+            if not data.get("check_stat"):
                 data["check_stat"] = "PHYS"
-            if "modified_dc" not in data:
+            if data.get("modified_dc") is None:
                 data["modified_dc"] = base_dc
-            if "reason" not in data:
+            if not data.get("reason"):
                 data["reason"] = "The Arbiter considers your approach."
 
             # Clamp DC to valid range

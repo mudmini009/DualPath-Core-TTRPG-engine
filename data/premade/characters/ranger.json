@@ -1,0 +1,21 @@
+{
+    "id": "player1",
+    "name": "Placeholder",
+    "role": "Ranger",
+    "hp": 17,
+    "max_hp": 17,
+    "ac": 14,
+    "stats": {"PHYS": 2, "MENT": 1, "SOC": 0},
+    "zone": "NEAR",
+    "inventory": ["Healing Potion", "Longbow"],
+    "condition": "NORMAL",
+    "abilities": [
+        {
+            "name": "Aimed Shot",
+            "recharge_type": "short_rest",
+            "max_uses": 2,
+            "current_uses": 2
+        }
+    ],
+    "lore": "A borderland tracker trained to spot hidden snares and loose deadly arrows from afar."
+}

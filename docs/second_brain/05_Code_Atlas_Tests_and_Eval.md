@@ -58,7 +58,7 @@ Linked Suites: [evaluation/](../../evaluation) &bull; [tests/](../../tests) &bul
 
 ---
 
-## 3. Automated Test Suite (`tests/`, 150 `pytest` Cases)
+## 3. Automated Test Suite (`tests/`, 157 `pytest` Cases)
 
 Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 
@@ -82,6 +82,7 @@ Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 | [test_prologue.py](../../tests/test_prologue.py) | `LLMService.generate_prologue()` beat output |
 | [test_puzzle_and_enemies.py](../../tests/test_puzzle_and_enemies.py) | `EnemyFactory` scaling, `required_item` / `grants_item`, `PUZZLE_ATTEMPT`, schema checks |
 | [test_qa_fixes_and_balance.py](../../tests/test_qa_fixes_and_balance.py) | P0–P3 regression coverage: Quick Battle / resume recovery, Unicode digits, null JSON, damped scaling + enemy dice + Mage ranged `spell_bonus`, `MOVE+CAST`, `Mana Potion`, full-HP potion guard, TOON `gold`/sanitization, Tier-2 trade-in & starter gear guard, Exploration `back`/`USE`/2-rest cap/puzzle-gated loot, ANSI `panel` alignment & bestiary tag check |
+| [test_qa_audit_round2.py](../../tests/test_qa_audit_round2.py) | Round-2 8-agent audit regressions: stale `player` rebind after combat (chest/shrine persistence), Arbiter prompt-injection guardrails (DC clamp, condition whitelist, unowned item, over-gold bribe), single-line ANSI-safe TOON decode + `cannot_afford` + `completed_chapters`, mid-quest `restart` block + Quick Battle auto-spawn, empowered `Spells` vs cantrips, melee range refunds, AoE saves, `STUNNED`/`CURE` guards, `MOVE+FLEE` collapse, Unicode-digit targets, Nat 1 miss, `PRONE`/`RESTRAINED` AI, named chest/shrine selection, router/NPC/agent guards, Rogue/Ranger kits, Tier-3 shop, Lv.7/9 progression, atomic persistence & TUI wrapping |
 | [test_saving_throws_and_death_saves.py](../../tests/test_saving_throws_and_death_saves.py) | `PHYS/MENT/SOC` Saving Throws, Nat 1/20 & half-damage rules, Boss/Brute even-round specials, 1x/combat Last Stand rally & Hub Rescue, ANSI alignment |
 | [test_quest_generation.py](../../tests/test_quest_generation.py) | 7-layer quest schema validation, BFS reachability, fallback loading |
 | [test_toon_bidirectional.py](../../tests/test_toon_bidirectional.py) | `TOONConverter.decode()` edge cases (`null`, booleans, ints, arrays) |

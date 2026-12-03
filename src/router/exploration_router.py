@@ -117,6 +117,15 @@ def classify_exploration_intent(user_input: str) -> dict:
     if _BACK_KEYWORDS.match(text):
         return {"type": "MOVE", "raw_target": "back"}
 
+    if _TALK_KEYWORDS.search(text):
+        talk_match = _TALK_KEYWORDS.search(text)
+        matched_word = talk_match.group(1).lower()
+        if matched_word in ("guildmaster", "archivist", "varek", "lyra", "bram"):
+            return {"type": "TALK", "raw_target": matched_word}
+        remainder = text[talk_match.end():].strip()
+        remainder = re.sub(r"^(to|with|at|the|a|an)\s+", "", remainder, flags=re.IGNORECASE).strip()
+        return {"type": "TALK", "raw_target": remainder}
+
     # MOVE — extract the target after the verb (skip questions like "can i move...?")
     is_question = "?" in text
     move_match = None if is_question else _MOVE_KEYWORDS.search(text)
@@ -124,11 +133,15 @@ def classify_exploration_intent(user_input: str) -> dict:
         # Grab everything after the verb as the raw target
         verb_end = move_match.end()
         raw_target = text[verb_end:].strip()
-        # Strip prepositions (to, into, through, towards, down, up, the)
-        raw_target = re.sub(r"^(to|into|through|towards|toward|down|up|the|a|an|)\s+", "", raw_target, flags=re.IGNORECASE).strip()
+        raw_target = re.sub(
+            r"^(?:(?:to|into|through|towards|toward|down|up)\s+)?(?:the|a|an)\s+|^(?:to|into|through|towards|toward|down|up)\s+",
+            "",
+            raw_target,
+            flags=re.IGNORECASE,
+        ).strip()
         return {"type": "MOVE", "raw_target": raw_target}
 
-    if _REST_KEYWORDS.search(text) and not re.search(r"\b(don't|do not|never)\s+(rest|sleep|camp)\b", lower):
+    if _REST_KEYWORDS.search(text) and not re.search(r"\b(don't|do not|never|not)\s+(?:\w+\s+){0,2}(rest|sleep|camp)\b", lower):
         return {"type": "REST", "raw_target": ""}
 
     if _QUEST_BOARD_KEYWORDS.search(text):
@@ -142,15 +155,6 @@ def classify_exploration_intent(user_input: str) -> dict:
         item_txt = text[use_match.end():].strip()
         item_txt = re.sub(r"^(a|an|the|my|some)\s+", "", item_txt, flags=re.IGNORECASE).strip()
         return {"type": "USE", "raw_target": item_txt}
-
-    if _TALK_KEYWORDS.search(text):
-        talk_match = _TALK_KEYWORDS.search(text)
-        matched_word = talk_match.group(1).lower()
-        if matched_word in ("guildmaster", "archivist", "varek", "lyra", "bram"):
-            return {"type": "TALK", "raw_target": matched_word}
-        remainder = text[talk_match.end():].strip()
-        remainder = re.sub(r"^(to|with|at|the|a|an)\s+", "", remainder, flags=re.IGNORECASE).strip()
-        return {"type": "TALK", "raw_target": remainder}
 
     if _INTERACT_KEYWORDS.search(text):
         return {"type": "INTERACT", "raw_target": lower}
@@ -256,7 +260,7 @@ RULES:
    - If the player says "back", "retreat", "go back", or "return", output `type:MOVE|target:back`.
    - If they name a location NOT in AVAILABLE EXITS, output the named place verbatim so Python can reject it.
 3. For USE: put the requested item name in `target` (e.g. `type:USE|target:Healing Potion`).
-4. For INTERACT: if `objects:` lists a trap, chest, or shrine and the player tries to disarm/disable a trap (`target:disarm`), pick/open a chest (`target:pick`), smash/force/pry a chest (`target:force`), or pray/activate a shrine (`target:pray`), output `type:INTERACT|target:<disarm|pick|force|pray>`.
+4. For INTERACT: if `objects:` lists a trap, chest, or shrine and the player tries to disarm/disable a trap (`target:disarm`), pick/open a chest (`target:pick <object name>`), smash/force/pry a chest (`target:force <object name>`), or pray/activate a shrine (`target:pray <object name>`), preserve any named chest/shrine in `target` (e.g. `type:INTERACT|target:pick Smuggler's Lockbox`, `type:INTERACT|target:pray Shrine of Renewal`, or `type:INTERACT|target:pick` when unnamed).
 5. CRITICAL PUZZLE RULE: If an ACTIVE PUZZLE OBSTACLE is listed and the player describes overcoming THAT obstacle (not a separate chest/trap/shrine in `objects:`, not `back`, not `USE`), classify as PUZZLE_ATTEMPT (or LOOK if just observing), NEVER as MOVE!
 6. When the current room `type` is `hub` and the player asks about jobs, bounties, missions, or quests, classify as QUEST_BOARD; when they want to talk to Varek, Bram, Lyra, or NPCs, classify as TALK with target set to the NPC name (or empty).
 
@@ -435,9 +439,15 @@ def classify_exploration_intent_smart(
         return {"type": "UNKNOWN", "raw_target": ""}
     lower = cleaned.lower()
 
+    is_puzzle = current_node.get("event_type", "safe") == "puzzle"
+    is_uncleared_puzzle = is_puzzle and not current_node.get("cleared", True)
+    active_puzzle = current_node.get("puzzle_obstacle", "") if is_uncleared_puzzle else ""
+
     # ── Pass 1: Exact UI Command Shortcuts ONLY (no regex sentence hijacking) ──
     if lower in _EXACT_SHORTCUTS:
         itype, target = _EXACT_SHORTCUTS[lower]
+        if itype == "INTERACT" and is_uncleared_puzzle and not _node_has_interactive_objects(current_node):
+            return {"type": "PUZZLE_ATTEMPT", "raw_target": cleaned}
         return {"type": itype, "raw_target": target}
     if lower in ("move", "go", "walk", "travel"):
         return {"type": "MOVE", "raw_target": ""}
@@ -446,10 +456,6 @@ def classify_exploration_intent_smart(
     smart_enabled = True
     if settings:
         smart_enabled = settings.get("exploration", {}).get("smart_exploration_router", True)
-
-    is_puzzle = current_node.get("event_type", "safe") == "puzzle"
-    is_uncleared_puzzle = is_puzzle and not current_node.get("cleared", True)
-    active_puzzle = current_node.get("puzzle_obstacle", "") if is_uncleared_puzzle else ""
 
     if smart_enabled:
         from src.services.quest_loader import QuestLoader
@@ -480,6 +486,32 @@ def classify_exploration_intent_smart(
                 return {"type": "UNKNOWN", "raw_target": cleaned}
             if llm_result["type"] == "INTERACT" and is_uncleared_puzzle and not _node_has_interactive_objects(current_node):
                 return {"type": "PUZZLE_ATTEMPT", "raw_target": cleaned}
+            # Forward movement guard: don't backtrack to previous_node when player asked to go forward
+            if (
+                llm_result["type"] == "MOVE"
+                and previous_node_id
+                and quest_data
+                and any(w in lower for w in ("forward", "next room", "ahead", "deeper", "onward", "further"))
+                and not any(b in lower for b in ("back", "retreat", "previous", "return"))
+                and (not prev_name or prev_name.lower() not in lower)
+            ):
+                tgt_low = str(llm_result.get("raw_target") or "").strip().lower()
+                picked_prev = bool(prev_name and tgt_low == prev_name.lower())
+                if picked_prev or tgt_low in ("next room", "forward", "ahead", "next", "deeper", "onward"):
+                    forward_ids = [nid for nid in connected_ids if nid != previous_node_id]
+                    if len(forward_ids) == 1:
+                        fn = QuestLoader.get_node(quest_data, forward_ids[0])
+                        if fn:
+                            llm_result["raw_target"] = fn.get("name", forward_ids[0])
+                    elif len(forward_ids) > 1:
+                        unvisited_fw = [
+                            nid for nid in forward_ids
+                            if not (QuestLoader.get_node(quest_data, nid) or {}).get("visited", False)
+                        ]
+                        if len(unvisited_fw) == 1:
+                            fn = QuestLoader.get_node(quest_data, unvisited_fw[0])
+                            if fn:
+                                llm_result["raw_target"] = fn.get("name", unvisited_fw[0])
             if llm_result["type"] != "UNKNOWN":
                 return llm_result
             if is_uncleared_puzzle:

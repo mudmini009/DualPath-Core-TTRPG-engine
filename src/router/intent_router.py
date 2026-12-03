@@ -105,9 +105,9 @@ def _resolve_enemy_id_strict(
         if low in ("", "none", "null", "enemy", "monster", "target", "closest"):
             raw_target = None
         else:
-            # Explicit trailing number (e.g. "goblin 2" or "#2")
+            # Explicit trailing number (e.g. "goblin 2" or "#2"; ASCII digits only)
             m = re.match(r"^(?:(.*?)\s+)?#?(\d+)$", low)
-            if m:
+            if m and m.group(2).isascii() and m.group(2).isdigit():
                 base = (m.group(1) or "").strip()
                 idx = int(m.group(2))
                 if base:
@@ -128,6 +128,10 @@ def _resolve_enemy_id_strict(
                 matched_ids = [eid for eid, nm in valid_map.items() if base in nm.lower()]
                 if 1 <= idx <= len(matched_ids):
                     return matched_ids[idx - 1]
+
+            # Non-ASCII digits (e.g. Arabic-Indic "٢") are never fuzzy-guessed onto an enemy
+            if any(ch.isdigit() and not ch.isascii() for ch in low):
+                return cleaned
 
             # Exact / fuzzy / substring match against active names
             for eid, nm in valid_map.items():
@@ -186,7 +190,9 @@ def _enforce_valid_targets(decision: dict, toon_context: str, user_input: str = 
             if low in valid_map or any(low == nm.lower() for nm in valid_map.values()):
                 decision["target"] = _resolve_enemy_id_strict(tgt, valid_map, user_input=user_input)
     elif dtype == "FIXED_COMBO":
-        order = decision.get("action_order") or []
+        order = [str(x).upper() for x in (decision.get("action_order") or [])]
+        if "FLEE" in order:
+            return {"type": "FIXED", "command": "FLEE"}
         if "ATTACK" in order or "CAST" in order or decision.get("attack_target"):
             resolved = _resolve_enemy_id_strict(
                 decision.get("attack_target") or decision.get("target"),
@@ -252,17 +258,21 @@ def classify_intent(user_input: str, toon_context: str) -> dict:
         For this performance upgrade, you MUST NOT output JSON. You must output a single line of pipe-separated key:value pairs.
         
         For Path A (Single Action): type:FIXED|command:ATTACK | CAST | ABILITY | MOVE | USE | FLEE | REST|target:e1|attack_type:melee
+          - If command is CAST, include `|spell_name:<spell name>`; append `|ability_name:Spells` ONLY for major/leveled spells (`Fireball`, `Lightning Bolt`, `Ice Storm`, etc.), omitting `ability_name` for basic cantrips (`Arcane Bolt`, `Firebolt`, `Magic Missile`).
           - If command is MOVE, "target" MUST be exactly NEAR, MID, or FAR.
           - If command is REST, "target" MUST be short_rest or long_rest.
           - If command is USE, output: type:FIXED|command:USE|item_name:<exact item name>|target:<player1 or eN> (e.g. type:FIXED|command:USE|item_name:bomb|target:e2)
           - If combining an explicit attack-rider ability with a weapon strike (like Paladin Smite), output: type:FIXED|command:ATTACK|target:e1|attack_type:melee|ability_name:Smite. NEVER attach healing or defensive skills (like Second Wind or Lay on Hands) onto an ATTACK; and for improvised physical stunts like shoulder-bashing or kicking sand, use Path B CREATIVE instead.
-          - If using ANY standalone ability listed in the player's `abilities` (like Second Wind, Pray, Power Strike, Arcane Surge, Radiant Burst, Backstab, Volley, Meteor Shard, etc.), output: type:FIXED|command:ABILITY|target:<eN for offensive skills, player1 for heals/shields>|ability_name:<exact ability name>
+          - If using ANY standalone ability listed in the player's `abilities` (like Second Wind, Pray, Quick Slash, Aimed Shot, Power Strike, Arcane Surge, Radiant Burst, Backstab, Volley, Meteor Shard, etc.), output: type:FIXED|command:ABILITY|target:<eN for offensive skills, player1 for heals/shields>|ability_name:<exact ability name>
           
         For Path A (Combo Action): type:FIXED_COMBO|move_target:MID|attack_target:e1|attack_type:ranged|action_order:[MOVE,ATTACK]
           - If moving to FAR and then attacking, use attack_type:ranged (or action_order:[MOVE,CAST] for spells), NOT attack_type:melee.
+          - NEVER combine MOVE with FLEE in FIXED_COMBO — FLEE uses the full turn from your current position.
         
         For Path B: type:CREATIVE|description:<concise summary of player's actual action>
-          - Do NOT invent unrelated actions; summarize the player's actual words cleanly. If the player casts free-form magic that consumes an ability charge (like Mage Spells), append `|consume_ability:Spells`.
+          - Do NOT invent unrelated actions; summarize the player's actual words cleanly. Combining healing/support abilities + an attack in one turn (e.g., "use Second Wind and attack") exceeds one major action -> route to CREATIVE as a greedy multi-action!
+          - If the player casts free-form magic that consumes an ability charge (like Mage Spells), append `|consume_ability:Spells`.
+        STRICT: Output EXACTLY 1 single TOON line, NEVER multiple lines!
         """
     )
 

@@ -64,7 +64,17 @@ class QuestLoader:
     # ─── Protected file prefixes ─────────────────────────────
     # Files starting with '_' are internal templates (e.g., _fallback_template.json)
     # and are excluded from the quest board listing.
-    _PROTECTED_QUESTS = {"hub", "sample_dungeon", "crypt_of_embers"}  # Never auto-deleted
+    _PROTECTED_QUESTS = {"hub", "sample_dungeon", "crypt_of_embers", "_fallback_template"}  # Never auto-deleted
+
+    @staticmethod
+    def _is_safe_quest_id(quest_id: str) -> bool:
+        """Rejects path traversal segments (`..`, `/`, `\\`) or empty quest IDs."""
+        s = str(quest_id or "").strip()
+        if not s or "/" in s or "\\" in s or ".." in s:
+            return False
+        base = os.path.abspath(QUEST_DIR)
+        resolved = os.path.abspath(os.path.join(base, f"{s}.json"))
+        return resolved.startswith(base + os.sep)
 
     @staticmethod
     def list_available_quests() -> list:
@@ -102,6 +112,9 @@ class QuestLoader:
         Writes a procedurally generated quest to data/quests/{quest_id}.json.
         These files are disposable templates — they can be deleted on completion.
         """
+        if not QuestLoader._is_safe_quest_id(quest_id):
+            print(f"❌ Unsafe quest_id rejected: '{quest_id}'")
+            return
         os.makedirs(QUEST_DIR, exist_ok=True)
         path = os.path.join(QUEST_DIR, f"{quest_id}.json")
         try:
@@ -116,10 +129,10 @@ class QuestLoader:
     def delete_quest(quest_id: str):
         """
         Removes a completed quest file from data/quests/.
-        Protected quests (hub, sample_dungeon) cannot be deleted.
+        Protected quests (hub, sample_dungeon, crypt_of_embers, _fallback_template) cannot be deleted.
         """
-        if quest_id in QuestLoader._PROTECTED_QUESTS:
-            return  # Never delete tutorial or hub
+        if quest_id in QuestLoader._PROTECTED_QUESTS or not QuestLoader._is_safe_quest_id(quest_id):
+            return  # Never delete protected or unsafe quest paths
         path = os.path.join(QUEST_DIR, f"{quest_id}.json")
         try:
             if os.path.exists(path):
@@ -257,10 +270,12 @@ class QuestLoader:
         if target in name_map:
             return name_map[target]
 
-        # 3. Display name substring match (target inside name, not the reverse)
-        for display_name, nid in name_map.items():
-            if target in display_name:
-                return nid
+        # 3. Unique display name substring match (target inside name; ambiguous ties fall through)
+        sub_matches = [nid for display_name, nid in name_map.items() if target in display_name]
+        if len(sub_matches) == 1:
+            return sub_matches[0]
+        if len(sub_matches) > 1:
+            return None
 
         # 4. Fuzzy match (higher cutoff to prevent false positives)
         matches = difflib.get_close_matches(target, list(name_map.keys()), n=1, cutoff=0.5)

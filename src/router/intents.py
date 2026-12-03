@@ -35,9 +35,9 @@ def _find_target(target_name_or_id: str, enemies: List[Character], settings: Opt
         if e.name.lower() == target_name_or_id:
             return e
 
-    # 3. Ordinal / Numbered target match (e.g. "goblin 2", "second goblin", "#2")
+    # 3. Ordinal / Numbered target match (e.g. "goblin 2", "second goblin", "#2"; ASCII digits only)
     m = re.match(r"^(?:(.*?)\s+)?#?(\d+)$", target_name_or_id)
-    if m:
+    if m and m.group(2).isascii() and m.group(2).isdigit():
         base = (m.group(1) or "").strip()
         idx = int(m.group(2))
         if base:
@@ -76,14 +76,15 @@ def _find_target(target_name_or_id: str, enemies: List[Character], settings: Opt
 
 def _match_inventory_item(query: str, inventory: List[str], settings: Optional[Dict[str, Any]] = None) -> Optional[str]:
     """Matches an item query against inventory using exact, substring, and strict typo checks."""
-    if not query or not inventory:
+    clean_inv = [item for item in (inventory or []) if isinstance(item, str) and item.strip()]
+    if not query or not clean_inv:
         return None
     q_low = query.strip().lower()
-    for item in inventory:
+    for item in clean_inv:
         if item.lower() == q_low:
             return item
     if len(q_low) >= 3:
-        for item in inventory:
+        for item in clean_inv:
             if q_low in item.lower():
                 return item
     cutoff = 0.72
@@ -91,7 +92,7 @@ def _match_inventory_item(query: str, inventory: List[str], settings: Optional[D
         cutoff = max(0.72, settings.get("engine", {}).get("fuzzy_match_cutoff", 0.4))
     if len(q_low) <= 5:
         cutoff = max(cutoff, 0.8)
-    lower_map = {item.lower(): item for item in inventory}
+    lower_map = {item.lower(): item for item in clean_inv}
     matches = difflib.get_close_matches(q_low, list(lower_map.keys()), n=1, cutoff=cutoff)
     if matches:
         chosen = lower_map[matches[0]]
@@ -103,6 +104,12 @@ def _match_inventory_item(query: str, inventory: List[str], settings: Optional[D
         return chosen
     return None
 
+_SELF_HEAL_ABILITIES = {
+    "second wind", "lay on hands", "sacred shield", "sanctuary heal", "hunter's mend",
+}
+_ALLOWED_CREATIVE_CONDITIONS = {"RESTRAINED", "PRONE", "BLINDED", "STUNNED", "PACIFIED"}
+
+
 def execute_fixed_action(action_type: str, decision: dict, player: Character, enemies: List[Character], debug_print, settings: Optional[Dict[str, Any]] = None) -> Tuple[bool, Optional[str]]:
     """Executes a single FIXED action (Move, Attack, Cast, Ability)."""
     log_msg = None
@@ -111,7 +118,11 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
     ability_name = decision.get('ability_name')
     is_applicable_ability = False
     if ability_name:
-        is_applicable_ability = (action_type == 'ABILITY' or (action_type == 'ATTACK' and ability_name.lower() == 'smite'))
+        is_applicable_ability = (
+            action_type == 'ABILITY'
+            or (action_type == 'ATTACK' and ability_name.lower() == 'smite')
+            or (action_type == 'CAST' and ability_name.lower() == 'spells')
+        )
 
     if is_applicable_ability:
         ability_found = None
@@ -258,14 +269,21 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             return False, f"{player.name} has already taken an action this turn."
 
         ab_lower = (ability_name or "").lower().strip()
-        is_offensive = ab_lower in OFFENSIVE_ABILITIES
+        is_offensive = (ab_lower in OFFENSIVE_ABILITIES) or (ab_lower == "spells")
         active_enemies = [e for e in enemies if e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]]
         target_name = decision.get('target')
         tgt_low = str(target_name or "").lower().strip()
         generic_self = {"self", "me", "myself", "player1", "player", player.name.lower(), player.id.lower()}
         generic_enemy = {"", "none", "null", "enemy", "monster", "target", "closest"}
         target = None
-        if is_offensive:
+        if ab_lower in _SELF_HEAL_ABILITIES:
+            if not target_name or tgt_low in generic_self or tgt_low in generic_enemy or (tgt_low and tgt_low in player.name.lower()):
+                target = player
+            else:
+                msg = f"⚠️ {ability_name} can only restore yourself or an ally, not '{target_name}'!"
+                print(f"   {msg}")
+                return False, msg
+        elif is_offensive:
             if not target_name or tgt_low in generic_enemy or tgt_low in generic_self:
                 target = active_enemies[0] if active_enemies else None
             else:
@@ -283,14 +301,23 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             return False, msg
 
         # Spend standalone ability charge ONLY after validating target
+        spent_ability = None
         for ability in player.abilities:
             if ability.name.lower() == (ability_name or "").lower():
                 ability.current_uses -= 1
+                spent_ability = ability
                 debug_print(f"   🎟️ Consumed 1 charge of {ability.name}. ({ability.current_uses}/{ability.max_uses} left)")
                 break
             
         debug_print(f"   ✨ Using {ability_name} on {target.name}...")
         result = RulesEngine.resolve_ability(player, target, ability_name=ability_name, enemies=enemies)
+
+        if result.get("range_failed"):
+            if spent_ability is not None:
+                spent_ability.current_uses = min(spent_ability.max_uses, spent_ability.current_uses + 1)
+            msg = f"⚠️ {result.get('message', 'Out of range!')}"
+            print(f"   {msg}")
+            return False, msg
         
         if player.condition not in [Condition.STUNNED, Condition.UNCONSCIOUS, Condition.DEAD]:
             player.has_acted = True
@@ -314,7 +341,7 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             return False, None
 
         target_name = decision.get('target', decision.get('attack_target'))
-        spell_name = decision.get('spell_name', 'Magic Missile')
+        spell_name = decision.get('spell_name') or 'Arcane Bolt'
         generic_targets = {"", "none", "null", "enemy", "monster", "target", "closest"}
         if target_name is None or str(target_name).strip().lower() in generic_targets:
             target = active_enemies[0]
@@ -325,9 +352,17 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
                 msg = f"⚠️ Target '{target_name}' does not exist! Valid targets: {valid_list}"
                 print(f"   {msg}")
                 return False, msg
+
+        is_empowered_spell = bool(ability_name and ability_name.lower() == 'spells')
+        if is_empowered_spell:
+            for ability in player.abilities:
+                if ability.name.lower() == 'spells':
+                    ability.current_uses -= 1
+                    debug_print(f"   🎟️ Consumed 1 charge of {ability.name}. ({ability.current_uses}/{ability.max_uses} left)")
+                    break
                 
         debug_print(f"   ✨ Casting {spell_name} on {target.name}...")
-        result = RulesEngine.resolve_spell(player, target, spell_name=spell_name)
+        result = RulesEngine.resolve_spell(player, target, spell_name=spell_name, empowered=is_empowered_spell)
         
         raw_rolls = result.get('raw_rolls', [result.get('roll', 0)])
         roll_info = f"{raw_rolls} + {player.stats.get(Stat.MENT, 0)} (Bonus)"
@@ -356,6 +391,10 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
         return True, log_msg
     
     elif action_type == 'USE':
+        if player.condition in (Condition.STUNNED, Condition.UNCONSCIOUS, Condition.DEAD):
+            msg = f"⚠️ {player.name} is {player.condition.name} and cannot use items!"
+            print(f"   {msg}")
+            return False, msg
         if player.has_acted:
             print(f"   ⚠️ {player.name} has already taken an action this turn!")
             return False, f"{player.name} has already taken an action this turn."
@@ -433,6 +472,11 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             if not any(a.current_uses < a.max_uses for a in (getattr(player, "abilities", []) or [])):
                 print(f"   ⚠️ All of {player.name}'s abilities are already at full charges! '{found_item}' was NOT consumed.")
                 return False, None
+        elif effect_type == "CURE":
+            recipient = use_target_char if (use_target_char is not None and use_target_char not in (enemies or [])) else player
+            if recipient.condition == Condition.NORMAL:
+                print(f"   ⚠️ {recipient.name} has no debuff to cure! '{found_item}' was NOT consumed.")
+                return False, None
 
         player.has_acted = True
         
@@ -477,7 +521,7 @@ def handle_creative_intent(decision: dict, user_input: str, player: Character, p
         stat_str = str(judgment.get('check_stat') or 'PHYS').strip().upper()
         raw_dc = judgment.get('dc', default_dc)
         try:
-            dc = int(raw_dc) if raw_dc is not None else default_dc
+            dc = max(5, min(20, int(raw_dc) if raw_dc is not None else default_dc))
         except (ValueError, TypeError):
             dc = default_dc
         
@@ -507,14 +551,15 @@ def handle_creative_intent(decision: dict, user_input: str, player: Character, p
                 found_target = _find_target(target_name, party + enemies, settings=settings)
                 
                 if found_target:
-                    try:
-                        new_condition = Condition[condition_str]
+                    cond_key = str(condition_str).strip().upper()
+                    if cond_key in _ALLOWED_CREATIVE_CONDITIONS:
+                        new_condition = Condition[cond_key]
                         found_target.condition = new_condition
                         status_msg = f"{found_target.name} is now {new_condition.name}!"
                         print(f"   ⚠️ STATUS UPDATE: {status_msg}")
                         log_msg += f" | {status_msg}"
-                    except KeyError:
-                        debug_print(f"   ⚠️ Warning: Arbiter returned invalid condition '{condition_str}'")
+                    else:
+                        debug_print(f"   ⚠️ Warning: Arbiter returned disallowed condition '{condition_str}'")
 
         # Handle Item Consumption (Path B)
         consumed_item = judgment.get('consumed_item')
