@@ -1,5 +1,5 @@
 from typing import List, Dict, Any
-from src.models.character import Character, RechargeType, Stat
+from src.models.character import Character, Condition, RechargeType, Stat
 import random
 
 class TimeManager:
@@ -36,23 +36,30 @@ class TimeManager:
 
         logs = []
         for p in party:
-            # Full Heal (automatic fully heal, no dice rolling)
+            if p.condition == Condition.DEAD:
+                logs.append(f"{p.name} has fallen permanently and cannot rest.")
+                continue
+
+            # Short rest restores 50% Max HP (capped at max_hp) and stabilizes conscious/debuffed heroes
             old_hp = p.hp
-            p.hp = p.max_hp
+            heal_amt = max(1, int(p.max_hp) // 2)
+            p.hp = min(p.max_hp, max(0, old_hp) + heal_amt)
             actual_heal = p.hp - old_hp
-            
+            if p.hp > 0 and p.condition != Condition.NORMAL:
+                p.condition = Condition.NORMAL
+
             # Reset Short Rest abilities
             restored = []
             for a in p.abilities:
                 if a.recharge_type == RechargeType.SHORT_REST and a.current_uses < a.max_uses:
                     a.current_uses = a.max_uses
                     restored.append(a.name)
-            
+
             log = f"{p.name} takes a short rest, recovering {actual_heal} HP."
             if restored:
                 log += f" Refreshed: {', '.join(restored)}."
             logs.append(log)
-            
+
         return " ".join(logs)
 
     @staticmethod
@@ -62,21 +69,27 @@ class TimeManager:
 
         logs = []
         for p in party:
-            # Full Heal
+            if p.condition == Condition.DEAD:
+                logs.append(f"{p.name} has fallen permanently and cannot rest.")
+                continue
+
+            # Long rest restores full HP and clears temporary conditions/UNCONSCIOUS
             p.hp = p.max_hp
-            
+            if p.condition != Condition.NORMAL:
+                p.condition = Condition.NORMAL
+
             # Reset ALL abilities
             restored = []
             for a in p.abilities:
                 if a.current_uses < a.max_uses:
                     a.current_uses = a.max_uses
                     restored.append(a.name)
-            
+
             log = f"{p.name} takes a long rest, returning to full health."
             if restored:
-                log += f" All abilities refreshed."
+                log += " All abilities refreshed."
             logs.append(log)
-            
+
         return " ".join(logs)
 
     @staticmethod

@@ -150,7 +150,7 @@ def _resolve_enemy_id_strict(
     ord_match = re.search(r"\b(first|1st|second|2nd|third|3rd|fourth|4th|#?\d+)\b", low_in)
     if ord_match:
         tok = ord_match.group(1).lstrip("#")
-        idx = int(tok) if tok.isdigit() else _ORDINAL_MAP.get(tok)
+        idx = int(tok) if (tok.isascii() and tok.isdigit()) else _ORDINAL_MAP.get(tok)
         if idx and 1 <= idx <= len(valid_map):
             return list(valid_map.keys())[idx - 1]
 
@@ -186,7 +186,8 @@ def _enforce_valid_targets(decision: dict, toon_context: str, user_input: str = 
             if low in valid_map or any(low == nm.lower() for nm in valid_map.values()):
                 decision["target"] = _resolve_enemy_id_strict(tgt, valid_map, user_input=user_input)
     elif dtype == "FIXED_COMBO":
-        if "ATTACK" in (decision.get("action_order") or []) or decision.get("attack_target"):
+        order = decision.get("action_order") or []
+        if "ATTACK" in order or "CAST" in order or decision.get("attack_target"):
             resolved = _resolve_enemy_id_strict(
                 decision.get("attack_target") or decision.get("target"),
                 valid_map,
@@ -202,6 +203,8 @@ def classify_intent(user_input: str, toon_context: str) -> dict:
     Classifies the user input into a JSON object using Gemini.
     Provides the current game state in TOON format to help with context.
     """
+    if not (user_input or "").strip():
+        return {"type": "UNKNOWN", "message": "Empty input."}
     if not api_key:
         return {"error": "Missing API Key"}
 
@@ -252,13 +255,14 @@ def classify_intent(user_input: str, toon_context: str) -> dict:
           - If command is MOVE, "target" MUST be exactly NEAR, MID, or FAR.
           - If command is REST, "target" MUST be short_rest or long_rest.
           - If command is USE, output: type:FIXED|command:USE|item_name:<exact item name>|target:<player1 or eN> (e.g. type:FIXED|command:USE|item_name:bomb|target:e2)
-          - If combining an ability with an attack (like Smite), output: type:FIXED|command:ATTACK|target:e1|attack_type:melee|ability_name:Smite
+          - If combining an explicit attack-rider ability with a weapon strike (like Paladin Smite), output: type:FIXED|command:ATTACK|target:e1|attack_type:melee|ability_name:Smite. NEVER attach healing or defensive skills (like Second Wind or Lay on Hands) onto an ATTACK; and for improvised physical stunts like shoulder-bashing or kicking sand, use Path B CREATIVE instead.
           - If using ANY standalone ability listed in the player's `abilities` (like Second Wind, Pray, Power Strike, Arcane Surge, Radiant Burst, Backstab, Volley, Meteor Shard, etc.), output: type:FIXED|command:ABILITY|target:<eN for offensive skills, player1 for heals/shields>|ability_name:<exact ability name>
           
         For Path A (Combo Action): type:FIXED_COMBO|move_target:MID|attack_target:e1|attack_type:ranged|action_order:[MOVE,ATTACK]
+          - If moving to FAR and then attacking, use attack_type:ranged (or action_order:[MOVE,CAST] for spells), NOT attack_type:melee.
         
-        For Path B: type:CREATIVE|description:short summary of intent
-          - If the user is casting free-form magic that consumes an ability charge (like Mage Spells), append consume_ability. Example: type:CREATIVE|description:I build an ice wall|consume_ability:Spells
+        For Path B: type:CREATIVE|description:<concise summary of player's actual action>
+          - Do NOT invent unrelated actions; summarize the player's actual words cleanly. If the player casts free-form magic that consumes an ability charge (like Mage Spells), append `|consume_ability:Spells`.
         """
     )
 

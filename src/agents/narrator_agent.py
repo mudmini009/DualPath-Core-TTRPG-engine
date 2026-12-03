@@ -48,6 +48,7 @@ class NarratorAgent(BaseLLMProvider):
         Dice Roll: {roll_result} (DC {dc}) -> {outcome_str}
         
         Keep it brief, vivid, and second-person ("You ...").
+        Never refer to any creature or hero by technical IDs like 'e1', 'e2', or 'p1'; always use their natural name.
         """
 
         try:
@@ -183,9 +184,10 @@ class NarratorAgent(BaseLLMProvider):
         story_memory=None,
         active_clues: Optional[List[str]] = None,
         global_state: Optional[Dict[str, Any]] = None,
+        focus_target: str = "",
     ) -> str:
         """
-        Describes the current room in rich detail for a LOOK/INSPECT command.
+        Describes the current room (or a specific inspected object/feature) for a LOOK/SEARCH command.
         Explicitly lists only the valid exits drawn from connected_to —
         the LLM cannot hallucinate additional paths.
         Exit node IDs are resolved to display names to prevent raw IDs in narration.
@@ -197,22 +199,29 @@ class NarratorAgent(BaseLLMProvider):
             active_clues=active_clues,
             global_state=global_state,
         )
+        focus_clean = str(focus_target or "").strip()
+        focus_note = (
+            f"\n        SPECIFIC INSPECT FOCUS: The player is closely inspecting \"{focus_clean}\". "
+            "Focus your sensory description directly on what they find there without inventing hidden exits or ungranted items."
+            if focus_clean and focus_clean.lower() not in ("around", "room", "surroundings")
+            else ""
+        )
 
         prompt = f"""
         You are the Dungeon Master. The player has asked to look around.
         {ctx_block}
         ROOM DATA (TOON Format — ONLY exits in `exits` exist):
-        {room_toon}
+        {room_toon}{focus_note}
 
         INSTRUCTIONS:
-        1. Write a rich, evocative description of the room in 3-4 sentences.
-        2. Second person ("You see...", "The walls...").
+        1. Write a rich, evocative description of the room (or the inspected feature) in 3-4 sentences.
+        2. Second person ("You see...", "You peer...").
         3. EXPLICITLY mention available exits from `exits` by name at the end.
            You may ONLY name exits that appear in `exits` (or say none exist if `[]`).
         4. Do NOT use internal IDs like 'node_01'. Always use room names.
         5. If `type` is combat/boss and `cleared` is False, describe signs
            of danger without inventing specific enemies — leave it ominous.
-        6. Do NOT invent rooms, corridors, or exits that are not listed.
+        6. Do NOT invent rooms, corridors, ungranted treasure/keys, or exits that are not listed.
         """
         try:
             response = self.narrator_model.generate_content(prompt)

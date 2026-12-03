@@ -29,11 +29,14 @@ class EnemyAI:
         logs = []
         
         if enemy.condition in [Condition.DEAD, Condition.UNCONSCIOUS, Condition.STUNNED, Condition.PACIFIED]:
-             if enemy.condition == Condition.PACIFIED:
-                 logs.append(f"🕊️ {enemy.name} is {enemy.condition.name} and chooses not to attack.")
-             else:
-                 logs.append(f"⚠️ {enemy.name} is {enemy.condition.name} and cannot act!")
-             return logs
+            if enemy.condition == Condition.PACIFIED:
+                logs.append(f"🕊️ {enemy.name} is {enemy.condition.name} and chooses not to attack.")
+            elif enemy.condition == Condition.STUNNED:
+                logs.append(f"⚡ {enemy.name} is STUNNED and loses their turn (recovers afterwards).")
+                enemy.condition = Condition.NORMAL
+            else:
+                logs.append(f"⚠️ {enemy.name} is {enemy.condition.name} and cannot act!")
+            return logs
             
         # 2. Filter Valid Targets (Living Players)
         valid_targets = [p for p in party if p.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]]
@@ -84,7 +87,7 @@ class EnemyAI:
         if round_number >= 2 and round_number % 2 == 0:
             if role_low == "boss":
                 if distance == 0:
-                    dmg = max(1, roll("2d6")["total"] + enemy.stats.get(Stat.PHYS, 0))
+                    dmg = max(1, roll("1d8")["total"] + enemy.stats.get(Stat.PHYS, 0))
                     save_res = RulesEngine.resolve_saving_throw(
                         target,
                         Stat.PHYS,
@@ -96,7 +99,7 @@ class EnemyAI:
                     )
                     logs.append(EnemyAI._format_save_log(enemy.name, "Tremor Slam", save_res))
                 else:
-                    dmg = max(1, roll("2d6")["total"] + enemy.stats.get(Stat.MENT, 0))
+                    dmg = max(1, roll("1d8")["total"] + enemy.stats.get(Stat.MENT, 0))
                     save_res = RulesEngine.resolve_saving_throw(
                         target,
                         Stat.MENT,
@@ -109,7 +112,7 @@ class EnemyAI:
                     logs.append(EnemyAI._format_save_log(enemy.name, "Dread Pulse", save_res))
                 used_special = True
             elif role_low == "brute" and distance == 0:
-                dmg = max(1, roll("1d8")["total"] + enemy.stats.get(Stat.PHYS, 0))
+                dmg = max(1, roll("1d6")["total"] + enemy.stats.get(Stat.PHYS, 0))
                 save_res = RulesEngine.resolve_saving_throw(
                     target,
                     Stat.PHYS,

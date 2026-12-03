@@ -76,6 +76,20 @@ class RulesEngine:
                 "message": f"Exploded in {blast_zone.name} zone for {value} damage! Hit: {', '.join(hit_summaries)}.",
             }
             
+        elif effect_type in ("RESTORE_ABILITY", "MANA"):
+            recipient = target if (target is not None and target not in (enemies or [])) else user
+            abilities = list(getattr(recipient, "abilities", []) or [])
+            depleted = [a for a in abilities if a.current_uses < a.max_uses]
+            if not depleted:
+                return {"success": False, "message": "All abilities are already at full charges!", "damage": 0}
+            chosen = next((a for a in depleted if "spell" in a.name.lower()), depleted[0])
+            chosen.current_uses += 1
+            return {
+                "success": True,
+                "message": f"Restored +1 charge to {chosen.name} ({chosen.current_uses}/{chosen.max_uses})!",
+                "damage": 0,
+            }
+
         elif effect_type == "NARRATIVE":
             return {"success": True, "message": f"You examine the '{item_name}'. (Narrative Effect)", "damage": 0}
 
@@ -217,33 +231,43 @@ class RulesEngine:
                 'disadvantage': False,
             }
         
-        # Step 3: Determine Stat & Damage Dice
+        # Step 3: Determine Stat & Damage Dice (strict Python skeleton for all hero & enemy roles)
         attack_stat = Stat.PHYS
         damage_dice_sides = 6
         damage_dice_count = 1
         weapon_bonus = getattr(attacker, "attack_bonus", 0)
 
-        role = attacker.role.lower()
-        if role == 'fighter':
-             attack_stat = Stat.PHYS
-             damage_dice_sides = 8
+        role = attacker.role.lower().strip()
+        if role in ('fighter', 'cleric', 'rogue', 'ranger'):
+            attack_stat = Stat.PHYS
+            damage_dice_sides = 8
         elif role == 'paladin':
-             attack_stat = Stat.PHYS
-             damage_dice_sides = 6
-             damage_dice_count = 2
-        elif role == 'cleric':
-             attack_stat = Stat.PHYS
-             damage_dice_sides = 8
+            attack_stat = Stat.PHYS
+            damage_dice_sides = 6
+            damage_dice_count = 2
         elif role == 'mage':
-             if attack_type == 'melee':
-                 attack_stat = Stat.PHYS
-                 damage_dice_sides = 6
-             else:
-                 attack_stat = Stat.MENT
-                 damage_dice_sides = 10
+            if attack_type == 'melee':
+                attack_stat = Stat.PHYS
+                damage_dice_sides = 6
+            else:
+                attack_stat = Stat.MENT
+                damage_dice_sides = 10
+                weapon_bonus = getattr(attacker, "spell_bonus", 0)
+        elif role == 'minion':
+            attack_stat = Stat.PHYS
+            damage_dice_sides = 4
+        elif role == 'skirmisher':
+            attack_stat = Stat.PHYS
+            damage_dice_sides = 6
+        elif role == 'brute':
+            attack_stat = Stat.PHYS
+            damage_dice_sides = 8
+        elif role == 'boss':
+            attack_stat = Stat.PHYS
+            damage_dice_sides = 10
         else:
-             attack_stat = Stat.PHYS
-             damage_dice_sides = 6
+            attack_stat = Stat.PHYS
+            damage_dice_sides = 6
         
         stat_bonus = attacker.stats.get(attack_stat, 0)
         
@@ -301,6 +325,8 @@ class RulesEngine:
             'roll': d20_roll,
             'raw_rolls': final_roll['rolls'], # Added raw rolls for transparency
             'total': attack_total,
+            'attack_stat': attack_stat.name,
+            'total_bonus': total_hit_bonus,
             'damage': damage,
             'is_crit': is_crit,
             'disadvantage': has_disadvantage,
@@ -558,6 +584,25 @@ class RulesEngine:
         """
         safe_dc = max(5, min(25, int(dc)))
         base_damage = max(0, int(damage))
+        if target.condition in (Condition.DEAD, Condition.UNCONSCIOUS):
+            return {
+                "success": False,
+                "stat": stat.name,
+                "roll": 0,
+                "bonus": 0,
+                "total": 0,
+                "dc": safe_dc,
+                "is_crit": False,
+                "is_fumble": False,
+                "original_damage": base_damage,
+                "damage_taken": 0,
+                "half_on_save": bool(half_on_save),
+                "condition_applied": None,
+                "source_name": source_name,
+                "target_name": target.name,
+                "message": f"{target.name} is already {target.condition.name} and cannot make a saving throw.",
+            }
+
         stat_bonus = target.stats.get(stat, 0)
         r = roll(f"1d20{stat_bonus:+}")
         raw_d20 = r["rolls"][0]
@@ -610,6 +655,20 @@ class RulesEngine:
         Solo Death Save ('Last Stand'): once per combat when dropping to 0 HP,
         roll flat 1d20 vs DC (10+). Success rallies at 1 HP; failure collapses.
         """
+        safe_dc = max(10, min(20, int(dc)))
+        if character.condition == Condition.DEAD:
+            return {
+                "triggered": False,
+                "success": False,
+                "already_used": False,
+                "roll": 0,
+                "total": 0,
+                "dc": safe_dc,
+                "is_crit": False,
+                "is_fumble": False,
+                "hp_after": character.hp,
+                "message": f"{character.name} is already DEAD and cannot make a Last Stand.",
+            }
         if getattr(character, "used_last_stand", False):
             return {
                 "triggered": False,
@@ -617,7 +676,7 @@ class RulesEngine:
                 "already_used": True,
                 "roll": 0,
                 "total": 0,
-                "dc": max(10, min(20, int(dc))),
+                "dc": safe_dc,
                 "is_crit": False,
                 "is_fumble": False,
                 "hp_after": character.hp,
@@ -625,7 +684,6 @@ class RulesEngine:
             }
 
         character.used_last_stand = True
-        safe_dc = max(10, min(20, int(dc)))
         r = roll("1d20")
         raw_d20 = r["rolls"][0]
         is_crit = r["is_critical"]

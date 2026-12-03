@@ -12,7 +12,20 @@ class DataManager:
     Responsibility: Read JSON, Convert Types (Strings -> Enums), Return Objects.
     """
     _log_buffer: List[str] = []
-    
+
+    @staticmethod
+    def _default_global_state() -> Dict[str, Any]:
+        return {
+            "time": {"day": 1, "hour": 8, "phase": "Morning"},
+            "turn_counter": 0,
+            "is_in_combat": True,
+            "current_phase": "HUB",
+            "current_quest_id": None,
+            "current_node_id": None,
+            "prologue_summary": "",
+            "purchased_upgrades": [],
+        }
+
     def __init__(self, data_path: str = "data/active/campaign_active.json"):
         self.data_path = data_path
 
@@ -28,50 +41,41 @@ class DataManager:
 
         if not os.path.exists(self.data_path):
             print(f"❌ Error: Data file not found at {self.data_path}")
-            safe_global = {
-                "time": {"day": 1, "hour": 8, "phase": "Morning"},
-                "turn_counter": 0,
-                "is_in_combat": True,
-                "current_phase": "HUB",
-                "current_quest_id": None,
-                "current_node_id": None,
-                "prologue_summary": "",
-                "purchased_upgrades": [],
-            }
-            return [], [], deque(maxlen=max_combat), deque(maxlen=max_story), safe_global
+            return [], [], deque(maxlen=max_combat), deque(maxlen=max_story), self._default_global_state()
 
         try:
             with open(self.data_path, 'r') as f:
                 data = json.load(f)
-                
-            party_data = data.get("party", [])
-            enemy_data = data.get("enemies", [])
-            combat_data = data.get("combat_memory",  data.get("event_memory", [])) # Fallback if migrating
-            story_data = data.get("story_memory", [])
-            
-            party = [self._create_char(c) for c in party_data]
-            enemies = [self._create_char(c) for c in enemy_data]
-            
+            if not isinstance(data, dict):
+                raise ValueError("Save payload must be a JSON object")
+
+            party_data = data.get("party") or []
+            enemy_data = data.get("enemies") or []
+            combat_data = data.get("combat_memory") or data.get("event_memory") or []
+            story_data = data.get("story_memory") or []
+
+            party = [self._create_char(c) for c in party_data if isinstance(c, dict)]
+            enemies = [self._create_char(c) for c in enemy_data if isinstance(c, dict)]
+
             # Using deque automatically handles the rolling sliding window of max N events.
             combat_memory = deque(combat_data, maxlen=max_combat)
             story_memory = deque(story_data, maxlen=max_story)
-            
-            # Global State Migration (Safe Default if old save)
-            global_state = data.get("global_state", {
-                "time": {"day": 1, "hour": 8, "phase": "Morning"},
-                "turn_counter": 0,
-                "is_in_combat": True
-            })
+
+            # Global State Migration (Safe Default if old save or null field)
+            raw_global = data.get("global_state")
+            global_state = raw_global if isinstance(raw_global, dict) else self._default_global_state()
+            if not isinstance(global_state.get("time"), dict):
+                global_state["time"] = {"day": 1, "hour": 8, "phase": "Morning"}
             # Exploration state migration: inject missing keys so old saves
             # don't crash. Old saves had is_in_combat=True, so they drop into
             # COMBAT phase — preserving all previous test behavior.
-            if "current_phase" not in global_state:
+            if not global_state.get("current_phase"):
                 global_state["current_phase"] = "COMBAT" if global_state.get("is_in_combat", True) else "HUB"
             if "current_quest_id" not in global_state:
                 global_state["current_quest_id"] = None
             if "current_node_id" not in global_state:
                 global_state["current_node_id"] = None
-            if "prologue_summary" not in global_state:
+            if global_state.get("prologue_summary") is None or "prologue_summary" not in global_state:
                 pinned = ""
                 for entry in story_memory:
                     text = str(entry)
@@ -79,15 +83,14 @@ class DataManager:
                         pinned = text[len("[PROLOGUE] "):].strip()
                         break
                 global_state["prologue_summary"] = pinned
-            if "purchased_upgrades" not in global_state or not isinstance(global_state["purchased_upgrades"], list):
+            if not isinstance(global_state.get("purchased_upgrades"), list):
                 global_state["purchased_upgrades"] = []
 
             return party, enemies, combat_memory, story_memory, global_state
-            
+
         except Exception as e:
             print(f"❌ Error loading game data: {e}")
-            safe_global = {"time": {"day": 1, "hour": 8, "phase": "Morning"}, "turn_counter": 0, "is_in_combat": True}
-            return [], [], deque(maxlen=max_combat), deque(maxlen=max_story), safe_global
+            return [], [], deque(maxlen=max_combat), deque(maxlen=max_story), self._default_global_state()
             
     def save_game(self, party: List[Character], enemies: List[Character], combat_memory: Optional[Deque[str]] = None, story_memory: Optional[Deque[str]] = None, global_state: Optional[Dict[str, Any]] = None, clear_quest_states: bool = False):
         """
@@ -356,69 +359,71 @@ class DataManager:
         
         # 1. Convert Stats (String keys -> Enum keys)
         # JSON: {"PHYS": 3, "MENT": 0} -> Python: {Stat.PHYS: 3, Stat.MENT: 0}
-        raw_stats = data.get("stats", {})
+        raw_stats = data.get("stats") or {}
+        if not isinstance(raw_stats, dict):
+            raw_stats = {}
         converted_stats = {}
-        
+
         for key, value in raw_stats.items():
             try:
-                # Stat["PHYS"] -> Stat.PHYS
-                stat_enum = Stat[key.upper()] 
-                converted_stats[stat_enum] = value
-            except KeyError:
+                stat_enum = Stat[str(key).upper()]
+                converted_stats[stat_enum] = int(value) if value is not None else 0
+            except (KeyError, TypeError, ValueError):
                 print(f"⚠️ Warning: Invalid stat key '{key}' in character {data.get('name')}")
 
         # 2. Convert Zone (String value -> Enum value)
-        # JSON: "NEAR" -> Python: Zone.NEAR
-        raw_zone = data.get("zone", "NEAR")
+        raw_zone = str(data.get("zone") or "NEAR")
         try:
             zone_enum = Zone[raw_zone.upper()]
         except KeyError:
-            zone_enum = Zone.NEAR # Default fallback
+            zone_enum = Zone.NEAR  # Default fallback
 
         # 3. Parse Condition safely
-        raw_condition = str(data.get("condition", "NORMAL")).upper().strip()
+        raw_condition = str(data.get("condition") or "NORMAL").upper().strip()
         try:
             condition_enum = Condition[raw_condition]
         except KeyError:
             condition_enum = Condition.NORMAL
 
         # 4. Handle Abilities Migration securely
-        raw_abilities = data.get("abilities", [])
+        raw_abilities = data.get("abilities") or []
         parsed_abilities = []
         for a_data in raw_abilities:
+            if not isinstance(a_data, dict):
+                continue
             try:
-                rt = RechargeType(a_data.get("recharge_type", "short_rest"))
+                rt = RechargeType(a_data.get("recharge_type") or "short_rest")
             except ValueError:
                 rt = RechargeType.SHORT_REST
             parsed_abilities.append(Ability(
-                name=a_data.get("name", "Unknown Ability"),
+                name=a_data.get("name") or "Unknown Ability",
                 recharge_type=rt,
-                max_uses=a_data.get("max_uses", 1),
-                current_uses=a_data.get("current_uses", 1)
+                max_uses=int(a_data.get("max_uses") if a_data.get("max_uses") is not None else 1),
+                current_uses=int(a_data.get("current_uses") if a_data.get("current_uses") is not None else 1),
             ))
 
-        # 4. Create Object
+        # 5. Create Object safely (coalesce null JSON fields to defaults)
         return Character(
-            id=data.get("id", "unknown"),
-            name=data.get("name", "Unknown"),
-            role=data.get("role", "Commoner"),
-            hp=data.get("hp", 10),
-            max_hp=data.get("max_hp", 10),
-            ac=data.get("ac", 10),
+            id=str(data.get("id") or "unknown"),
+            name=str(data.get("name") or "Unknown"),
+            role=str(data.get("role") or "Commoner"),
+            hp=int(data.get("hp") if data.get("hp") is not None else 10),
+            max_hp=int(data.get("max_hp") if data.get("max_hp") is not None else 10),
+            ac=int(data.get("ac") if data.get("ac") is not None else 10),
             stats=converted_stats,
             zone=zone_enum,
-            inventory=data.get("inventory", []),
+            inventory=list(data.get("inventory") or []),
             condition=condition_enum,
             abilities=parsed_abilities,
-            level=max(1, int(data.get("level", 1))),
-            xp=max(0, int(data.get("xp", 0))),
-            gold=max(0, int(data.get("gold", 0))),
-            attack_bonus=int(data.get("attack_bonus", 0)),
-            spell_bonus=int(data.get("spell_bonus", 0)),
+            level=max(1, int(data.get("level") or 1)),
+            xp=max(0, int(data.get("xp") or 0)),
+            gold=max(0, int(data.get("gold") or 0)),
+            attack_bonus=int(data.get("attack_bonus") or 0),
+            spell_bonus=int(data.get("spell_bonus") or 0),
             used_last_stand=bool(data.get("used_last_stand", False)),
-            lore=data.get("lore", ""),
-            title=data.get("title", ""),
-            stat_justification=data.get("stat_justification", "")
+            lore=str(data.get("lore") or ""),
+            title=str(data.get("title") or ""),
+            stat_justification=str(data.get("stat_justification") or ""),
         )
 
 if __name__ == "__main__":

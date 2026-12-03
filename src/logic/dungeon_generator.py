@@ -112,6 +112,8 @@ _KEY_NAMES = [
 _SAFE_ROOMS = [
     ("Shadowed Entryway", "Cold stone echoes beneath worn archways. Dust hangs undisturbed in the pale light."),
     ("Shattered Watchpost", "Broken timber crates and rusted lanterns mark an abandoned outpost."),
+    ("Moss-Choked Threshold", "Vines creep across weathered flagstones beside toppled lantern posts."),
+    ("Collapsed Stairwell", "Crumbling stone steps spiral down from a cool drafty surface breach."),
     ("Silent Reliquary", "Faded carvings cover cracked alcoves where offerings once rested."),
     ("Vault Alcove", "A quiet side chamber tucked behind collapsed masonry offers brief shelter."),
     ("Dry Cistern", "Cracked flagstones ring an empty basin offering cover from patrol routes."),
@@ -123,6 +125,10 @@ _PUZZLE_ROOMS = [
     ("Runed Obelisk", "Faint sigils pulse across an obsidian pillar in the center of the chamber.", "Arcane pressure plates guard the sealed corridor ahead."),
     ("Collapsing Span", "A narrow stone bridge spans a bottomless chasm of swirling mist.", "A rigged counterweight trap locks the bridge latch."),
     ("Whispering Relief", "Carved visages stare from a recessed door seam.", "An interlocking stone dial seals the warded threshold."),
+    ("Flooded Sluiceway", "Dark water swirls around rusted floodgate chains and submerged stone.", "A jammed brass sluice wheel blocks drainage to the lower vault."),
+    ("Searing Grate", "Heat radiates from red-hot lattice bars fused into the stonework.", "White-hot furnace vents seal the portcullis release lever."),
+    ("Mirror Cloister", "Cracked silvered glass frames reflect distorted shafts of pale light.", "Misaligned prism pedestals keep the secret passage shuttered."),
+    ("Pendulum Gallery", "Deep gouges arc across the flagstones beneath iron ceiling slots.", "A ticking wall clockwork drives sweeping blade pendulums across the exit."),
 ]
 
 _COMBAT_ROOMS = [
@@ -137,6 +143,10 @@ _COMBAT_ROOMS = [
 _BOSS_ROOMS = [
     ("Inner Sanctum", "A vast vaulted chamber crowns the depths, radiating cold dread from its dais."),
     ("The Tyrant's Vault", "Broken trophies and cracked flagstones surround the master of these depths."),
+    ("Ashen Throne Room", "Shattered columns encircle a raised stone dais scarred by old battles."),
+    ("Cathedral of Bones", "Towering ribs of ancient stone arch high above a cold sacrificial altar."),
+    ("The Crucible Core", "Molten braziers and iron chains ring a brutal proving pit in the rock."),
+    ("Shattered Spire Base", "Fractured obelisks channel grim energy across the deepest chamber floor."),
 ]
 
 
@@ -307,9 +317,9 @@ class DungeonGenerator:
 
             if etype == "safe":
                 if nid == entrance_id:
-                    r_name, r_desc = _SAFE_ROOMS[0]
+                    r_name, r_desc = rng.choice(_SAFE_ROOMS[:4])
                 else:
-                    pool = [r for r in _SAFE_ROOMS[1:] if r[0] not in used_names] or _SAFE_ROOMS[1:]
+                    pool = [r for r in _SAFE_ROOMS if r[0] not in used_names] or _SAFE_ROOMS
                     r_name, r_desc = rng.choice(pool)
                 r_name = pick_unique_name(r_name)
                 node_payload["name"] = r_name
@@ -510,6 +520,8 @@ class DungeonGenerator:
                     "enemy_archetype": profile["enemy_pool"][0],
                     "enemy_name": f"{display_tag} Scout",
                     "enemy_attack_flavor": "Sudden Ambush Strike",
+                    "starting_zone": "MID",
+                    "extra_enemies": [],
                     "difficulty_mult": profile["hp_mult"],
                     "ac_offset": profile["ac_offset"],
                     "lore_fragment": f"The {display_tag} Scout guarded this passage.",
@@ -528,6 +540,8 @@ class DungeonGenerator:
                     "enemy_archetype": profile["boss_archetype"],
                     "enemy_name": f"{display_tag} Overlord",
                     "enemy_attack_flavor": "Crushing Cleave",
+                    "starting_zone": profile["boss_zone"],
+                    "extra_enemies": [],
                     "difficulty_mult": profile["hp_mult"],
                     "ac_offset": profile["ac_offset"],
                     "lore_fragment": f"Victory in {quest_name} ends the threat here.",
@@ -539,6 +553,7 @@ class DungeonGenerator:
     def verify_playability(
         quest_data: dict,
         require_bidirectional: bool = True,
+        valid_bestiary_tags: Optional[Set[str]] = None,
     ) -> List[str]:
         """
         Formally verifies schema integrity, bidirectional navigation, enemy validity,
@@ -564,6 +579,7 @@ class DungeonGenerator:
             errors.append(f"entrance_node '{entrance}' must not have required_item")
 
         valid_archetypes = set(EnemyFactory.get_valid_archetypes())
+        norm_tags = {str(t).lower().strip() for t in valid_bestiary_tags} if valid_bestiary_tags else None
         has_combat_or_boss = False
         has_boss = False
         seen_names: Set[str] = set()
@@ -599,6 +615,9 @@ class DungeonGenerator:
                     errors.append(f"{prefix}: invalid enemy_archetype '{arch}'")
                 if not node.get("enemy_tag") and not node.get("enemy_name"):
                     errors.append(f"{prefix}: missing both enemy_tag and enemy_name")
+                etag = node.get("enemy_tag")
+                if norm_tags is not None and etag and str(etag).lower().strip() not in norm_tags:
+                    errors.append(f"{prefix}: unknown bestiary enemy_tag '{etag}'")
                 szone = node.get("starting_zone")
                 if szone is not None and str(szone).upper() not in ("NEAR", "MID", "FAR"):
                     errors.append(f"{prefix}: invalid starting_zone '{szone}'")
@@ -620,6 +639,9 @@ class DungeonGenerator:
                                 errors.append(f"{prefix}: invalid extra starting_zone '{ex_zone}'")
                             if not extra.get("enemy_tag") and not extra.get("enemy_name"):
                                 errors.append(f"{prefix}: extra_enemies[{e_idx}] missing enemy_tag and enemy_name")
+                            ex_tag = extra.get("enemy_tag")
+                            if norm_tags is not None and ex_tag and str(ex_tag).lower().strip() not in norm_tags:
+                                errors.append(f"{prefix}: extra_enemies[{e_idx}] unknown bestiary enemy_tag '{ex_tag}'")
                             ex_name = str(extra.get("enemy_name", "")).strip().lower()
                             if ex_name and ex_name in encounter_names:
                                 errors.append(f"{prefix}: duplicate enemy name '{extra.get('enemy_name')}' in encounter")

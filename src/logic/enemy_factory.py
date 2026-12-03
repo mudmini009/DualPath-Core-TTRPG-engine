@@ -24,30 +24,30 @@ from src.models.character import Character, Stat, Zone, Condition
 # All math is pure Python. No LLM can touch these numbers.
 ARCHETYPES = {
     "minion": {
-        "hp_mult": 0.4,
+        "hp_mult": 0.35,
         "ac_base": 10,
         "dice": "1d4",
         "stat_spread": {Stat.PHYS: 0, Stat.MENT: -1, Stat.SOC: -2},
         "inventory": [],
     },
     "skirmisher": {
-        "hp_mult": 0.7,
+        "hp_mult": 0.65,
         "ac_base": 12,
         "dice": "1d6",
         "stat_spread": {Stat.PHYS: 1, Stat.MENT: 0, Stat.SOC: -1},
         "inventory": ["rusty blade"],
     },
     "brute": {
-        "hp_mult": 1.2,
+        "hp_mult": 1.05,
         "ac_base": 11,
         "dice": "1d8",
-        "stat_spread": {Stat.PHYS: 3, Stat.MENT: -1, Stat.SOC: -1},
+        "stat_spread": {Stat.PHYS: 2, Stat.MENT: -1, Stat.SOC: -1},
         "inventory": ["heavy weapon"],
     },
     "boss": {
-        "hp_mult": 2.5,
-        "ac_base": 14,
-        "dice": "2d6",
+        "hp_mult": 1.65,
+        "ac_base": 13,
+        "dice": "1d10",
         "stat_spread": {Stat.PHYS: 2, Stat.MENT: 2, Stat.SOC: 1},
         "inventory": ["boss trophy", "healing potion"],
     },
@@ -110,9 +110,10 @@ class EnemyFactory:
 
         arch = ARCHETYPES[arch_key]
 
-        # ── Python-controlled math ────────────────────────────
+        # ── Python-controlled damped solo scaling math ────────
         safe_mult = max(0.5, min(2.0, float(difficulty_mult)))
-        calculated_hp = max(MIN_ENEMY_HP, int(round(player.max_hp * arch["hp_mult"] * safe_mult)))
+        effective_hp = min(player.max_hp, 20) + max(0, player.max_hp - 20) * 0.45
+        calculated_hp = max(MIN_ENEMY_HP, int(round(effective_hp * arch["hp_mult"] * safe_mult)))
         calculated_ac = max(8, arch["ac_base"] + int(ac_offset))
         stats = dict(arch["stat_spread"])  # copy so we don't mutate the template
 

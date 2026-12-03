@@ -57,7 +57,7 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
     lines.append("---")
 
     # Visual 3-zone strip
-    lines.append(c("🔱 ZONES (1 step per MOVE):", "gold", "bold"))
+    lines.append(c("🔱 ZONES (NEAR = Front · MID = Center · FAR = Rear · 1 step/MOVE):", "gold", "bold"))
     for z in (Zone.NEAR, Zone.MID, Zone.FAR):
         allies_here = [p.name for p in party if p.zone == z and p.condition != Condition.DEAD]
         foes_here = [

@@ -73,8 +73,8 @@ Located at [game_loop.py](../../src/engine/game_loop.py#L1212-L1484):
      - Calls `data_manager.delete_quest_state(chosen_id)` so replaying a quest resets visited/cleared progress cleanly.
      - If selected quest is a stub (`nodes` empty), calls `llm_service.generate_quest_map(...)` on-demand and overwrites `data/quests/{chosen_id}.json`.
      - Launches `start_exploration_loop(...)`.
-     - On `"VICTORY"`, awards difficulty-scaled Quest Bounty XP/Gold (`_finalize_quest_victory`), triggers `render_level_up_banner()` on level-up, and calls `QuestLoader.delete_quest(chosen_id)` (protected quests `sample_dungeon`, `crypt_of_embers`, `hub`, and `_fallback_template` are never deleted!).
-     - On `"DEFEAT"`, calls `_handle_hub_rescue()` ([apply_hub_rescue()](../../src/logic/progression.py)), reviving the solo hero back at the Guildhall at `50%` HP (`+4h`, `25%` gold rescue fee bounded `[10..75]g`, waived at `0g`) so quest runs stay fair without harsh solo Game Over.
+- On `"VICTORY"`, awards difficulty-scaled Quest Bounty XP/Gold (`_finalize_quest_victory`, reading saved `quest_states` before deleting both `quest_states[chosen_id]` and disposable quest templates), triggers `render_level_up_banner()` on level-up (protected quests `sample_dungeon`, `crypt_of_embers`, `hub`, and `_fallback_template` are never deleted!).
+     - On `"DEFEAT"`, calls `_handle_hub_rescue()` ([apply_hub_rescue()](../../src/logic/progression.py)), reviving the solo hero back at the Guildhall at `50%` HP (`+4h`, `25%` gold rescue fee bounded `[10..75]g`, waived at `0g`) so quest runs stay fair without harsh solo Game Over. Standalone Quick Battle defeats also recover the save safely to Hub so `Continue` never resumes at `0 HP / UNCONSCIOUS`.
 
 ---
 
@@ -84,14 +84,15 @@ Located at [game_loop.py](../../src/engine/game_loop.py#L539-L1112):
 
 - **Template-vs-Instance Isolation:** Loads master graph from `data/quests/{quest_id}.json` via `QuestLoader.load_quest`, then overlays `data_manager.load_quest_state(quest_id)` if saved in `campaign_active.json["quest_states"]`. Master quest templates remain read-only.
 - **Visited vs. Cleared Decoupling:**
-  - `visited`: Flips `True` on first entry to a room, unlocks `QuestLoader.get_discovered_lore(quest_data)` active-dungeon clues without polluting `world_lore.txt`, displays `[CODEX]` notification, and grants `grants_item` into `player.inventory` once (`[ITEM]` beat in `story_memory`).
+  - `visited`: Flips `True` on first entry to a room, unlocks `QuestLoader.get_discovered_lore(quest_data)` active-dungeon clues without polluting `world_lore.txt`, displays `[CODEX]` notification, and grants `grants_item` into `player.inventory` once (`[ITEM]` beat in `story_memory`) — **except on uncleared `puzzle` rooms**, where `grants_item` is withheld until the player overcomes the obstacle.
   - `cleared`: Flips `True` *exclusively* after winning a combat node or passing a puzzle DC check. Safe rooms default to `cleared: true`. Cleared rooms show a `✅ CLEARED` badge.
-- **Two-Layer Navigation Guardrails & Commands (`[1..N]` quick-exits, `MAP`, `LOOK`, `MOVE`, `REST`, `STATUS`, `INVENTORY`, `JOURNAL`, `HELP`, `QUIT`):**
-  1. **Zero-Token Quick-Exits & Fog-of-War Map:** Typing `1..N` resolves directly to connected room IDs with 0 router calls; `map` (`m`) renders a Fog-of-War point-crawl map of visited chambers and immediate adjacent exits only (`render_dungeon_map`).
-  2. **Adjacency:** `QuestLoader.resolve_move_target()` strictly resolves only against `current_node["connected_to"]` (cannot teleport across non-adjacent rooms).
-  3. **Key/Item Gating:** Before moving, checks `target_node["required_item"]`; blocks movement at 0 LLM tokens if the player doesn't carry that item.
+- **Two-Layer Navigation Guardrails & Commands (`[1..N]` quick-exits, `MAP`, `LOOK [target]`, `USE <item>`, `MOVE` / `back`, `REST`, `STATUS`, `INVENTORY`, `JOURNAL`, `HELP`, `QUIT`):**
+  1. **Zero-Token Quick-Exits & Fog-of-War Map:** Typing `1..N` resolves directly to connected room IDs with 0 router calls; `back` retreats to `previous_node_id` even inside an uncleared puzzle room; `map` (`m`) renders a Fog-of-War point-crawl map (`render_dungeon_map`).
+  2. **Out-of-Combat Consumables (`USE`) & Specific Inspection (`LOOK`):** `_handle_out_of_combat_use()` lets heroes drink healing, mana, or cure potions in Exploration & Hub (guarding against wasting potions at full HP/charges), while `LOOK <target>` passes `focus_target` to `narrate_exploration_look()`.
+  3. **Adjacency & Key/Item Gating:** `QuestLoader.resolve_move_target()` resolves only against `current_node["connected_to"]` and blocks locked doors (`required_item`) or advancing forward past uncleared puzzles at 0 LLM tokens.
   4. **Exit Hub Guard:** `EXIT_HUB` is permitted **only** when `current_node_id == entrance_node`.
-  5. **Rest Guard:** `get_rest_rejection_message(current_node)` blocks `REST` in uncleared `combat`, `boss`, or `puzzle` rooms; permitted rooms execute `TimeManager.apply_short_rest` (+1 hour, full HP, short-rest ability recharge). Typing `shop` / `merchant` in a dungeon reminds the player the Quartermaster only operates at the Guildhall.
+  5. **Rest Guard & 2-Rest Delve Cap:** `get_rest_rejection_message(current_node)` blocks `REST` in uncleared `combat`, `boss`, or `puzzle` rooms; permitted delves allow up to `2` Short Rests (`short_rests_remaining`, restoring `50%` HP + `SHORT_REST` skills, `+1h`).
+  6. **Puzzle Gate Guard:** `PUZZLE_ATTEMPT` executes **only** when `current_node["event_type"] == "puzzle"` and `not cleared`.
 - **Puzzle Nodes (`PUZZLE_ATTEMPT`):** Saves node position immediately on move; Pass-2 Smart Router explicitly distinguishes puzzle attempts from exit travel. Calls `llm_service.judge_puzzle_attempt(...)` with active clues + full lore -> Python rolls `1d20 + Stat` vs `modified_dc`. On success, awards `calculate_puzzle_reward(base_dc)` XP/gold (checking for level-up), appends `[PUZZLE]` to `story_memory`, marks node cleared (`cleared_by="puzzle"`), and checks `QuestLoader.is_quest_complete(quest_data)`.
 - **Combat Bridge:** When moving into an uncleared `combat` or `boss` node:
   - Resets party to `Zone.NEAR` and refreshes turn locks before spawning enemies (`EnemyFactory.create(...)` or `_inject_enemy_from_bestiary`).

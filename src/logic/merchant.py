@@ -138,14 +138,22 @@ MERCHANT_CATALOG: List[Dict[str, Any]] = [
     },
 ]
 
-# Merchant-exclusive consumables deterministic fast-path (leaves "Healing Potion" on LLM path)
+# Deterministic fast-paths for standard/merchant consumables (0 LLM calls)
 KNOWN_MERCHANT_CONSUMABLES: Dict[str, Dict[str, Any]] = {
+    "healing potion": {"is_consumable": True, "effect_type": "SMALL_HEAL"},
+    "health potion": {"is_consumable": True, "effect_type": "SMALL_HEAL"},
     "greater healing potion": {"is_consumable": True, "effect_type": "BIG_HEAL"},
+    "mana potion": {"is_consumable": True, "effect_type": "RESTORE_ABILITY"},
     "antidote vial": {"is_consumable": True, "effect_type": "CURE"},
+    "antidote": {"is_consumable": True, "effect_type": "CURE"},
     "alchemist firebomb": {"is_consumable": True, "effect_type": "DAMAGE"},
 }
 
 _PROTECTED_SELL_KEYWORDS = ("key", "seal", "signet", "passkey", "charm", "sigil", "holy symbol", "spellbook")
+_PROTECTED_STARTER_GEAR = {
+    "longsword", "chainmail", "arcane staff", "twin daggers",
+    "warhammer", "plate", "shield", "longbow", "holy sword",
+}
 _UPGRADE_NAMES = {it["name"].lower() for it in MERCHANT_CATALOG if it["category"] == "upgrade"}
 _EXACT_SELL_PRICES: Dict[str, int] = {
     "boss trophy": 30,
@@ -209,6 +217,32 @@ def is_upgrade_owned(
     return False
 
 
+def get_effective_price(
+    player: Character,
+    item: Dict[str, Any],
+    global_state: Optional[Dict[str, Any]] = None,
+) -> int:
+    """Computes gold cost, crediting Tier-1 upgrade price when trading up to Tier 2."""
+    base_price = int(item["price"])
+    if item.get("category") != "upgrade" or int(item.get("tier", 1)) != 2:
+        return base_price
+
+    group = item.get("upgrade_group")
+    purchased = set(global_state.get("purchased_upgrades", [])) if isinstance(global_state, dict) else set()
+    inv = list(getattr(player, "inventory", []) or [])
+    for other in MERCHANT_CATALOG:
+        if other.get("upgrade_group") == group and int(other.get("tier", 0)) == 1:
+            owns_t1 = (
+                other["id"] in purchased
+                or other["name"] in inv
+                or (group == "weapon" and int(getattr(player, "attack_bonus", 0)) == 1)
+                or (group == "focus" and int(getattr(player, "spell_bonus", 0)) == 1)
+            )
+            if owns_t1:
+                return max(10, base_price - int(other["price"]))
+    return base_price
+
+
 def buy_item(
     player: Character,
     catalog_id: str,
@@ -239,7 +273,7 @@ def buy_item(
         }
 
     cur_gold = max(0, int(getattr(player, "gold", 0)))
-    price = int(item["price"])
+    price = get_effective_price(player, item, global_state=global_state)
     if cur_gold < price:
         return {
             "ok": False,
@@ -300,9 +334,9 @@ def buy_item(
 
 
 def get_sell_price(item_name: str) -> int:
-    """Returns deterministic resale gold value (0 for quest key items and permanent upgrades)."""
+    """Returns deterministic resale gold value (0 for quest keys, upgrades, and starter weapons/armor)."""
     low = str(item_name or "").strip().lower()
-    if not low or low in _UPGRADE_NAMES:
+    if not low or low in _UPGRADE_NAMES or low in _PROTECTED_STARTER_GEAR:
         return 0
     if any(kw in low for kw in _PROTECTED_SELL_KEYWORDS):
         return 0

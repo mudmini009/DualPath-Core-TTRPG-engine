@@ -39,12 +39,15 @@ flowchart TD
 
 | Attacker Role | Attack Type | Stat Used | Normal Damage Dice | Critical Hit Dice | Bonus |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `Fighter` | Melee | `PHYS` | `1d8 + PHYS` | `2d8 + PHYS` | — |
-| `Paladin` | Melee | `PHYS` | `2d6 + PHYS` | `4d6 + PHYS` | `+ 2d8` radiant if `ability_name == "Smite"` *(charge spent ONLY on hit!)* |
-| `Cleric` | Melee | `PHYS` | `1d8 + PHYS` | `2d8 + PHYS` | — |
-| `Mage` | Ranged / Default | `MENT` | `1d10 + MENT` | `2d10 + MENT` | — |
-| `Mage` | Melee (`attack_type=='melee'`) | `PHYS` | `1d6 + PHYS` | `2d6 + PHYS` | — |
-| Any Other / Enemy | Melee / Default | `PHYS` | `1d6 + PHYS` | `2d6 + PHYS` | — |
+| `Fighter` / `Cleric` / `Rogue` / `Ranger` | Melee / Default | `PHYS` | `1d8 + PHYS` | `2d8 + PHYS` | `+ attack_bonus` gear |
+| `Paladin` | Melee | `PHYS` | `2d6 + PHYS` | `4d6 + PHYS` | `+ attack_bonus`, `+ 2d8` radiant if `ability_name == "Smite"` *(spent ONLY on hit!)* |
+| `Mage` | Ranged / Default | `MENT` | `1d10 + MENT` | `2d10 + MENT` | `+ spell_bonus` focus gear |
+| `Mage` | Melee (`attack_type=='melee'`) | `PHYS` | `1d6 + PHYS` | `2d6 + PHYS` | `+ attack_bonus` gear |
+| `Minion` | Melee | `PHYS` | `1d4 + PHYS` | `2d4 + PHYS` | — |
+| `Skirmisher` | Melee | `PHYS` | `1d6 + PHYS` | `2d6 + PHYS` | — |
+| `Brute` | Melee | `PHYS` | `1d8 + PHYS` | `2d8 + PHYS` | — |
+| `Boss` | Melee | `PHYS` | `1d10 + PHYS` | `2d10 + PHYS` | — |
+| Any Other | Melee / Default | `PHYS` | `1d6 + PHYS` | `2d6 + PHYS` | — |
 
 - **Advantage Sources (`+5` hit bonus):** Target is `STUNNED`, `RESTRAINED`, `UNCONSCIOUS`, `BLINDED`, or `PRONE`.
 - **Disadvantage Sources:** Attacker `BLINDED` or `RESTRAINED` gives **`-5`** flat modifier; non-melee `distance >= 2` rolls twice and takes the lower total.
@@ -73,8 +76,9 @@ flowchart TD
 
 | `effect_type` | Mathematical Effect | Condition Update |
 | :--- | :--- | :--- |
-| `SMALL_HEAL` / `HEAL` | `+10` HP (clamped to `max_hp`) | Awakens `UNCONSCIOUS -> NORMAL` if `healed > 0` |
-| `BIG_HEAL` | `+25` HP (clamped to `max_hp`) | Awakens `UNCONSCIOUS -> NORMAL` if `healed > 0` |
+| `SMALL_HEAL` / `HEAL` | `+10` HP (clamped to `max_hp`; blocked at full HP) | Awakens `UNCONSCIOUS -> NORMAL` if `healed > 0` |
+| `BIG_HEAL` | `+25` HP (clamped to `max_hp`; blocked at full HP) | Awakens `UNCONSCIOUS -> NORMAL` if `healed > 0` |
+| `RESTORE_ABILITY` / `MANA` | `+1` charge to first depleted ability (`Spells` preferred; blocked if all full) | Unchanged |
 | `CURE` | Resets non-dead/non-unconscious condition to `NORMAL` | `condition -> NORMAL` |
 | `DAMAGE` | Explosive/offensive throwables deal `15` HP AoE damage to all living enemies in the targeted enemy's `Zone` (or `15` self-damage only if explicitly targeting self or with no active enemies) | Target enemy enters `UNCONSCIOUS` (`Dead`) if `hp == 0` |
 | `NARRATIVE` / `NONE` | Narrative text only; no HP/condition mutation | Unchanged |
@@ -88,52 +92,52 @@ flowchart TD
 1. **Ability Pre-Execution Guard & Auto-Targeting:**
    - Verifies named ability exists on `player.abilities` and `current_uses > 0`.
    - Offensive skills (`OFFENSIVE_ABILITIES`) auto-target `active_enemies[0]` if target is omitted or self-targeted; healing skills default to `player` and validate explicit targets BEFORE deducting `1` charge (`Smite` deducts `1` charge only when `resolve_attack()` returns `is_hit == True`); `Pray` treats all non-enemy hero roles as allies.
-2. **Action Economy Locks (`has_moved`, `has_acted`, `STUNNED`):**
-   - `STUNNED` party members lose their combat turn cleanly in `start_combat_loop` instead of issuing `MOVE`/`FLEE`/`CREATIVE`.
+2. **Action Economy Locks & 1-Turn Condition Decay (`has_moved`, `has_acted`, `STUNNED`/`PRONE`/`BLINDED`):**
+   - `STUNNED` combatants skip 1 turn and recover to `NORMAL` afterwards; `PRONE` and `BLINDED` clear at the end of the affected combatant's turn (`MOVE` also stands up from `PRONE`).
    - `MOVE`: Allowed once per turn (`has_moved`), clamps jump distance cleanly to at most **1 adjacent zone** (`NEAR <-> MID <-> FAR`).
-   - `ATTACK`, `ABILITY`, `CAST`, `USE`, and `FLEE`: Set `player.has_acted = True` on execution (even on a miss/failed roll) so `FIXED_COMBO` cannot double-attack on misses or follow an attack with `FLEE`.
+   - `ATTACK`, `ABILITY`, `CAST`, `USE`, and `FLEE`: Melee attacking an adjacent enemy (`distance == 1`) auto-advances 1 zone when `!has_moved`; melee from 2 zones away fails **without** spending `has_acted`; invalid/full-capacity `USE` preserves both the item and `has_acted`.
 3. **5-Tier Enemy Target Resolution (`_find_target`, [intents.py](../../src/router/intents.py)):**
-   - Exact ID match (`e1`, `e2`), exact name match, numbered/ordinal match (`"goblin 2"`, `"second goblin"`), substring match, and strict `difflib` typo fallback (`cutoff >= 0.65`). Unmatched explicit targets (`"dragon"`, `"e99"`) return `False` without harming unrelated enemies.
+   - Exact ID match (`e1`, `e2`), exact name match, numbered/ordinal match (`"goblin 2"`, `"second goblin"`), substring match, and strict `difflib` typo fallback (`cutoff >= 0.65`). Both `ATTACK` and `FIXED_COMBO` `CAST` resolve `target` / `attack_target`; unmatched explicit targets (`"dragon"`, `"e99"`) return `False`.
 4. **Inventory Grounding (`_match_inventory_item`, `KNOWN_MERCHANT_CONSUMABLES` & `USE`):**
    - Separates `item_name` from `target` (`eN` or `player1`) and rejects invalid explicit enemy targets (`e99`) instead of defaulting to `e1`.
-   - Merchant-exclusive items (`Greater Healing Potion`, `Antidote Vial`, `Alchemist Firebomb`) resolve at 0 tokens via `KNOWN_MERCHANT_CONSUMABLES`; all other items categorize via `LLMService.categorize_item`.
+   - Standard & merchant consumables (`Healing Potion`, `Health Potion`, `Greater Healing Potion`, `Mana Potion`, `Antidote Vial`, `Antidote`, `Alchemist Firebomb`) resolve at 0 tokens via `KNOWN_MERCHANT_CONSUMABLES`; equipment keywords (`staff`, `sword`, `armor`, etc.) return non-consumable `NONE` at 0 tokens; custom consumables categorize via `LLMService.categorize_item`.
    - Matches inventory via exact -> substring -> strict token-guarded `difflib` (`>= 0.72`) so phantom items (`"Elixir of Immortality"`) cannot match `"Elixir of Healing"`.
-5. **Path B (`handle_creative_intent`, `lines 314–392`):**
+5. **Path B (`handle_creative_intent`, [intents.py](../../src/router/intents.py)):**
    - Calls `llm_service.get_creative_judgment(...)`.
-   - If `allowed == True`: resolves `1d20 + Stat` vs LLM-supplied `dc` (default `10`), optionally applies valid `Condition[condition_str]` enum to target character, removes fuzzy-matched `consumed_item` if lost, and calls `llm_service.narrate_result(...)`.
+   - If `allowed == True`: resolves `1d20 + Stat` vs LLM-supplied `dc` (default `10`), optionally applies valid `Condition[condition_str]` enum to target character, removes fuzzy-matched `consumed_item` if lost, sanitizes short IDs (`e1`, `e2`) into natural enemy names, and calls `llm_service.narrate_result(...)`.
    - If `allowed == False`: denies action and refunds/preserves consistency without mutating HP or items.
 
 ---
 
 ## 4. Enemy AI, Enemy Factory & Time Progression
 
-- **`InitiativeQueue` ([combat_manager.py](../../src/logic/combat_manager.py)):** Rolls `1d20 + PHYS` descending at combat start; `advance_turn()` skips `DEAD` / `UNCONSCIOUS` actors and increments `round_number` on wrap.
+- **`InitiativeQueue` ([combat_manager.py](../../src/logic/combat_manager.py)):** Rolls `1d20 + PHYS` descending at combat start (`get_current_actor()` returns `None` cleanly if all combatants are down); `advance_turn()` skips `DEAD` / `UNCONSCIOUS` actors and increments `round_number` on wrap.
 - **`EnemyAI.take_single_turn(..., round_number=1)` ([enemy_ai.py](../../src/logic/enemy_ai.py)):**
-  - Skips if enemy is `DEAD`, `UNCONSCIOUS`, `STUNNED`, or `PACIFIED`.
+  - Skips if enemy is `DEAD`, `UNCONSCIOUS`, `STUNNED` (clears to `NORMAL` afterwards), or `PACIFIED`.
   - Picks valid targets prioritized by **same zone first**, then **lowest HP** (random tiebreak).
-  - Steps **1 zone closer** if `distance > 0`, then on even rounds (`round >= 2`) fires Boss (`Tremor Slam` `PHYS` / `Dread Pulse` `MENT`, `DC 13`) or Brute (`Crushing Sweep` `PHYS`, `DC 12`) saving-throw attacks via `RulesEngine.resolve_saving_throw()`; otherwise calls `RulesEngine.resolve_attack(enemy, target)` if `distance == 0`.
+  - Steps **1 zone closer** if `distance > 0`, then on even rounds (`round >= 2`) fires Boss (`Tremor Slam` `PHYS` / `Dread Pulse` `MENT`, `1d8 + Stat`, `DC 13`) or Brute (`Crushing Sweep` `PHYS`, `1d6 + PHYS`, `DC 12`) saving-throw attacks via `RulesEngine.resolve_saving_throw()`; otherwise calls `RulesEngine.resolve_attack(enemy, target)` if `distance == 0`.
 - **Saving Throws & Solo Last Stand (`resolve_saving_throw` / `resolve_last_stand` in `rules_engine.py`, `apply_hub_rescue` in `progression.py`):**
-  - `resolve_saving_throw(target, stat, dc, damage=0, half_on_save=True, on_fail_condition=None)`: `1d20 + Stat` vs `DC` (`5..25`; Nat `20` auto-saves, Nat `1` auto-fails); halves (or negates) damage and avoids debuff conditions on save.
-  - `resolve_last_stand(character, dc=10)`: 1x/combat flat `1d20` vs `DC` (`10` Easy/Normal, `12` Hard, `13` Deadly) at `0 HP` (`used_last_stand` persisted). Success restores `1 HP / NORMAL`; failure hands off to `apply_hub_rescue()` (`50%` HP, `+4h` via `TimeManager.advance_hours`, `25%` gold fee capped `[10..75]g` or `0g` if broke).
-- **`EnemyFactory.create()` ([enemy_factory.py](../../src/logic/enemy_factory.py)):** Scales enemy HP from player `max_hp` (`max(6, ceil(player.max_hp * hp_mult))`):
-  - `minion`: `0.4x`, `AC 10`, `1d4`
-  - `skirmisher`: `0.7x`, `AC 12`, `1d6`, `["rusty blade"]`
-  - `brute`: `1.2x`, `AC 11`, `1d8`, `["heavy weapon"]`
-  - `boss`: `2.5x`, `AC 14`, `2d6`, `["boss trophy", "healing potion"]`
+  - `resolve_saving_throw(target, stat, dc, damage=0, half_on_save=True, on_fail_condition=None)`: refuses already `DEAD`/`UNCONSCIOUS` targets; otherwise `1d20 + Stat` vs `DC` (`5..25`; Nat `20` auto-saves, Nat `1` auto-fails); halves (or negates) damage and avoids debuff conditions on save.
+  - `resolve_last_stand(character, dc=10)`: refuses `DEAD` targets; 1x/combat flat `1d20` vs `DC` (`10` Easy/Normal, `12` Hard, `13` Deadly) at `0 HP` (`used_last_stand` persisted). Success restores `1 HP / NORMAL`; failure hands off to `apply_hub_rescue()` (`50%` HP, `+4h` via `TimeManager.advance_hours`, `25%` gold fee capped `[10..75]g` or `0g` if broke).
+- **`EnemyFactory.create()` ([enemy_factory.py](../../src/logic/enemy_factory.py)):** Uses damped solo scaling (`effective_hp = min(max_hp, 20) + max(0, max_hp - 20) * 0.45`, clamped `>= 6`):
+  - `minion`: `0.35x`, `AC 10`, `1d4`
+  - `skirmisher`: `0.65x`, `AC 12`, `1d6`, `["rusty blade"]`
+  - `brute`: `1.05x`, `AC 11`, `1d8`, `["heavy weapon"]`
+  - `boss`: `1.65x`, `AC 13`, `1d10`, `["boss trophy", "healing potion"]`
 - **`TimeManager` ([time_manager.py](../../src/logic/time_manager.py)):**
-  - `apply_short_rest`: `+1h`, updates day/phase (`Morning 5–11`, `Afternoon 12–16`, `Evening 17–20`, `Night 21–4`), restores full `max_hp`, resets `SHORT_REST` abilities.
-  - `apply_long_rest`: `+8h`, restores full `max_hp`, resets **all** `SHORT_REST` and `LONG_REST` abilities.
+  - `apply_short_rest`: `+1h`, updates day/phase (`Morning 5–11`, `Afternoon 12–16`, `Evening 17–20`, `Night 21–4`), skips `DEAD`, restores **50% Max HP**, clears non-dead conditions -> `NORMAL`, resets `SHORT_REST` abilities.
+  - `apply_long_rest`: `+8h`, skips `DEAD`, restores **100% Max HP**, clears non-dead conditions -> `NORMAL`, resets **all** `SHORT_REST` and `LONG_REST` abilities.
   - `advance_turn`: increments `global_state["turn_counter"]`.
 
 ---
 
 ## 5. Progression & Economy (`progression.py` & `merchant.py`)
 
-- **XP Curve (`XP_THRESHOLDS`, `MAX_LEVEL = 10`):** `Lv.2: 100`, `Lv.3: 250`, `Lv.4: 450`, `Lv.5: 700`, ..., `Lv.10: 2700`. Every level-up grants class `hp_per_level` (`+3` to `+5`), restores full `hp` and ability charges, applies milestone stat points (`+1 PHYS/MENT/SOC`), and unlocks/upgrades class skills (`CLASS_PROGRESSION`).
+- **XP Curve (`XP_THRESHOLDS`, `MAX_LEVEL = 10`):** `Lv.2: 100`, `Lv.3: 250`, `Lv.4: 450`, `Lv.5: 700`, ..., `Lv.10: 2700`. Every level-up grants class `hp_per_level` (`+3` to `+5`), restores full `hp` and ability charges, applies milestone stat points across all 6 classes (`Lv.2–10`, 9 points total, `+1 PHYS/MENT/SOC`), and unlocks/upgrades class skills (`CLASS_PROGRESSION`).
 - **Payouts (`award_xp_and_gold`):**
   - *Combat:* `calculate_encounter_rewards(enemies, difficulty)` sums per-archetype XP/gold (`minion 20/8`, `skirmisher 35/14`, `brute 55/22`, `boss 120/55`) scaled by difficulty (`easy 0.85x`, `normal 1.0x`, `hard 1.3x`, `deadly 1.6x`).
   - *Puzzle:* `calculate_puzzle_reward(base_dc)` grants `25 + 5 * max(0, dc - 10)` XP and `10 + 2 * max(0, dc - 10)` gold.
-  - *Quest Bounty:* `calculate_quest_bounty(difficulty)` awards `easy 40 XP / 35g`, `normal 75 XP / 65g`, `hard 130 XP / 115g`, `deadly 200 XP / 180g`.
+  - *Quest Bounty:* `calculate_quest_bounty(difficulty)` awards `easy 50 XP / 35g`, `normal 75 XP / 65g`, `hard 130 XP / 115g`, `deadly 200 XP / 180g`.
 - **Hub Quartermaster (`src/logic/merchant.py`):**
-  - `MERCHANT_CATALOG` fixes prices (`20g–160g`) and level gates (`Lv.1–3`) across 4 consumables (`Healing Potion`, `Greater Healing Potion`, `Antidote Vial`, `Alchemist Firebomb`) and 7 permanent gear upgrades (`weapon`, `focus`, `armor`, `relic_hp` groups tracked via `global_state["purchased_upgrades"]` so Tier 2 cleanly supersedes Tier 1 without stacking exploits).
-  - `sell_item()` computes deterministic resale values while blocking sale of quest key items (`key`, `seal`, `signet`, `sigil`, etc.) and permanent upgrades.
+  - `MERCHANT_CATALOG` fixes base prices (`20g–160g`) and level gates (`Lv.1–3`) across 4 consumables (`Healing Potion`, `Greater Healing Potion`, `Antidote Vial`, `Alchemist Firebomb`) and 7 permanent gear upgrades (`weapon`, `focus`, `armor`, `relic_hp` groups tracked via `global_state["purchased_upgrades"]`); `get_effective_price()` grants full Tier-1 trade-in credit when upgrading to Tier 2 (`80g` weapon/focus, `90g` armor).
+  - `sell_item()` computes deterministic resale values while blocking sale of quest key items (`key`, `seal`, `signet`, `sigil`, etc.), permanent upgrades, and starter weapons/armor.

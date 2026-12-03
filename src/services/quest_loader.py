@@ -35,6 +35,9 @@ class QuestLoader:
         if not os.path.exists(path):
             print(f"❌ Quest file not found: {path}")
             return None
+        if os.path.getsize(path) == 0:
+            print(f"⚠️ Quest file is empty: {path}")
+            return None
         try:
             with open(path, "r", encoding="utf-8") as f:
                 return json.load(f)

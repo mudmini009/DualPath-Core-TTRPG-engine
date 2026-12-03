@@ -1,6 +1,7 @@
 import os
 import json
 import random
+from typing import Optional
 from src.models.character import Condition, Character, Stat, Zone
 from src.services.llm_service import LLMService
 from src.services.data_manager import DataManager
@@ -10,7 +11,7 @@ from src.logic.enemy_ai import EnemyAI
 from src.logic.enemy_factory import EnemyFactory
 from src.ui.dashboard import render_dashboard
 from src.router.intent_router import classify_intent
-from src.router.intents import execute_fixed_action, handle_creative_intent
+from src.router.intents import execute_fixed_action, handle_creative_intent, _match_inventory_item
 from src.logic.rules_engine import RulesEngine
 from src.logic.time_manager import TimeManager
 from src.logic.progression import (
@@ -23,6 +24,7 @@ from src.logic.progression import (
     xp_for_next_level,
 )
 from src.logic.merchant import (
+    KNOWN_MERCHANT_CONSUMABLES,
     buy_item,
     get_catalog,
     list_sellable_items,
@@ -104,6 +106,83 @@ def _print_status_panel(player) -> None:
     print("\n" + panel("👤 CHARACTER STATUS", lines, width=68, tone="cyan") + "\n")
 
 
+def _parse_ascii_int(raw: str) -> Optional[int]:
+    """Parses base-10 ASCII digits safely (rejects Unicode superscripts like '²')."""
+    s = str(raw or "").strip()
+    return int(s) if (s.isascii() and s.isdigit()) else None
+
+
+def _handle_out_of_combat_use(
+    player: Character,
+    raw_item: str,
+    data_manager: DataManager,
+    party: list,
+    enemies: list,
+    combat_memory,
+    story_memory,
+    global_state: dict,
+    settings: dict,
+    llm_service: Optional[LLMService] = None,
+) -> None:
+    """Allows drinking healing/mana/cure potions safely during Exploration and Hub."""
+    inv = list(getattr(player, "inventory", []) or [])
+    if not inv:
+        print(f"   {c('⚠️ Your backpack is empty!', 'amber')}")
+        return
+
+    query = str(raw_item or "").strip()
+    if not query:
+        auto = next(
+            (x for x in inv if any(k in x.lower() for k in ("potion", "antidote", "elixir", "heal", "mana"))),
+            None,
+        )
+        if not auto:
+            print(f"   {c('⚠️ Use what? Type INVENTORY to inspect your bag.', 'amber')}")
+            return
+        query = auto
+
+    found = _match_inventory_item(query, inv, settings=settings)
+    if not found:
+        print(f"   {c(f'⚠️ You do not have `{query}` in your inventory.', 'amber')}")
+        return
+
+    spec = KNOWN_MERCHANT_CONSUMABLES.get(found.lower().strip())
+    if spec is None:
+        svc = llm_service or LLMService(settings=settings)
+        spec = svc.categorize_item(found)
+
+    is_consumable = bool(spec.get("is_consumable", False))
+    effect_type = str(spec.get("effect_type", "NONE") or "NONE").upper().strip()
+    if not is_consumable or effect_type in ("NONE", "DAMAGE", "NARRATIVE"):
+        if effect_type == "DAMAGE":
+            print(f"   {c(f'💣 `{found}` is a combat throwable and cannot be used safely out of combat.', 'amber')}")
+        else:
+            print(f"   {c(f'⚙️ `{found}` is not a consumable potion you can use here.', 'slate')}")
+        return
+
+    if effect_type in ("SMALL_HEAL", "HEAL", "BIG_HEAL") and player.hp >= player.max_hp:
+        print(f"   {c(f'⚠️ {player.name} is already at full HP ({player.hp}/{player.max_hp})! `{found}` was NOT consumed.', 'amber')}")
+        return
+    if effect_type in ("RESTORE_ABILITY", "MANA") and not any(
+        a.current_uses < a.max_uses for a in (getattr(player, "abilities", []) or [])
+    ):
+        print(f"   {c(f'⚠️ All abilities are already at full charges! `{found}` was NOT consumed.', 'amber')}")
+        return
+    if effect_type == "CURE" and player.condition == Condition.NORMAL:
+        print(f"   {c(f'⚠️ {player.name} has no conditions to cure! `{found}` was NOT consumed.', 'amber')}")
+        return
+
+    res = RulesEngine.resolve_item(player, found, effect_type, target=player, enemies=[])
+    if res.get("is_hit"):
+        if found in player.inventory:
+            player.inventory.remove(found)
+        print(f"   🧪 [SYSTEM] Used '{found}' — {res['message']}")
+        DataManager.append_to_log(f"[USE] {player.name} used '{found}': {res['message']}")
+        data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+    else:
+        print(f"   {c('⚠️ ' + str(res.get('message', 'Could not use item.')), 'amber')}")
+
+
 def _print_inventory_panel(player) -> None:
     """Renders the player's backpack items and gold purse cleanly."""
     gold_val = getattr(player, "gold", 0)
@@ -157,12 +236,23 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
 
     while True:
         try:
+            if queue.is_combat_over():
+                living_players = [p for p in party if p.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]]
+                if not living_players:
+                    return "DEFEAT"
+                enemies.clear()
+                global_state["is_in_combat"] = False
+                data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+                return "VICTORY"
+
             current_actor = queue.get_current_actor()
-            
+
             if not current_actor:
                 print("   ⚠️ Error: No active actors in queue!")
                 break
-                
+
+            turn_start_debuff = current_actor.condition in (Condition.PRONE, Condition.BLINDED)
+
             # --- DASHBOARD (FIBO UI) ---
             render_dashboard(party, enemies)
 
@@ -172,8 +262,9 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
             # --- TURN LOGIC ---
             if current_actor in party:
                 if current_actor.condition == Condition.STUNNED:
-                    print(f"   ⚡ {current_actor.name} is STUNNED and loses their turn!")
-                    DataManager.append_to_log(f"[SYSTEM] {current_actor.name} is STUNNED and skipped turn.")
+                    print(f"   ⚡ {current_actor.name} is STUNNED and loses their turn (recovers afterwards)!")
+                    DataManager.append_to_log(f"[SYSTEM] {current_actor.name} is STUNNED and skipped turn (recovered).")
+                    current_actor.condition = Condition.NORMAL
                     queue.advance_turn()
                     from src.logic.time_manager import TimeManager
                     TimeManager.advance_turn(global_state)
@@ -243,6 +334,8 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                         if log_msg:
                             combat_memory.append(log_msg)
                             DataManager.append_to_log(f"   [SYSTEM] {log_msg}")
+                        if not success and not current_actor.has_acted and not current_actor.has_moved:
+                            continue
 
                 elif decision.get('type') == 'FIXED_COMBO':
                     action_order = decision.get('action_order', ['MOVE', 'ATTACK'])
@@ -272,6 +365,8 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                                 DataManager.append_to_log(f"   [SYSTEM] {log_msg}")
                             if not success:
                                 break
+                    if not escaped and not current_actor.has_acted and not current_actor.has_moved:
+                        continue
 
                 if escaped:
                     print(f"   🔄 Extricating from combat...")
@@ -323,10 +418,13 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                         combat_memory.append(log_msg)
                         DataManager.append_to_log(f"   [SYSTEM] {log_msg}")
 
-                # Error handling
+                # Error / Unknown handling
                 elif decision.get('type') == 'ERROR':
                     print(f"   ❌ Error: {decision.get('message')}")
                     continue # Skip to re-prompt
+                elif decision.get('type') not in ('FIXED', 'FIXED_COMBO', 'CREATIVE'):
+                    print("   🤔 Not sure what action to take. Type '?' for combat controls or describe a clear action.")
+                    continue
             
             else:
                 # --- 4. ENEMY TURN ---
@@ -385,6 +483,12 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                     render_last_stand_banner(p, ls_res)
                     combat_memory.append(f"Last Stand ({p.name}): {ls_res['message']}")
                     DataManager.append_to_log(f"[LAST STAND] {ls_res['message']}")
+
+            # 1-turn debuff decay (D&D 5e pacing: PRONE/BLINDED clear at end of the affected combatant's turn)
+            if turn_start_debuff and current_actor.condition in (Condition.PRONE, Condition.BLINDED) and current_actor.hp > 0:
+                old_debuff = current_actor.condition.name
+                current_actor.condition = Condition.NORMAL
+                print(f"   ✨ {current_actor.name} recovers from {old_debuff}.")
 
             queue.advance_turn()
             from src.logic.time_manager import TimeManager
@@ -525,7 +629,7 @@ def _finalize_quest_victory(
     settings: dict,
 ) -> None:
     """Awards quest completion bounty, logs progress, resets position to HUB, and cleans disposable templates."""
-    q_obj = QuestLoader.load_quest(chosen_id) or {}
+    q_obj = data_manager.load_quest_state(chosen_id) or QuestLoader.load_quest(chosen_id) or {}
     q_diff = q_obj.get("difficulty") or q_obj.get("_meta", {}).get("difficulty", "normal")
     b_xp, b_gold = calculate_quest_bounty(q_diff)
 
@@ -554,6 +658,7 @@ def _finalize_quest_victory(
         p.reset_turn()
     story_memory.append(f"[QUEST COMPLETE] Conquered {chosen_name} (+{b_xp} XP, +{b_gold}g).")
     data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+    data_manager.delete_quest_state(chosen_id)
     QuestLoader.delete_quest(chosen_id)
     DataManager.append_to_log(f"[QUEST COMPLETE] {chosen_name} (Bounty: +{b_xp} XP, +{b_gold}g)")
 
@@ -614,6 +719,7 @@ def start_exploration_loop(
     if not quest_data:
         print(f"   \u274c Quest '{quest_id}' could not be loaded.")
         return "HUB"
+    quest_data.setdefault("short_rests_remaining", 2)
 
     # Resolve starting node cleanly against quest_data["nodes"]
     nodes_dict = quest_data.get("nodes", {})
@@ -783,9 +889,9 @@ def start_exploration_loop(
                 print(f"   🔧 Debug Mode is now {'ON' if DEBUG_MODE else 'OFF'}")
                 continue
 
-            if stripped.isdigit():
+            choice_num = _parse_ascii_int(stripped)
+            if choice_num is not None:
                 connected = current_node.get("connected_to", [])
-                choice_num = int(stripped)
                 if 1 <= choice_num <= len(connected):
                     intent = {"type": "MOVE", "raw_target": connected[choice_num - 1]}
                 else:
@@ -808,12 +914,12 @@ def start_exploration_loop(
             debug_print(f"   🤖 [Router] type:{intent_type} | target:{intent.get('raw_target', '')}")
 
             # ─── QUIT ────────────────────────────────────────────
-            if intent_type == "QUIT" or user_input.lower() in ["exit", "quit", "q"]:
+            if intent_type == "QUIT" or stripped.lower() in ["exit", "quit", "q"]:
                 data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
                 return "EXIT"
 
             # ─── RETURN TO HUB ───────────────────────────────────
-            if intent_type == "EXIT_HUB" or user_input.lower() in ["hub", "return to guild", "leave"]:
+            if intent_type == "EXIT_HUB" or stripped.lower() in ["hub", "return to guild", "leave"]:
                 # Only allow leaving from the entrance node
                 entrance = QuestLoader.get_entrance_node_id(quest_data)
                 if global_state["current_node_id"] == entrance:
@@ -835,10 +941,19 @@ def start_exploration_loop(
                 narration = llm_service.narrate_exploration_look(
                     current_node, world_lore, quest_data=quest_data,
                     story_memory=story_memory, active_clues=active_clues, global_state=global_state,
+                    focus_target=intent.get("raw_target", ""),
                 )
                 clear_status_line()
                 dm_speech(narration, label=f"DM — {current_node.get('name', 'Inspect')}")
                 DataManager.append_to_log(f"[LOOK] {narration}")
+
+            # ─── USE CONSUMABLE OUT OF COMBAT ────────────────────
+            elif intent_type == "USE":
+                _handle_out_of_combat_use(
+                    player, intent.get("raw_target", ""), data_manager,
+                    party, enemies, combat_memory, story_memory, global_state, settings,
+                    llm_service=llm_service,
+                )
 
             # ─── REST ────────────────────────────────────────────
             elif intent_type == "REST":
@@ -847,10 +962,18 @@ def start_exploration_loop(
                     print(f"   {rejection}")
                     DataManager.append_to_log(f"[SYSTEM] REST blocked: {rejection}")
                 else:
-                    rest_log = TimeManager.apply_short_rest(party, global_state)
-                    print(f"   💤 [SYSTEM] {rest_log}")
-                    DataManager.append_to_log(f"[SYSTEM] {rest_log}")
-                    data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+                    rests_left = int(quest_data.get("short_rests_remaining", 2))
+                    if rests_left <= 0:
+                        msg = "🛑 [SYSTEM] No camp supplies left for this delve (2/2 Short Rests used). Drink potions, use skills, or return to the Guild for a Long Rest."
+                        print(f"   {msg}")
+                        DataManager.append_to_log(f"[SYSTEM] {msg}")
+                    else:
+                        quest_data["short_rests_remaining"] = rests_left - 1
+                        data_manager.save_quest_state(quest_id, quest_data)
+                        rest_log = TimeManager.apply_short_rest(party, global_state)
+                        print(f"   💤 [SYSTEM] {rest_log} (Short Rests left this delve: {quest_data['short_rests_remaining']}/2)")
+                        DataManager.append_to_log(f"[SYSTEM] {rest_log} (Rests left: {quest_data['short_rests_remaining']}/2)")
+                        data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 
             # ─── STATUS ──────────────────────────────────────────
             elif intent_type == "STATUS":
@@ -942,9 +1065,10 @@ def start_exploration_loop(
                     if new_node.get("lore_fragment"):
                         print(f"   📜 [CODEX] Discovered lore clue in {new_node['name']}! (Type 'journal' to review.)")
 
-                    # grants_item: auto-pickup on first visit
+                    # grants_item: auto-pickup on first visit (withheld behind uncleared puzzle until solved!)
                     granted = new_node.get("grants_item")
-                    if granted and granted not in (player.inventory or []):
+                    is_locked_behind_puzzle = (new_node.get("event_type") == "puzzle" and not new_node.get("cleared", False))
+                    if granted and not is_locked_behind_puzzle and granted not in (player.inventory or []):
                         player.inventory = player.inventory or []
                         player.inventory.append(granted)
                         print(f"   🎁 [SYSTEM] You found: {granted}")
@@ -1051,6 +1175,9 @@ def start_exploration_loop(
 
             # ─── PUZZLE ATTEMPT ───────────────────────────────────
             elif intent_type == "PUZZLE_ATTEMPT":
+                if current_node.get("event_type") != "puzzle" or current_node.get("cleared", True):
+                    print("   🤔 There is no active puzzle obstacle in this room.")
+                    continue
                 puzzle_obstacle = current_node.get("puzzle_obstacle", "An obstacle blocks your path.")
                 default_puzzle_dc = settings.get("exploration", {}).get("default_puzzle_dc", 14)
                 base_dc = current_node.get("puzzle_base_dc", default_puzzle_dc)
@@ -1098,6 +1225,14 @@ def start_exploration_loop(
                         print(f"   ✅ SUCCESS! You overcome the obstacle!")
                         QuestLoader.mark_cleared(quest_data, current_node.get("node_id", global_state["current_node_id"]))
                         data_manager.save_quest_state(quest_id, quest_data)
+
+                        granted_puzzle_item = current_node.get("grants_item")
+                        if granted_puzzle_item and granted_puzzle_item not in (player.inventory or []):
+                            player.inventory = player.inventory or []
+                            player.inventory.append(granted_puzzle_item)
+                            print(f"   🎁 [SYSTEM] With the obstacle cleared, you claim: {granted_puzzle_item}")
+                            DataManager.append_to_log(f"[ITEM] Found: {granted_puzzle_item}")
+                            story_memory.append(f"[ITEM] Found '{granted_puzzle_item}' in {current_node.get('name', 'room')}.")
 
                         pz_xp, pz_gold = calculate_puzzle_reward(base_dc)
                         pz_prog = award_xp_and_gold(player, pz_xp, pz_gold)
@@ -1175,13 +1310,16 @@ def _run_hub_merchant(
     clear_status_line()
     dm_speech(greeting, label="🪙 GUILD QUARTERMASTER")
 
+    needs_redraw = True
     while True:
         catalog = get_catalog()
-        render_merchant_shop(player, catalog, global_state=global_state)
+        if needs_redraw:
+            render_merchant_shop(player, catalog, global_state=global_state)
         raw = input(f"   {c('Shop ([1-N] Buy, S Sell, 0 Leave) >', 'gold', 'bold')} ").strip()
         low = raw.lower()
 
         if not raw:
+            needs_redraw = False
             continue
         if low in ("0", "back", "leave", "exit", "quit", "q"):
             farewell = llm_service.narrate_merchant_voice(
@@ -1194,6 +1332,7 @@ def _run_hub_merchant(
             sellables = list_sellable_items(player)
             if not sellables:
                 print(f"   {c('🎒 You have no salvage or extra items to sell right now.', 'amber')}")
+                needs_redraw = False
                 continue
             sell_lines = []
             for idx, entry in enumerate(sellables, 1):
@@ -1204,10 +1343,9 @@ def _run_hub_merchant(
             sell_lines.extend(["---", f"  {c('[0]', 'slate', 'bold')} Cancel"])
             print("\n" + panel("🪙 SELL LOOT & SALVAGE", sell_lines, width=64, tone="cyan"))
             sel_in = input(f"   {c('Sell item number (0 cancel) >', 'cyan', 'bold')} ").strip()
-            if not sel_in.isdigit():
-                continue
-            sel_num = int(sel_in)
-            if sel_num == 0 or sel_num > len(sellables):
+            sel_num = _parse_ascii_int(sel_in)
+            if sel_num is None or sel_num == 0 or sel_num > len(sellables):
+                needs_redraw = False
                 continue
             chosen_sell = sellables[sel_num - 1]
             s_res = sell_item(player, chosen_sell["name"])
@@ -1220,14 +1358,17 @@ def _run_hub_merchant(
                     world_lore=world_lore, global_state=global_state,
                 )
                 dm_speech(voice, label="🪙 GUILD QUARTERMASTER")
+                needs_redraw = True
             else:
                 print(f"   {c('⚠️ ' + s_res['message'], 'amber')}")
+                needs_redraw = False
             continue
 
-        if raw.isdigit():
-            idx = int(raw)
+        idx = _parse_ascii_int(raw)
+        if idx is not None:
             if not (1 <= idx <= len(catalog)):
                 print(f"   {c(f'⚠️ Enter 1-{len(catalog)}, S to sell, or 0 to leave.', 'amber')}")
+                needs_redraw = False
                 continue
             chosen_item = catalog[idx - 1]
             b_res = buy_item(player, chosen_item["id"], global_state=global_state)
@@ -1240,6 +1381,7 @@ def _run_hub_merchant(
                     world_lore=world_lore, global_state=global_state,
                 )
                 dm_speech(voice, label="🪙 GUILD QUARTERMASTER")
+                needs_redraw = True
             else:
                 tone = "crimson" if b_res.get("reason") == "insufficient_gold" else "amber"
                 print(f"   {c('⚠️ ' + b_res['message'], tone)}")
@@ -1249,9 +1391,11 @@ def _run_hub_merchant(
                         world_lore=world_lore, global_state=global_state,
                     )
                     dm_speech(voice, label="🪙 GUILD QUARTERMASTER")
+                needs_redraw = False
             continue
 
         print(f"   {c(f'⚠️ Enter 1-{len(catalog)} to buy, S to sell loot, or 0 to leave.', 'amber')}")
+        needs_redraw = False
 
 
 def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
@@ -1413,10 +1557,26 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
 
             # ── Look Around Guild ─────────────────────────────
             elif hub_type == "LOOK":
-                dm_speech(
-                    f"You glance around the Adventurer's Guildhall. Warm torchlight flickers over scarred oak tables, "
-                    f"a crackling hearth, and the parchment-covered Quest Board ({len(available_quests)} posted quest(s)).",
-                    label="DM — GUILDHALL",
+                look_tgt = str(hub_intent.get("raw_target", "") or "").strip()
+                if look_tgt and look_tgt.lower() not in ("around", "room", "surroundings", "guild", "guildhall"):
+                    dm_speech(
+                        f"You inspect '{look_tgt}' inside the Adventurer's Guildhall. Everything here is orderly under the "
+                        f"Quartermaster's watchful eye, with the Quest Board ({len(available_quests)} bounties posted) glowing softly nearby.",
+                        label="DM — GUILDHALL",
+                    )
+                else:
+                    dm_speech(
+                        f"You glance around the Adventurer's Guildhall. Warm torchlight flickers over scarred oak tables, "
+                        f"a crackling hearth, and the parchment-covered Quest Board ({len(available_quests)} posted quest(s)).",
+                        label="DM — GUILDHALL",
+                    )
+
+            # ── Use Potion / Elixir in Hub ───────────────────
+            elif hub_type == "USE":
+                _handle_out_of_combat_use(
+                    player, hub_intent.get("raw_target", ""), data_manager,
+                    party, enemies, combat_memory, story_memory, global_state, settings,
+                    llm_service=llm_service,
                 )
 
             # ── Merchant / Quartermaster Shop ────────────────
@@ -1449,10 +1609,10 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                 print("\n" + panel("📋 ADVENTURER'S GUILD QUEST BOARD", board_lines, width=76, tone="gold"))
 
                 choice = input(f"\n   {c('Choose quest (number) >', 'emerald', 'bold')} ").strip()
-                if not choice.isdigit():
+                choice_int = _parse_ascii_int(choice)
+                if choice_int is None:
                     print("   ⚠️ Invalid quest selection — returning to the Guildhall.")
                     continue
-                choice_int = int(choice)
                 if choice_int == 0:
                     continue
                 if choice_int > len(available_quests):
@@ -1539,6 +1699,11 @@ def resume_from_save(data_path: str = "data/active/campaign_active.json") -> str
     if not party:
         print("   ❌ No character found in save file. Please start a New Game.")
         return "EXIT"
+
+    # Guard against corrupted/unrecovered 0 HP / UNCONSCIOUS saves (e.g., interrupted Quick Battle defeat)
+    if all(p.condition in (Condition.DEAD, Condition.UNCONSCIOUS) or p.hp <= 0 for p in party):
+        _handle_hub_rescue("the dungeon", data_manager, settings)
+        return start_hub_loop(data_path=data_path)
 
     phase = str(global_state.get("current_phase") or "HUB").upper()
     quest_id = global_state.get("current_quest_id")

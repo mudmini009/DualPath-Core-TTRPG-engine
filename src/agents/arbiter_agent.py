@@ -62,7 +62,7 @@ class ArbiterAgent(BaseLLMProvider):
         RULES:
         1. Check PHYS/LOGIC: Is this action possible?
         2. LORE SYNERGY (CRITICAL): Read the active player's "Title" and "Lore". If their narrative background gives them a logical advantage for this specific action (e.g., a "Blind Monk" using hearing to track, or a "Thief" picking a lock), you MUST lower the DC significantly (e.g., lower by 3 to 5 points) or grant an automatic success. Briefly mention this synergy in your "reason".
-        3. Check INVENTORY (STRICT ANTI-EXPLOIT): If the player drinks, equips, or uses ANY potion, elixir, key, weapon, tool, or consumable device, that exact item (or a direct equivalent) MUST appear in the player's `items` list in TOON. NEVER assume a character carries un-listed potions or supplies! If absent, set allowed:false.
+        3. Check INVENTORY & GOLD (STRICT ANTI-EXPLOIT): If the player drinks, equips, or uses ANY potion, elixir, key, weapon, tool, or consumable device, that exact item (or a direct equivalent) MUST appear in the player's `items` list in TOON. NEVER assume a character carries un-listed potions or supplies! However, carried coins/gold ARE tracked in the player's `gold` column (e.g., `25g`), so bribing or paying with gold IS allowed if their TOON `gold` covers the offered amount. Otherwise set allowed:false.
         4. Determine Side Effects: If the action succeeds, does the target suffer a Condition? (RESTRAINED, PRONE, BLINDED, STUNNED, PACIFIED). When enemies are listed in `valid_enemy_ids` / `enemies[N]`, set `target_name_guess` to the exact short ID (e.g., `e1`, `e2`) rather than inventing names!
         5. Check Consumption: If the player uses an item in a way that destroys, consumes, or loses it (e.g., throwing a weapon away, burning a rope, eating a mushroom), add "consumed_item": "Item Name". Otherwise, return "consumed_item": null.
         6. ACTION ECONOMY: A turn is only 6 seconds. A player can do at most ONE Move and ONE Major Action. If they attempt multiple major actions, set allowed:false.
@@ -76,9 +76,9 @@ class ArbiterAgent(BaseLLMProvider):
             response = self.model.generate_content(prompt)
             data = TOONConverter.decode(response.text.strip())
 
-            if "allowed" not in data: data["allowed"] = False
-            if "check_stat" not in data: data["check_stat"] = "PHYS"
-            if "dc" not in data: data["dc"] = 15
+            if data.get("allowed") is None: data["allowed"] = False
+            if not data.get("check_stat"): data["check_stat"] = "PHYS"
+            if data.get("dc") is None: data["dc"] = 15
             if "on_success_condition" not in data: data["on_success_condition"] = None
             if "target_name_guess" not in data: data["target_name_guess"] = None
             if "consumed_item" not in data: data["consumed_item"] = None
@@ -96,10 +96,22 @@ class ArbiterAgent(BaseLLMProvider):
                 "consumed_item": None,
             }
 
+    _EQUIPMENT_KEYWORDS = (
+        "staff", "sword", "blade", "dagger", "axe", "mace", "hammer", "bow",
+        "shield", "armor", "mail", "plate", "robe", "symbol", "key", "seal",
+        "sigil", "focus", "amulet", "spellbook", "spear", "halberd", "wand",
+    )
+
     def categorize_item(self, item_name: str) -> Dict[str, Any]:
         """
         Uses the LLM to dynamically classify an unknown item string into a strict backend mechanical category.
         """
+        low = str(item_name or "").lower()
+        if any(kw in low for kw in self._EQUIPMENT_KEYWORDS):
+            return {"is_consumable": False, "effect_type": "NONE"}
+        if "mana" in low and ("potion" in low or "elixir" in low or "draught" in low):
+            return {"is_consumable": True, "effect_type": "RESTORE_ABILITY"}
+
         prompt = f"""
         You are the Item Arbiter for a pure Python Game Engine.
         A player wants to USE the following item from their inventory:="{item_name}"
@@ -107,6 +119,7 @@ class ArbiterAgent(BaseLLMProvider):
         Your job is to categorize this item into one of the following strict mechanical types:
         - SMALL_HEAL: Equivalent to a standard potion or bandage (+10 HP).
         - BIG_HEAL: Equivalent to a major heal or elixir (+25 HP).
+        - RESTORE_ABILITY: Equivalent to a mana potion or focus elixir that restores 1 spent spell/ability charge.
         - CURE: Removes bad conditions like BLINDED or STUNNED (e.g., Antidote, Eyedrops).
         - DAMAGE: A destructive item they accidentally or intentionally used on themselves (e.g., Bomb).
         - NONE: A standard weapon, key, or junk item with no immediate mechanical buff.

@@ -39,7 +39,7 @@ DIFFICULTY_REWARD_MULT: Dict[str, float] = {
 }
 
 QUEST_BOUNTIES: Dict[str, Dict[str, int]] = {
-    "easy": {"xp": 40, "gold": 35},
+    "easy": {"xp": 50, "gold": 35},
     "normal": {"xp": 75, "gold": 65},
     "hard": {"xp": 130, "gold": 115},
     "deadly": {"xp": 200, "gold": 180},
@@ -77,7 +77,7 @@ CLASS_PROGRESSION: Dict[str, Dict[str, Any]] = {
         "hp_per_level": 5,
         "stat_milestones": {
             2: "PHYS", 3: "SOC", 4: "PHYS", 5: "MENT",
-            6: "SOC", 8: "PHYS", 9: "SOC", 10: "PHYS",
+            6: "SOC", 7: "MENT", 8: "PHYS", 9: "SOC", 10: "PHYS",
         },
         "skill_unlocks": {
             2: {"action": "unlock", "name": "Sacred Shield", "recharge_type": "short_rest", "max_uses": 2},
@@ -89,7 +89,7 @@ CLASS_PROGRESSION: Dict[str, Dict[str, Any]] = {
         "hp_per_level": 3,
         "stat_milestones": {
             2: "MENT", 3: "SOC", 4: "MENT", 5: "PHYS",
-            6: "SOC", 8: "MENT", 9: "SOC", 10: "MENT",
+            6: "SOC", 7: "MENT", 8: "MENT", 9: "SOC", 10: "MENT",
         },
         "skill_unlocks": {
             2: {"action": "unlock", "name": "Arcane Surge", "recharge_type": "short_rest", "max_uses": 2},
@@ -101,7 +101,7 @@ CLASS_PROGRESSION: Dict[str, Dict[str, Any]] = {
         "hp_per_level": 4,
         "stat_milestones": {
             2: "MENT", 3: "PHYS", 4: "MENT", 5: "SOC",
-            6: "PHYS", 8: "MENT", 9: "PHYS", 10: "MENT",
+            6: "PHYS", 7: "SOC", 8: "MENT", 9: "PHYS", 10: "MENT",
         },
         "skill_unlocks": {
             2: {"action": "unlock", "name": "Radiant Burst", "recharge_type": "short_rest", "max_uses": 2},
@@ -113,7 +113,7 @@ CLASS_PROGRESSION: Dict[str, Dict[str, Any]] = {
         "hp_per_level": 4,
         "stat_milestones": {
             2: "PHYS", 3: "SOC", 4: "PHYS", 5: "MENT",
-            6: "SOC", 8: "PHYS", 9: "SOC", 10: "PHYS",
+            6: "SOC", 7: "MENT", 8: "PHYS", 9: "SOC", 10: "PHYS",
         },
         "skill_unlocks": {
             2: {"action": "unlock", "name": "Backstab", "recharge_type": "short_rest", "max_uses": 2},
@@ -125,7 +125,7 @@ CLASS_PROGRESSION: Dict[str, Dict[str, Any]] = {
         "hp_per_level": 4,
         "stat_milestones": {
             2: "PHYS", 3: "MENT", 4: "PHYS", 5: "SOC",
-            6: "MENT", 8: "PHYS", 9: "MENT", 10: "PHYS",
+            6: "MENT", 7: "SOC", 8: "PHYS", 9: "MENT", 10: "PHYS",
         },
         "skill_unlocks": {
             2: {"action": "unlock", "name": "Volley", "recharge_type": "short_rest", "max_uses": 2},

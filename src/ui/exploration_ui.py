@@ -5,7 +5,7 @@ Adventurer's Journal, and contextual Help cards.
 from typing import List, Optional, Any, Dict
 from src.models.character import Character, Condition, Stat
 from src.logic.progression import xp_for_next_level
-from src.logic.merchant import is_upgrade_owned, list_sellable_items
+from src.logic.merchant import get_effective_price, is_upgrade_owned, list_sellable_items
 from src.ui.theme import c, diff_badge, hp_bar, pad_right, panel, wrap_lines
 
 
@@ -47,7 +47,7 @@ def _format_party_line(p: Character) -> str:
     elif p.max_hp > 0 and p.hp <= p.max_hp * 0.25:
         status_icon = "🩸"
     elif p.max_hp > 0 and p.hp <= p.max_hp * 0.5:
-        status_icon = "⚠️"
+        status_icon = "🟠"
     else:
         status_icon = "💚"
 
@@ -127,8 +127,12 @@ def render_exploration_dashboard(
     if quest_data and isinstance(quest_data.get("nodes"), dict):
         threats = [n for n in quest_data["nodes"].values() if n.get("event_type") in ("combat", "boss")]
         cleared_t = sum(1 for n in threats if n.get("cleared", False))
+        rests_left = quest_data.get("short_rests_remaining", 2)
+        parts = []
         if threats:
-            prog_str = f"  |  Cleared: {cleared_t}/{len(threats)}"
+            parts.append(f"Cleared: {cleared_t}/{len(threats)}")
+        parts.append(f"⛺ Rests: {rests_left}/2")
+        prog_str = "  |  " + "  |  ".join(parts)
 
     time_str = _format_time(global_state)
     lines.append(f"🧭 {c(node_name, 'white', 'bold')}   {c(badge_txt, badge_tone, 'bold')}")
@@ -165,7 +169,7 @@ def render_exploration_dashboard(
     lines.append("---")
     lines.append(
         c("Actions:", "gold")
-        + " [1..N] Move | MAP | LOOK | REST | STATUS | INV | JOURNAL | HELP | QUIT"
+        + " [1..N] Move | MAP | LOOK | USE | REST | STATUS | INV | JOURNAL | HELP | QUIT"
     )
 
     print()
@@ -313,6 +317,7 @@ def render_merchant_shop(
         c("🧪 CONSUMABLES & SUPPLIES", "cyan", "bold"),
     ]
     in_upgrades = False
+    has_trade_in = False
     for idx, item in enumerate(catalog, 1):
         if item.get("category") == "upgrade" and not in_upgrades:
             in_upgrades = True
@@ -321,20 +326,28 @@ def render_merchant_shop(
 
         owned = is_upgrade_owned(player, item, global_state=global_state)
         min_lvl = int(item.get("min_level", 1))
-        price = int(item["price"])
+        base_price = int(item["price"])
+        price = get_effective_price(player, item, global_state=global_state)
+        discounted = price < base_price
+        if discounted and not owned:
+            has_trade_in = True
+        price_lbl = f"{price}g*" if (discounted and not owned) else f"{price}g"
         if owned:
             cost_tag = c("✅ OWNED", "emerald", "bold")
         elif lvl < min_lvl:
-            cost_tag = c(f"🔒 Lv.{min_lvl} ({price}g)", "amber")
+            cost_tag = c(f"🔒 Lv.{min_lvl} ({price_lbl})", "amber")
         elif gold >= price:
-            cost_tag = c(f"🪙 {price}g", "emerald", "bold")
+            cost_tag = c(f"🪙 {price_lbl}", "emerald", "bold")
         else:
-            cost_tag = c(f"🪙 {price}g", "crimson")
+            cost_tag = c(f"🪙 {price_lbl}", "crimson")
 
         num_tag = c(f"[{idx:>2}]", "gold", "bold")
         name_col = pad_right(c(item["name"], "white", "bold"), 30)
-        price_col = pad_right(cost_tag, 15)
+        price_col = pad_right(cost_tag, 16)
         lines.append(f"  {num_tag} {name_col} {price_col} {c(item['effect_summary'], 'slate')}")
+
+    if has_trade_in:
+        lines.append(c("  * Trade-in credit applied from your owned Tier-1 upgrade.", "cyan"))
 
     lines.append("---")
     lines.append(
@@ -478,11 +491,11 @@ def render_help(mode: str = "exploration") -> None:
     else:
         title = "🧭 EXPLORATION HELP"
         lines = [
-            f"{c('Move Fast:', 'gold')}  Type exit number [1], [2], exit name, or \"go forward\" / \"go back\"",
+            f"{c('Move Fast:', 'gold')}  Type exit number [1], [2], exit name, or \"go forward\" / \"back\"",
             f"{c('Map:', 'gold')}        \"map\" -> View Fog-of-War map of explored chambers & locked doors",
             f"{c('Puzzles:', 'gold')}    Describe how your hero tackles the obstacle creatively!",
-            f"{c('Look/Rest:', 'gold')}  \"look\" (free hint) · \"rest\" (Short Rest in SAFE rooms only, +1h)",
-            f"{c('Codex/UI:', 'gold')}   \"status\" | \"inventory\" | \"journal\" (clues!) | \"hub\" (at Entrance) | \"quit\"",
+            f"{c('Use/Rest:', 'gold')}   \"use <potion>\" · \"rest\" (50% HP + Short Rest skills, 2/delve, +1h)",
+            f"{c('Look/UI:', 'gold')}    \"look [target]\" | \"status\" | \"inventory\" | \"journal\" | \"hub\" | \"quit\"",
         ]
     print()
     print(panel(title, lines, width=72, tone="cyan"))

@@ -49,41 +49,41 @@ class TestEnemyFactoryScaling(unittest.TestCase):
     def test_minion_hp_scales_with_player(self):
         player = _make_player(max_hp=20)
         enemy = EnemyFactory.create("minion", player, "Test Rat")
-        # minion hp_mult = 0.4 → 20*0.4 = 8, above MIN_ENEMY_HP(6)
-        self.assertEqual(enemy.max_hp, 8)
-        self.assertEqual(enemy.hp, 8)
+        # minion hp_mult = 0.35 -> 20*0.35 = 7, above MIN_ENEMY_HP(6)
+        self.assertEqual(enemy.max_hp, 7)
+        self.assertEqual(enemy.hp, 7)
 
     def test_brute_hp_scales_with_player(self):
         player = _make_player(max_hp=20)
         enemy = EnemyFactory.create("brute", player, "Test Ogre")
-        # brute hp_mult = 1.2 → 20*1.2 = 24
-        self.assertEqual(enemy.max_hp, 24)
+        # brute hp_mult = 1.05 -> 20*1.05 = 21
+        self.assertEqual(enemy.max_hp, 21)
 
     def test_boss_hp_scales_with_player(self):
         player = _make_player(max_hp=20)
         enemy = EnemyFactory.create("boss", player, "Test Dragon")
-        # boss hp_mult = 2.5 → 20*2.5 = 50
-        self.assertEqual(enemy.max_hp, 50)
+        # boss hp_mult = 1.65 -> 20*1.65 = 33
+        self.assertEqual(enemy.max_hp, 33)
 
     def test_skirmisher_hp_scales_with_player(self):
         player = _make_player(max_hp=20)
         enemy = EnemyFactory.create("skirmisher", player, "Test Scout")
-        # skirmisher hp_mult = 0.7 → 20*0.7 = 14
-        self.assertEqual(enemy.max_hp, 14)
+        # skirmisher hp_mult = 0.65 -> 20*0.65 = 13
+        self.assertEqual(enemy.max_hp, 13)
 
     def test_hp_minimum_enforced(self):
         """Even with very low player HP, enemies should have at least MIN_ENEMY_HP."""
         player = _make_player(max_hp=5)
         enemy = EnemyFactory.create("minion", player, "Tiny Rat")
-        # 5*0.4 = 2, but minimum is 6
+        # 5*0.35 = 1.75, clamped to MIN_ENEMY_HP (6)
         self.assertEqual(enemy.max_hp, MIN_ENEMY_HP)
 
     def test_scaling_with_high_hp_player(self):
-        """At high player HP, enemies scale proportionally."""
+        """At high player HP, damped solo scaling softens enemy HP inflation."""
         player = _make_player(max_hp=50)
         enemy = EnemyFactory.create("brute", player, "Mega Brute")
-        # 50*1.2 = 60
-        self.assertEqual(enemy.max_hp, 60)
+        # effective_hp = 20 + 30*0.45 = 33.5 -> round(33.5 * 1.05) = 35
+        self.assertEqual(enemy.max_hp, 35)
 
 
 class TestEnemyFactoryOutput(unittest.TestCase):

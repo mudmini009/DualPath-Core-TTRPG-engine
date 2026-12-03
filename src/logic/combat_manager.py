@@ -30,7 +30,7 @@ class InitiativeQueue:
         
         # Build pure queue and position on first conscious / non-pacified actor
         self.queue = [char for char, _ in initiatives]
-        self.current_index = 0
+        self.current_index = -1
         for idx, char in enumerate(self.queue):
             if char.condition not in [Condition.DEAD, Condition.UNCONSCIOUS, Condition.PACIFIED]:
                 self.current_index = idx
@@ -44,7 +44,7 @@ class InitiativeQueue:
 
     def get_current_actor(self) -> Optional[Character]:
         """Returns the character whose turn it currently is."""
-        if not self.queue:
+        if not self.queue or self.current_index < 0 or self.current_index >= len(self.queue):
             return None
             
         return self.queue[self.current_index]

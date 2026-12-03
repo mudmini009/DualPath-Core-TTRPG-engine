@@ -12,43 +12,48 @@ class TOONConverter:
     """
     
     @staticmethod
+    def _clean_field(val: Any) -> str:
+        """Sanitizes field values so commas, pipes, and newlines never corrupt TOON rows."""
+        return str(val or "").replace(",", ";").replace("|", "/").replace("\n", " ").strip()
+
+    @staticmethod
     def convert(players: List[Character], enemies: List[Character], global_state: Dict[str, Any] = None) -> str:
         toon_output = []
-        
+        clean = TOONConverter._clean_field
+
         # --- 0. CONVERT GLOBAL STATE ---
         # TOON Format: world{day,hour,phase,turn,combat}:
         if global_state:
             time_data = global_state.get("time", {})
             header = "world{day,hour,phase,turn,combat}:"
-            line = f"  {time_data.get('day', 1)},{time_data.get('hour', 8)},{time_data.get('phase', 'Morning')},{global_state.get('turn_counter', 0)},{global_state.get('is_in_combat', True)}"
+            line = f"  {time_data.get('day', 1)},{time_data.get('hour', 8)},{clean(time_data.get('phase', 'Morning'))},{global_state.get('turn_counter', 0)},{global_state.get('is_in_combat', True)}"
             toon_output.extend([header, line, ""])
-        # TOON Format: players[N]{id,name,role,hp,zone,phys,ment,soc,title,lore,items}:
+        # TOON Format: players[N]{id,name,role,hp,zone,phys,ment,soc,gold,title,abilities,items}:
         if players:
-            # Header with Length [N] and Fields {x,y,z}
-            header = f"players[{len(players)}]{{id,name,role,hp,zone,phys,ment,soc,title,abilities,items}}:"
+            header = f"players[{len(players)}]{{id,name,role,hp,zone,phys,ment,soc,gold,title,abilities,items}}:"
             toon_output.append(header)
-            
+
             for p in players:
-                # Inventory: Flatten list to [Item|Item] string
-                items = f"[{'|'.join(p.inventory)}]" if p.inventory else "[]"
-                
+                clean_inv = [clean(it) for it in (p.inventory or [])]
+                items = f"[{'|'.join(clean_inv)}]" if clean_inv else "[]"
+
                 # Stats: Force sign formatting (+3, -1)
                 phys = f"{p.stats.get(Stat.PHYS, 0):+d}"
                 ment = f"{p.stats.get(Stat.MENT, 0):+d}"
-                soc =  f"{p.stats.get(Stat.SOC, 0):+d}"
-                
-                # Clean narrative fields to prevent CSV breakage
-                clean_title = p.title.replace(',', ';') if p.title else "None"
-                
-                # Abilities: [Name(Current/Max)|...]
-                abs_list = [f"{a.name}({a.current_uses}/{a.max_uses})" for a in p.abilities]
+                soc = f"{p.stats.get(Stat.SOC, 0):+d}"
+                gold_str = f"{max(0, int(getattr(p, 'gold', 0)))}g"
+
+                clean_name = clean(p.name)
+                clean_role = clean(p.role)
+                clean_title = clean(p.title) if p.title else "None"
+
+                abs_list = [f"{clean(a.name)}({a.current_uses}/{a.max_uses})" for a in p.abilities]
                 abilities_str = f"[{'|'.join(abs_list)}]" if abs_list else "[]"
-                
-                # CSV-style Row
-                line = f"  {p.id},{p.name},{p.role},{p.hp}/{p.max_hp},{p.zone.name},{phys},{ment},{soc},{clean_title},{abilities_str},{items}"
+
+                line = f"  {p.id},{clean_name},{clean_role},{p.hp}/{p.max_hp},{p.zone.name},{phys},{ment},{soc},{gold_str},{clean_title},{abilities_str},{items}"
                 toon_output.append(line)
-            
-            toon_output.append("") # Spacer
+
+            toon_output.append("")  # Spacer
 
         # --- 2. CONVERT ENEMIES ---
         # TOON Format: enemies[N]{id,name,hp,zone,condition}:
@@ -111,10 +116,11 @@ class TOONConverter:
     @staticmethod
     def convert_merchant_context(player: Character, event_type: str, item_name: str = "") -> str:
         """Compact TOON snapshot for Hub Quartermaster voice flavor (zero prices leaked)."""
+        clean = TOONConverter._clean_field
         header = "hero{name,role,lvl,gold,hp}:"
-        row = f"  {player.name},{player.role},{getattr(player, 'level', 1)},{getattr(player, 'gold', 0)},{player.hp}/{player.max_hp}"
-        clean_item = str(item_name or "").replace("|", "/").replace("\n", " ").strip()
-        event_line = f"shop_event: {event_type}" + (f"|item:{clean_item}" if clean_item else "")
+        row = f"  {clean(player.name)},{clean(player.role)},{getattr(player, 'level', 1)},{getattr(player, 'gold', 0)},{player.hp}/{player.max_hp}"
+        clean_item = clean(item_name)
+        event_line = f"shop_event: {clean(event_type)}" + (f"|item:{clean_item}" if clean_item else "")
         return "\n".join([header, row, event_line])
 
     @staticmethod
@@ -155,8 +161,10 @@ class TOONConverter:
                 result[key] = False
                 continue
                 
-            # Handle Integers including negative values (e.g. dc: 15, bonus: -2)
-            if val.isdigit() or (val.startswith("-") and len(val) > 1 and val[1:].isdigit()):
+            # Handle Integers including negative values (ASCII digits only — rejects Unicode superscripts like '²')
+            if (val.isascii() and val.isdigit()) or (
+                val.startswith("-") and len(val) > 1 and val[1:].isascii() and val[1:].isdigit()
+            ):
                 result[key] = int(val)
                 continue
                 

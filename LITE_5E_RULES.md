@@ -88,8 +88,8 @@ On your turn, you may take **1 Action + 1 Move**, and you may **choose the order
 We do not use battle grids; instead, space is divided into **Zones**:
 
 - **Same Zone (NEAR):** Allows for both Melee and Ranged attacks.
-- **Adjacent Zone (MID):** Allows for Ranged attacks, but Melee attacks fail.
-- **Far Zone (FAR):** Allows for Ranged attacks, but incurs **Disadvantage** (The system rolls two d20s and takes the **lowest result**) because the target is 2 zones away (e.g., Near to Far).
+- **Adjacent Zone (MID):** Allows for Ranged attacks; attacking with **Melee** automatically advances 1 zone into range if you haven't moved yet this turn.
+- **Far Zone (FAR):** Allows for Ranged attacks, but incurs **Disadvantage** (The system rolls two d20s and takes the **lowest result**) because the target is 2 zones away (e.g., Near to Far). Attempting Melee from 2 zones away fails cleanly **without** wasting your turn action.
 
 Players may Move exactly 1 Zone per turn as their Move action.
 
@@ -157,8 +157,9 @@ To flee from combat, a player must declare their intent to escape (e.g., "I run 
 
 Throughout the adventure, characters will acquire and use items. Our system enforces specific rules for **Consumable Items**:
 
-- **Fixed Mechanical Usage (Path A):** If you explicitly command the use of a standard RPG item (e.g., "I drink my Potion" or "I read the Scroll"), the system checks against hardcoded keywords (potion, scroll, ration, food, bomb). If matched, that item is automatically consumed and removed from your inventory array.
-- **Creative Improvised Usage (Path B):** If you narratively repurpose an item (e.g., "I use my rope to light a fire for illumination" or "I smash my empty glass bottle against the wall to cause a distraction"), the AI (Arbiter) evaluates if the narrative action causes the item to be **lost, consumed, or destroyed**. If the Arbiter determines it was consumed, the item is removed from your inventory.
+- **Fixed Mechanical Usage (Path A & Exploration `USE`):** Commands like `"drink healing potion"`, `"use mana potion"`, `"use antidote vial"`, or `"throw bomb at e2"` resolve deterministically against your inventory (`Healing Potion` `+10 HP`, `Greater Healing Potion` `+25 HP`, `Mana Potion` `+1` spent ability/spell charge, `Antidote Vial` cures debuffs, `Alchemist Firebomb` `15` AoE fire dmg). Potions refuse to waste charges when you are already at full HP or full ability charges.
+- **Creative Improvised Usage (Path B):** If you narratively repurpose an item or offer gold (tracked in TOON via `gold`) during combat, the AI Arbiter evaluates whether it succeeds and if any item is **consumed**.
+- **Starter Gear & Upgrades:** Starter weapons/armor (e.g., `Longsword`, `Chainmail`, `Arcane Staff`) cannot be sold at the Quartermaster, while trading up from Tier-1 to Tier-2 upgrades receives full Tier-1 gold trade-in credit.
 
 *Note: You cannot use or interact with items that do not currently exist within your inventory array.*
 
@@ -168,27 +169,27 @@ Throughout the adventure, characters will acquire and use items. Our system enfo
 
 Our streamlined system simplifies resting and sleeping to prioritize smooth pacing:
 
-### Short Rest (Resting/Sleeping/Camping)
-- **Duration:** 1 Hour (Must be done in a safe location)
-- **Effect:** **Automatically and completely restores all Hit Points (HP) to maximum**, and refreshes limited-use abilities (e.g., Second Wind).
-- **No Dice Rolls:** Resting is a guaranteed full recovery; no dice rolls or skill checks are required to regain health.
+### Short Rest (Dungeon Safe Rooms — Camp Supplies)
+- **Duration & Limit:** **1 Hour**, usable only in cleared or safe rooms (capped at **2 Short Rests per dungeon delve**).
+- **Effect:** Restores **50% of Max HP**, clears non-dead debuffs/unconsciousness, and refreshes **Short Rest** abilities (e.g., `Second Wind`, `Power Strike`, `Arcane Surge`).
 
-### Long Rest
-- **Duration:** 8 Hours (Must be done in a safe location)
-- **Effect:** Completely restores all HP, Spells, and all limited-use abilities to maximum.
+### Long Rest (Adventurer's Guildhall)
+- **Duration:** **8 Hours** in the safe Guildhall Hub.
+- **Effect:** Completely restores **100% Max HP**, clears temporary conditions, and refreshes **all** Short Rest and Long Rest abilities (including `Spells`, `Smite`, `Meteor Shard`).
 
 ---
 
 ## Conditions
 
-- **Unconscious:** 0 HP; unable to perform any actions.
-- **Stunned:** Forfeits their turn entirely in the Initiative Queue for that round.
-- **Restrained:** All d20 rolls utilizing the PHYS stat suffer Disadvantage.
-- **Dead:** Removed from the game unless resurrected.
+- **Unconscious:** `0 HP`; unable to act until rallied (Last Stand), healed, or rescued.
+- **Stunned:** Forfeits 1 turn in the Initiative Queue, then recovers automatically (`NORMAL`).
+- **Prone / Blinded:** Lasts 1 full turn before clearing at the end of the affected combatant's turn (standing up / `MOVE` also clears `Prone` early); grants attackers `+5` Advantage while active (`Blinded` attackers also suffer `-5`).
+- **Restrained:** All d20 rolls suffer Disadvantage (`-5`).
+- **Dead:** Permanently fallen unless resurrected (skipped by rests and Last Stand).
 
 ---
 
 ## Leveling Up & Progression
 
-- **XP Thresholds (`Lv.1–10`):** Defeating enemies, solving exploration puzzles, and completing quests awards deterministic XP and gold.
-- **Level-Up Gains:** Each level grants class-based **Max HP (`+3` to `+5`)**, restores full HP and ability charges, awards milestone stat increases (`+1 PHYS/MENT/SOC`), and unlocks or upgrades class skills (`Lv.2`, `Lv.3`, `Lv.5`).
+- **XP Thresholds (`Lv.1–10`):** Defeating enemies, solving exploration puzzles, and completing quests (`Easy` `+50 XP / +35g`, `Normal` `+75 XP / +65g`, `Hard` `+130 XP / +115g`, `Deadly` `+200 XP / +180g`) awards deterministic XP and gold.
+- **Level-Up Gains:** Each level grants class-based **Max HP (`+3` to `+5`)**, restores full HP and ability charges, awards milestone stat increases across all 6 classes (`Lv.2–10`, `+1 PHYS/MENT/SOC`), and unlocks or upgrades class skills (`Lv.2`, `Lv.3`, `Lv.5`).

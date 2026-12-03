@@ -98,15 +98,24 @@ def test_multi_enemy_melee_zone_targeting_and_initiative_queue():
     e1 = EnemyFactory.create("minion", player, enemy_name="Ash Goblin", enemy_index=1, zone=Zone.FAR)
     e2 = EnemyFactory.create("minion", player, enemy_name="Ash Goblin 2", enemy_index=2, zone=Zone.NEAR)
 
-    # Melee attack vs FAR e1 fails out-of-range; NEAR e2 succeeds
+    # Melee attack vs FAR e1 preserves turn (no wasted action); NEAR e2 succeeds
     with patch("src.logic.rules_engine.roll", return_value={"rolls": [18], "total": 22, "is_critical": False}):
         ok_far, msg_far = execute_fixed_action(
             "ATTACK", {"command": "ATTACK", "target": "e1", "attack_type": "melee"}, player, [e1, e2], lambda *a: None
         )
-        assert ok_far is True
+        assert ok_far is False
+        assert player.has_acted is False
         assert "out of melee range" in msg_far.lower()
         assert e1.hp == e1.max_hp
 
+        # Auto-advances 1 zone when attacking adjacent MID enemy
+        e_mid = EnemyFactory.create("minion", player, enemy_name="Mid Goblin", enemy_index=3, zone=Zone.MID)
+        ok_mid, _ = execute_fixed_action(
+            "ATTACK", {"command": "ATTACK", "target": "e3", "attack_type": "melee"}, player, [e1, e2, e_mid], lambda *a: None
+        )
+        assert ok_mid is True and player.zone == Zone.MID and player.has_moved is True
+
+        player.zone = Zone.NEAR
         player.reset_turn()
         ok_near, _ = execute_fixed_action(
             "ATTACK", {"command": "ATTACK", "target": "goblin 2", "attack_type": "melee"}, player, [e1, e2], lambda *a: None

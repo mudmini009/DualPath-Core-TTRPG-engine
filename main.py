@@ -8,6 +8,7 @@ sys.path.append(os.getcwd())
 
 from src.engine.game_loop import start_combat_loop, start_hub_loop, resume_from_save
 from src.engine.startup import run_startup, ACTIVE_FILE
+from src.models.character import Condition, Zone
 from src.services.data_manager import DataManager
 from src.ui.theme import c, clear_screen, panel
 
@@ -73,6 +74,25 @@ def main():
             # Quick Battle: bypass Hub, drop directly into combat (dev shortcut)
             print(f"\n  {c('🔥 [QUICK BATTLE] Launching direct combat...', 'amber', 'bold')}")
             result = start_combat_loop(data_path=ACTIVE_FILE)
+            if result == "DEFEAT":
+                # Recover save state so choosing 'Continue' later never resumes at 0 HP / UNCONSCIOUS
+                try:
+                    qb_dm = DataManager(ACTIVE_FILE)
+                    qb_party, _, qb_cm, qb_sm, qb_gs = qb_dm.load_game()
+                    if qb_party:
+                        for p in qb_party:
+                            p.hp = max(1, int(p.max_hp) // 2)
+                            p.condition = Condition.NORMAL
+                            p.zone = Zone.NEAR
+                            p.used_last_stand = False
+                            p.reset_turn()
+                        qb_gs["current_phase"] = "HUB"
+                        qb_gs["current_quest_id"] = "hub"
+                        qb_gs["current_node_id"] = "hub_main"
+                        qb_gs["is_in_combat"] = False
+                        qb_dm.save_game(qb_party, [], combat_memory=qb_cm, story_memory=qb_sm, global_state=qb_gs)
+                except Exception:
+                    pass
         elif mode == "continue":
             # Resume exact saved phase (HUB / EXPLORATION / COMBAT)
             result = resume_from_save(data_path=ACTIVE_FILE)

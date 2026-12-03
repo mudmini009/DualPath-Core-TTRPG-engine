@@ -116,10 +116,12 @@ class LLMService:
         self, node: dict, world_lore: str = "", quest_data: dict = None,
         story_memory=None, active_clues: Optional[List[str]] = None,
         global_state: Optional[Dict[str, Any]] = None,
+        focus_target: str = "",
     ) -> str:
         return self._narrator.narrate_exploration_look(
             node, world_lore, quest_data=quest_data,
-            story_memory=story_memory, active_clues=active_clues, global_state=global_state,
+            story_memory=story_memory, active_clues=active_clues,
+            global_state=global_state, focus_target=focus_target,
         )
 
     def narrate_encounter_start(

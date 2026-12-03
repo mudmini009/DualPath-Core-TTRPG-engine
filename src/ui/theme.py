@@ -142,16 +142,21 @@ def panel(
     subtitle: str = "",
 ) -> str:
     """Builds a framed Unicode box with accurate ANSI/emoji width alignment."""
-    inner = max(width, max((visible_len(l) for l in lines), default=0) + 4)
+    lines_list = list(lines)
     title_str = f" {title} " if title else ""
     sub_str = f" ({subtitle}) " if subtitle else ""
     header_label = title_str + sub_str
+    inner = max(
+        width,
+        max((visible_len(l) for l in lines_list), default=0) + 4,
+        visible_len(header_label) + 4,
+    )
     top_fill = max(2, inner - visible_len(header_label) - 1)
     top = c("╭─", tone) + c(title_str, tone, "bold") + c(sub_str, "slate") + c("─" * top_fill + "╮", tone)
     bottom = c("╰" + "─" * inner + "╯", tone)
 
     body_lines: List[str] = []
-    for raw in lines:
+    for raw in lines_list:
         if raw == "---":
             body_lines.append(c("├" + "─" * inner + "┤", tone))
             continue
@@ -165,7 +170,7 @@ def dm_speech(text: str, label: str = "DUNGEON MASTER", width: int = 68) -> None
     """Renders DM prose cleanly word-wrapped inside an atmospheric story quote block."""
     wrapped = wrap_lines(text, width=width - 4)
     print()
-    print(c(f"  ╔═ 🎭 {label} ", "amber", "bold") + c("═" * max(8, width - len(label) - 9), "amber"))
+    print(c(f"  ╔═ 🎭 {label} ", "amber", "bold") + c("═" * max(8, width - visible_len(label) - 9), "amber"))
     for line in wrapped:
         print(c("  ║ ", "amber") + c(line, "white"))
     print(c("  ╚" + "═" * (width - 2), "amber"))

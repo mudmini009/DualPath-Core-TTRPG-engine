@@ -102,7 +102,7 @@ def character_creation_menu() -> tuple[str, str]:
         
         while True:
             choice = input(f"  {c(f'Choose your class (1-{len(files)}):', 'gold')} ").strip()
-            if choice.isdigit() and 1 <= int(choice) <= len(files):
+            if choice.isascii() and choice.isdigit() and 1 <= int(choice) <= len(files):
                 selected_file = files[int(choice)-1]
                 return ('premade', selected_file)
             print(f"  {c('⚠️ Invalid choice. Try again.', 'amber')}")
@@ -132,7 +132,7 @@ def world_lore_menu() -> tuple[str, str]:
             
             while True:
                 subchoice = input(f"  {c(f'Choose lore (1-{len(files)}):', 'violet')} ").strip()
-                if subchoice.isdigit() and 1 <= int(subchoice) <= len(files):
+                if subchoice.isascii() and subchoice.isdigit() and 1 <= int(subchoice) <= len(files):
                     selected_file = files[int(subchoice)-1]
                     return ('file', selected_file)
                 print(f"  {c('⚠️ Invalid choice. Try again.', 'amber')}")

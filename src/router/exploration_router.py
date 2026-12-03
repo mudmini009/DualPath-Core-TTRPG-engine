@@ -83,6 +83,11 @@ _MERCHANT_KEYWORDS = re.compile(
     r"\b(shop|merchant|store|quartermaster|vendor|market|blacksmith|buy|sell|trade)\b",
     re.IGNORECASE
 )
+_USE_KEYWORDS = re.compile(
+    r"\b(use|drink|quaff|consume|eat|apply)\b",
+    re.IGNORECASE
+)
+_BACK_KEYWORDS = re.compile(r"^(?:go\s+back|back|retreat|return)\b", re.IGNORECASE)
 _QUIT_WORDS = {"quit", "exit game", "q", "quit game"}
 
 
@@ -100,6 +105,9 @@ def classify_exploration_intent(user_input: str) -> dict:
 
     if lower in _QUIT_WORDS:
         return {"type": "QUIT", "raw_target": ""}
+
+    if _BACK_KEYWORDS.match(text):
+        return {"type": "MOVE", "raw_target": "back"}
 
     # MOVE — extract the target after the verb (skip questions like "can i move...?")
     is_question = "?" in text
@@ -120,6 +128,12 @@ def classify_exploration_intent(user_input: str) -> dict:
 
     if _MERCHANT_KEYWORDS.search(text):
         return {"type": "MERCHANT", "raw_target": ""}
+
+    if _USE_KEYWORDS.search(text):
+        use_match = _USE_KEYWORDS.search(text)
+        item_txt = text[use_match.end():].strip()
+        item_txt = re.sub(r"^(a|an|the|my|some)\s+", "", item_txt, flags=re.IGNORECASE).strip()
+        return {"type": "USE", "raw_target": item_txt}
 
     if _LOOK_KEYWORDS.search(text):
         # Check if looking at something specific
@@ -183,6 +197,7 @@ Your ONLY job is to understand the player's true intent and output ONE structure
 VALID INTENT TYPES:
   MOVE           — player wants to travel / walk / climb / proceed / backtrack to an available exit
   LOOK           — player wants to look around, inspect something, or asks what exits/surroundings exist ("what is this?", "where is the next room?")
+  USE            — player wants to drink a potion or use a healing/support consumable from their bag (e.g. "drink healing potion", "use mana potion", "use antidote")
   REST           — player wants to rest, sleep, camp, or recover
   QUEST_BOARD    — player wants to view or pick quests on the Guild Quest Board (mainly when Type is hub)
   MERCHANT       — player wants to visit the Guild Shop / Quartermaster / Merchant to buy gear or sell loot
@@ -201,14 +216,16 @@ RULES:
 2. For MOVE: match `target` ONLY to one of the AVAILABLE EXITS listed (exact exit name).
    - If the player says only a bare generic verb ("move", "go", "walk") WITHOUT naming a room/direction when MULTIPLE exits exist, output `type:MOVE|target:` (empty target) so the game asks which exit they want!
    - If the player says "go to the next room / connected room / the exit / move forward" and there is clearly ONLY ONE non-previous exit (or only ONE available exit total), pick that exact exit name.
-   - If the player says "go back / return / backtrack" and `previous_room` is provided, set `target` to `previous_room`.
+   - If the player says "back", "retreat", "go back", or "return", output `type:MOVE|target:back`.
    - If they name a location NOT in AVAILABLE EXITS, output the named place verbatim so Python can reject it.
-3. CRITICAL PUZZLE RULE: If an ACTIVE PUZZLE OBSTACLE is listed and the player describes interacting with, forcing, inspecting, or bypassing that obstacle (rather than travelling to a named AVAILABLE EXIT), classify as PUZZLE_ATTEMPT (or LOOK if just observing), NEVER as MOVE!
-4. When the current room `type` is `hub` and the player asks about jobs, bounties, missions, or quests, classify as QUEST_BOARD.
+3. For USE: put the requested item name in `target` (e.g. `type:USE|target:Healing Potion`).
+4. CRITICAL PUZZLE RULE: If an ACTIVE PUZZLE OBSTACLE is listed and the player describes interacting with, forcing, inspecting, or bypassing that obstacle (rather than travelling to a named AVAILABLE EXIT or retreating `back` or using a potion on themselves), classify as PUZZLE_ATTEMPT (or LOOK if just observing), NEVER as MOVE!
+5. When the current room `type` is `hub` and the player asks about jobs, bounties, missions, or quests, classify as QUEST_BOARD.
 
 OUTPUT FORMAT (STRICT — 1 line, pipe-separated TOON, NO markdown):
   type:MOVE|target:Whispering Cotton Fields
   type:LOOK|target:surroundings
+  type:USE|target:Healing Potion
   type:PUZZLE_ATTEMPT|target:
   type:QUEST_BOARD|target:
   type:MERCHANT|target:
@@ -279,7 +296,7 @@ def _llm_classify_exploration(user_input: str, available_exits: List[str],
 
         # Validate: only accept known types
         valid_types = {
-            "MOVE", "LOOK", "REST", "QUEST_BOARD", "MERCHANT", "STATUS", "JOURNAL",
+            "MOVE", "LOOK", "USE", "REST", "QUEST_BOARD", "MERCHANT", "STATUS", "JOURNAL",
             "INVENTORY", "MAP", "HELP", "EXIT_HUB", "QUIT", "PUZZLE_ATTEMPT", "UNKNOWN",
         }
         if intent_type not in valid_types:
@@ -298,7 +315,12 @@ def _llm_classify_exploration(user_input: str, available_exits: List[str],
 _EXACT_SHORTCUTS = {
     "look": ("LOOK", ""),
     "l": ("LOOK", ""),
+    "search": ("LOOK", ""),
     "rest": ("REST", ""),
+    "back": ("MOVE", "back"),
+    "retreat": ("MOVE", "back"),
+    "go back": ("MOVE", "back"),
+    "return": ("MOVE", "back"),
     "status": ("STATUS", ""),
     "stats": ("STATUS", ""),
     "inventory": ("INVENTORY", ""),
@@ -348,7 +370,9 @@ def classify_exploration_intent_smart(
        is classified semantically by the LLM using TOON room state + available exits.
     3. Offline / API-failure / disabled-smart-router fallback uses keyword rules + puzzle context.
     """
-    cleaned = user_input.strip()
+    cleaned = (user_input or "").strip()
+    if not cleaned:
+        return {"type": "UNKNOWN", "raw_target": ""}
     lower = cleaned.lower()
 
     # ── Pass 1: Exact UI Command Shortcuts ONLY (no regex sentence hijacking) ──
@@ -392,6 +416,8 @@ def classify_exploration_intent_smart(
             previous_room_name=prev_name,
         )
         if llm_result is not None:
+            if llm_result["type"] == "PUZZLE_ATTEMPT" and not is_uncleared_puzzle:
+                return {"type": "UNKNOWN", "raw_target": cleaned}
             if llm_result["type"] != "UNKNOWN":
                 return llm_result
             if is_uncleared_puzzle:

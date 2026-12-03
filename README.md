@@ -77,7 +77,8 @@ Across our **90-scenario automated benchmark (360 metric evaluations)**, DUALPAT
    - Zero-dependency Unicode + ANSI TUI (`src/ui/theme.py`, `exploration_ui.py`, `dashboard.py`) provides Fog-of-War `MAP` views, numbered `[1..N]` quick-exits, a 3-zone `NEAR / MID / FAR` tactical grid, contextual `HELP` (`?`), and framed DM narration & colored setup panels.
 6. **Progression, Unlocked Class Skills, Bounties & Hub Merchant (`src/logic/progression.py`, `src/logic/merchant.py`):**
    - Pure-Python XP thresholds (`Lv.1–10`), HP/stat growth, unlocked class skills across all 6 archetypes (`Power Strike`, `Action Surge`, `Sacred Shield`, `Judgment`, `Arcane Surge`, `Meteor Shard`, `Radiant Burst`, `Sanctuary Heal`, `Divine Wrath`, `Backstab`, `Shadowstep`, `Assassinate`, `Volley`, `Hunter's Mend`, `Rain of Arrows`), encounter/puzzle/quest gold & XP payouts, and a **5-quest Guild Board** (including pre-made dungeons `sample_dungeon.json` and `crypt_of_embers.json`).
-   - **Guild Quartermaster (`SHOP` / `MERCHANT`):** All stock items, gold prices, level gates, resale values, and non-stacking permanent gear upgrades (`+1/+2` Weapon, Arcane Focus, Armor, and Vitality Amulet) are strictly owned by Python while `NarratorAgent.narrate_merchant_voice()` delivers in-character flavor over TOON context.
+   - **TOON** state snapshots now include carried `gold` + CSV/pipe sanitization, while `KNOWN_MERCHANT_CONSUMABLES`, `categorize_item()` equipment guards, and `Mana Potion` ability recovery keep consumable usage deterministic.
+   - **Guild Quartermaster (`SHOP` / `MERCHANT`):** All stock items, gold prices, Tier-1 -> Tier-2 trade-in credits, level gates, resale values (with starter-gear protection), and non-stacking permanent gear upgrades (`+1/+2` Weapon, Arcane Focus, Armor, and Vitality Amulet) are strictly owned by Python while `NarratorAgent.narrate_merchant_voice()` delivers in-character flavor over TOON context.
 
 ---
 

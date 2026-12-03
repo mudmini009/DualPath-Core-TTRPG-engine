@@ -234,7 +234,7 @@ def test_toon_room_puzzle_and_compact_recap_inputs():
         arbiter.judge_puzzle_attempt(player, "Runic Door", 14, "Decipher runes")
         p_prompt = arbiter.model.generate_content.call_args[0][0]
         assert "PLAYER STATE (TOON Format):" in p_prompt
-        assert "players[1]{id,name,role,hp,zone,phys,ment,soc,title,abilities,items}:" in p_prompt
+        assert "players[1]{id,name,role,hp,zone,phys,ment,soc,gold,title,abilities,items}:" in p_prompt
         assert "player_lore: Former tower scholar." in p_prompt
 
         narrator = NarratorAgent()

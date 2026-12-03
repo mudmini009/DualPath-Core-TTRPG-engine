@@ -155,6 +155,10 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
                 player.has_moved = True
                 return True, f"{player.name} is in the {target_zone.name} zone."
                 
+            if player.condition == Condition.PRONE:
+                player.condition = Condition.NORMAL
+                print(f"   🧍 {player.name} stands up and prepares to move.")
+
             player.zone = target_zone
             player.has_moved = True
             log_msg = f"{player.name} moved to the {target_zone.name} zone."
@@ -189,11 +193,24 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
 
         debug_print(f"   ⚔️  Executing Attack Sequence against {target.name}...")
         attack_type = decision.get('attack_type', 'melee')
+
+        # Auto-advance 1 zone into melee when melee-attacking an adjacent zone if hero hasn't moved yet
+        zones = [Zone.NEAR, Zone.MID, Zone.FAR]
+        dist = abs(zones.index(player.zone) - zones.index(target.zone))
+        if attack_type == 'melee' and dist == 1 and not player.has_moved:
+            if player.condition == Condition.PRONE:
+                player.condition = Condition.NORMAL
+            player.zone = target.zone
+            player.has_moved = True
+            print(f"   🏃 Auto-advancing to {target.zone.name} zone to engage {target.name}!")
+
         result = RulesEngine.resolve_attack(player, target, attack_type=attack_type, ability_name=ability_name)
-        
+
         raw_rolls = result.get('raw_rolls', [result.get('roll', 0)])
-        roll_info = f"{raw_rolls} + {player.stats.get(Stat.PHYS, 0)} (Bonus)"
-        
+        atk_stat_lbl = result.get('attack_stat', 'PHYS')
+        total_b = result.get('total_bonus', player.stats.get(Stat.PHYS, 0))
+        roll_info = f"{raw_rolls} + {total_b} ({atk_stat_lbl}/Gear)"
+
         if result.get('is_hit'):
             player.has_acted = True
             outcome = "CRITICAL HIT" if result.get('is_crit') else "HIT"
@@ -203,7 +220,7 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             else:
                  print(f"   💥 HIT!")
                  debug_print(f"      (Rolled {roll_info} = {result.get('total', 0)} vs AC {target.ac})")
-            
+
             # --- DIVINE SMITE CONSUMPTION ON HIT ---
             if ability_name and ability_name.lower() == 'smite':
                 for ability in player.abilities:
@@ -212,10 +229,15 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
                         debug_print(f"   🎟️ Consumed 1 charge of Smite. ({ability.current_uses}/{ability.max_uses} left)")
                         break
             # ---------------------------------------
-            
+
             print(f"   🩸 Damage Dealt: {result.get('damage', 0)}")
             print(f"   📉 {target.name} is now {target.get_health_status()} ({target.condition.name})")
             log_msg = f"{player.name} attacked {target.name}: {outcome} for {result.get('damage', 0)} damage."
+        elif result.get('message') == 'Target is out of melee range!':
+            # Do NOT waste the player's turn action if target is still out of melee range
+            print("   ⚠️ Target is out of melee range! Move closer first (e.g. 'move MID') or use a ranged/thrown attack — your action was NOT spent.")
+            log_msg = f"{player.name} tried to melee {target.name}: Target is out of melee range (action preserved)."
+            return False, log_msg
         else:
             # Attempting an attack still spends the player's turn action (unless blocked by status like STUNNED)
             if player.condition not in [Condition.STUNNED, Condition.UNCONSCIOUS, Condition.DEAD]:
@@ -227,7 +249,7 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
                 print(f"   🛡️ MISS!")
                 debug_print(f"      (Rolled {roll_info} = {result.get('total', 0)} vs AC {target.ac})")
                 log_msg = f"{player.name} attacked {target.name}: MISS"
-        
+
         return True, log_msg
         
     elif action_type == 'ABILITY':
@@ -291,7 +313,7 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             print("   ⚠️ No active enemies to cast on!")
             return False, None
 
-        target_name = decision.get('target')
+        target_name = decision.get('target', decision.get('attack_target'))
         spell_name = decision.get('spell_name', 'Magic Missile')
         generic_targets = {"", "none", "null", "enemy", "monster", "target", "closest"}
         if target_name is None or str(target_name).strip().lower() in generic_targets:
@@ -399,8 +421,19 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             arbiter_result = temp_llm.categorize_item(found_item)
         
         is_consumable = arbiter_result.get('is_consumable', False)
-        effect_type = arbiter_result.get('effect_type', 'NONE')
-        
+        effect_type = str(arbiter_result.get('effect_type', 'NONE') or 'NONE').upper().strip()
+
+        # Prevent wasting healing or ability potions at full capacity
+        if effect_type in ("SMALL_HEAL", "HEAL", "BIG_HEAL"):
+            recipient = use_target_char if (use_target_char is not None and use_target_char not in (enemies or [])) else player
+            if recipient.hp >= recipient.max_hp:
+                print(f"   ⚠️ {recipient.name} is already at full HP ({recipient.hp}/{recipient.max_hp})! '{found_item}' was NOT consumed.")
+                return False, None
+        elif effect_type in ("RESTORE_ABILITY", "MANA"):
+            if not any(a.current_uses < a.max_uses for a in (getattr(player, "abilities", []) or [])):
+                print(f"   ⚠️ All of {player.name}'s abilities are already at full charges! '{found_item}' was NOT consumed.")
+                return False, None
+
         player.has_acted = True
         
         if is_consumable:
@@ -493,7 +526,14 @@ def handle_creative_intent(decision: dict, user_input: str, player: Character, p
                 print(f"   🔥 [SYSTEM] {consume_msg}")
                 log_msg += f" | {consume_msg}"
 
-        narration = llm_service.narrate_result(description, "Hidden", dc, success)
+        narration_desc = description
+        for ch in party + enemies:
+            cid = str(getattr(ch, "id", "") or "").strip()
+            cname = str(getattr(ch, "name", "") or "").strip()
+            if cid and cname:
+                narration_desc = re.sub(rf"\b{re.escape(cid)}\b", cname, narration_desc, flags=re.IGNORECASE)
+
+        narration = llm_service.narrate_result(narration_desc, "Hidden", dc, success)
         print(f"   🗣️  DM: \"{narration}\"")
         return True, log_msg
     else:
