@@ -233,3 +233,23 @@ def dm_speech(text: str, label: str = "DUNGEON MASTER", width: int = STANDARD_PA
 
 def system_msg(icon: str, text: str, tone: str = "cyan") -> None:
     print(f"  {icon} {c(text, tone)}")
+
+
+_PHASE_ICONS = {
+    "Morning":   "🌅",
+    "Afternoon": "🌞",
+    "Evening":   "🌇",
+    "Night":     "🌙",
+}
+
+
+def format_game_time(global_state: Optional[dict]) -> str:
+    """Formats Day/Hour/Phase cleanly for Hub & Exploration HUDs."""
+    if not global_state:
+        return ""
+    time_data = global_state.get("time", {})
+    phase = time_data.get("phase", "Morning")
+    icon = _PHASE_ICONS.get(phase, "⏰")
+    day = time_data.get("day", 1)
+    hour = time_data.get("hour", 8)
+    return f"{icon} Day {day}, {hour:02d}:00 — {phase}"

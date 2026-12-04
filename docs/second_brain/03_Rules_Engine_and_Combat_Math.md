@@ -2,7 +2,7 @@
 
 [&larr; 02 Agents & Routers](./02_Agents_Routers_and_Prompts.md) &bull; [Hub](./README.md) &bull; [04 Data Models, TOON & Memory &rarr;](./04_Data_Models_TOON_and_Memory.md)
 
-Linked Code: [src/logic/rules_engine.py](../../src/logic/rules_engine.py) &bull; [src/logic/dice_roller.py](../../src/logic/dice_roller.py) &bull; [src/logic/progression.py](../../src/logic/progression.py) &bull; [src/logic/merchant.py](../../src/logic/merchant.py) &bull; [src/router/intents.py](../../src/router/intents.py) &bull; [src/logic/combat_manager.py](../../src/logic/combat_manager.py) &bull; [src/logic/enemy_ai.py](../../src/logic/enemy_ai.py) &bull; [src/logic/enemy_factory.py](../../src/logic/enemy_factory.py) &bull; [src/logic/time_manager.py](../../src/logic/time_manager.py)
+Linked Code: [src/logic/rules_engine.py](../../src/logic/rules_engine.py) ([items.py](../../src/logic/items.py), [abilities.py](../../src/logic/abilities.py)) &bull; [src/logic/dice_roller.py](../../src/logic/dice_roller.py) &bull; [src/logic/progression.py](../../src/logic/progression.py) &bull; [src/logic/merchant.py](../../src/logic/merchant.py) &bull; [src/router/intents.py](../../src/router/intents.py) ([target_matching.py](../../src/router/target_matching.py), [creative_handler.py](../../src/router/creative_handler.py)) &bull; [src/logic/combat_manager.py](../../src/logic/combat_manager.py) &bull; [src/logic/enemy_ai.py](../../src/logic/enemy_ai.py) &bull; [src/logic/enemy_factory.py](../../src/logic/enemy_factory.py) &bull; [src/logic/time_manager.py](../../src/logic/time_manager.py)
 
 ---
 
@@ -57,7 +57,7 @@ flowchart TD
 - Always uses `Stat.MENT`, rolls `1d20 + MENT + spell_bonus + tactical_bonus` against `target.ac` with **no** zone-distance disadvantage, and deals `1d10 + MENT + spell_bonus` (`2d10` on Nat 20 crit) as an at-will cantrip. With `empowered=True` (a `CAST` that spends a `Spells` charge, or `ABILITY Spells` via `resolve_ability`) it deals `2d8 + MENT + spell_bonus` (`4d8` on crit). Shrine `temp_buffs["attack_bonus"]` applies to hit and damage.
 - **Natural 1 auto-miss:** Both `resolve_attack` and `resolve_spell` treat a Nat 1 (`is_fumble`) as a miss regardless of bonuses.
 
-### C. Class Abilities (`RulesEngine.resolve_ability`)
+### C. Class Abilities (`RulesEngine.resolve_ability` -> [abilities.py](../../src/logic/abilities.py))
 - **`second wind` (Fighter):** Heals `1d10 + 1` HP (clamped at `user.max_hp`).
 - **`lay on hands` (Paladin):** Heals `max(1, 1d8 + user.MENT)` HP on `target` (clamped at `target.max_hp`).
 - **`pray` (Cleric):** Rolls `1d20 + MENT` vs `DC 13`. If `>= 13`, rolls `max(1, 1d8 + MENT)`: heals non-enemy hero roles or self; otherwise deals radiant damage.
@@ -75,7 +75,7 @@ flowchart TD
   - `proximity_modifier`: **`+5`** if `distance == 0` (`NEAR`-`NEAR`), **`+2`** if `distance == 1`, **`+0`** if `distance >= 2`.
   - Success (`player_total > enemy_total`) exits combat loop immediately; failure consumes turn.
 
-### E. Consumables (`RulesEngine.use_item` / `resolve_item`)
+### E. Consumables (`RulesEngine.use_item` / `resolve_item` -> [items.py](../../src/logic/items.py))
 
 | `effect_type` | Mathematical Effect | Condition Update |
 | :--- | :--- | :--- |
@@ -89,9 +89,9 @@ flowchart TD
 
 ---
 
-## 3. Turn Execution & Guardrails (`src/router/intents.py`)
+## 3. Turn Execution & Guardrails (`src/router/intents.py` + Submodules)
 
-`execute_fixed_action()` + `handle_creative_intent()` enforce Python authority before touching game state:
+`execute_fixed_action()` ([intents.py](../../src/router/intents.py)) + `handle_creative_intent()` ([creative_handler.py](../../src/router/creative_handler.py)) + target/inventory matching ([target_matching.py](../../src/router/target_matching.py)) enforce Python authority before touching game state:
 
 1. **Ability Pre-Execution Guard & Auto-Targeting:**
    - Verifies named ability exists on `player.abilities` and `current_uses > 0`.
@@ -100,13 +100,13 @@ flowchart TD
    - `STUNNED` combatants skip 1 turn and recover to `NORMAL` afterwards; `PRONE` and `BLINDED` clear at the end of the affected combatant's turn (`MOVE` also stands up from `PRONE`).
    - `MOVE`: Allowed once per turn (`has_moved`), clamps jump distance cleanly to at most **1 adjacent zone** (`NEAR <-> MID <-> FAR`).
    - `ATTACK`, `ABILITY`, `CAST`, `USE`, and `FLEE`: Melee attacking an adjacent enemy (`distance == 1`) auto-advances 1 zone when `!has_moved`; melee from 2 zones away fails **without** spending `has_acted`; invalid/full-capacity `USE` preserves both the item and `has_acted`.
-3. **5-Tier Enemy Target Resolution (`_find_target`, [intents.py](../../src/router/intents.py)):**
+3. **5-Tier Enemy Target Resolution (`_find_target`, [target_matching.py](../../src/router/target_matching.py)):**
    - Exact ID match (`e1`, `e2`), exact name match, numbered/ordinal match (`"goblin 2"`, `"second goblin"`), substring match, and strict `difflib` typo fallback (`cutoff >= 0.65`). Both `ATTACK` and `FIXED_COMBO` `CAST` resolve `target` / `attack_target`; unmatched explicit targets (`"dragon"`, `"e99"`) return `False`.
 4. **Inventory Grounding (`_match_inventory_item`, `KNOWN_MERCHANT_CONSUMABLES` & `USE`):**
    - Separates `item_name` from `target` (`eN` or `player1`) and rejects invalid explicit enemy targets (`e99`) instead of defaulting to `e1`.
    - Standard & merchant consumables (`Healing Potion`, `Health Potion`, `Greater Healing Potion`, `Mana Potion`, `Antidote Vial`, `Antidote`, `Alchemist Firebomb`) resolve at 0 tokens via `KNOWN_MERCHANT_CONSUMABLES`; equipment keywords (`staff`, `sword`, `armor`, etc.) return non-consumable `NONE` at 0 tokens; custom consumables categorize via `LLMService.categorize_item`.
    - Matches inventory via exact -> substring -> strict token-guarded `difflib` (`>= 0.72`) so phantom items (`"Elixir of Immortality"`) cannot match `"Elixir of Healing"`.
-5. **Path B (`handle_creative_intent`, [intents.py](../../src/router/intents.py)):**
+5. **Path B (`handle_creative_intent`, [creative_handler.py](../../src/router/creative_handler.py)):**
    - Calls `llm_service.get_creative_judgment(...)`.
    - If `allowed == True`: resolves `1d20 + Stat` vs LLM-supplied `dc` (default `10`), optionally applies valid `Condition[condition_str]` enum to target character, removes fuzzy-matched `consumed_item` if lost, sanitizes short IDs (`e1`, `e2`) into natural enemy names, and calls `llm_service.narrate_result(...)`.
    - If `allowed == False`: denies action and refunds/preserves consistency without mutating HP or items.

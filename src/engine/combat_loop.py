@@ -1,0 +1,417 @@
+"""Turn-based DualPath Combat Loop (Path A Fixed Rules & Path B Creative Arbiter)."""
+import re
+from src.engine._runtime import debug_print, is_debug_mode, resolve, set_debug_mode
+from src.engine.shared import _print_inventory_panel as _default_print_inv
+from src.engine.shared import _print_status_panel as _default_print_status
+from src.logic.combat_manager import InitiativeQueue
+from src.logic.enemy_ai import EnemyAI as _DefaultEnemyAI
+from src.logic.progression import award_xp_and_gold, calculate_encounter_rewards, get_last_stand_dc
+from src.logic.rules_engine import RulesEngine
+from src.logic.time_manager import TimeManager
+from src.models.character import Condition
+from src.models.toon_converter import TOONConverter
+from src.router.intent_router import classify_intent as _default_classify_intent
+from src.router.intents import execute_fixed_action, handle_creative_intent
+from src.services.data_manager import DataManager as _DefaultDataManager
+from src.services.llm_service import LLMService as _DefaultLLMService
+from src.services.quest_loader import QuestLoader as _DefaultQuestLoader
+from src.ui.dashboard import render_dashboard as _default_render_dashboard
+from src.ui.exploration_ui import (
+    render_help as _default_render_help,
+    render_last_stand_banner,
+    render_level_up_banner,
+)
+from src.ui.theme import STANDARD_PANEL_WIDTH, c, clear_status_line, dm_speech, panel, wrap_lines
+
+
+def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> str:
+    """
+    Main Combat Loop.
+    Returns: "RESTART", "VICTORY", "DEFEAT", or "EXIT".
+    """
+    DataManagerCls = resolve("DataManager", _DefaultDataManager)
+    LLMServiceCls = resolve("LLMService", _DefaultLLMService)
+    QuestLoaderCls = resolve("QuestLoader", _DefaultQuestLoader)
+    EnemyAICls = resolve("EnemyAI", _DefaultEnemyAI)
+    classify_intent_fn = resolve("classify_intent", _default_classify_intent)
+    render_dashboard_fn = resolve("render_dashboard", _default_render_dashboard)
+    render_help_fn = resolve("render_help", _default_render_help)
+    print_status_fn = resolve("_print_status_panel", _default_print_status)
+    print_inv_fn = resolve("_print_inventory_panel", _default_print_inv)
+    dbg = resolve("debug_print", debug_print)
+
+    print("\n" + panel(
+        "🔱 COMBAT ENCOUNTER",
+        [c(ln, "slate") for ln in wrap_lines("Fight your way — use shortcuts OR describe any combo or creative stunt in plain English! ('?' for help)", width=68)],
+        width=STANDARD_PANEL_WIDTH,
+        tone="crimson",
+    ))
+
+    data_manager = DataManagerCls(data_path)
+    settings = data_manager.load_settings()
+    world_lore = data_manager.load_lore()
+    party, enemies, combat_memory, story_memory, global_state = data_manager.load_game(settings=settings)
+
+    set_debug_mode(settings.get("engine", {}).get("debug_mode", False))
+
+    active_qid = global_state.get("current_quest_id")
+    active_qdata = data_manager.load_quest_state(active_qid) if active_qid and active_qid != "hub" else None
+    active_clues = QuestLoaderCls.get_discovered_lore(active_qdata) if active_qdata else []
+
+    try:
+        llm_service = LLMServiceCls(settings=settings)
+        dbg("✅ LLM Arbiter Online")
+    except Exception as e:
+        print(f"❌ Failed to load LLM Service: {e}")
+        return "EXIT"
+
+    if not party:
+        print(f"❌ Error: No party data found in {data_path}")
+        return "EXIT"
+
+    queue = InitiativeQueue(party, enemies)
+    dashboard_shown_for_turn = False
+
+    while True:
+        try:
+            if queue.is_combat_over():
+                living_players = [p for p in party if p.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]]
+                if not living_players:
+                    return "DEFEAT"
+                enemies.clear()
+                global_state["is_in_combat"] = False
+                data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+                return "VICTORY"
+
+            current_actor = queue.get_current_actor()
+
+            if not current_actor:
+                print("   ⚠️ Error: No active actors in queue!")
+                break
+
+            turn_start_debuff = current_actor.condition in (Condition.PRONE, Condition.BLINDED, Condition.RESTRAINED)
+
+            # --- TURN LOGIC ---
+            if current_actor in party:
+                if current_actor.condition == Condition.STUNNED:
+                    print(f"   ⚡ {current_actor.name} is STUNNED and loses their turn (recovers afterwards)!")
+                    DataManagerCls.append_to_log(f"[SYSTEM] {current_actor.name} is STUNNED and skipped turn (recovered).")
+                    current_actor.condition = Condition.NORMAL
+                    queue.advance_turn()
+                    dashboard_shown_for_turn = False
+                    TimeManager.advance_turn(global_state)
+                    continue
+
+                if not dashboard_shown_for_turn:
+                    render_dashboard_fn(party, enemies)
+                    turn_banner = f"[{current_actor.name}'s Turn]"
+                    print(f"  {c(turn_banner, 'cyan', 'bold')}  {c('(Type naturally in plain English, or ? for help)', 'slate')}")
+                    dashboard_shown_for_turn = True
+
+                print(f"   {c('Action >', 'emerald', 'bold')} ", end="", flush=True)
+                user_input = input()
+
+                cmd_lower = user_input.lower().strip()
+                cmd_clean = re.sub(r"[?!.]+$", "", cmd_lower).strip()
+                if cmd_lower == 'debug':
+                    set_debug_mode(not is_debug_mode())
+                    print(f"   🔧 Debug Mode is now {'ON' if is_debug_mode() else 'OFF'}")
+                    continue
+                if cmd_lower in ['help', 'h', '?'] or cmd_clean in ('what do i do', 'what can i do', 'controls', 'commands'):
+                    render_help_fn("combat")
+                    continue
+                if cmd_clean in ('inventory', 'inv', 'bag', 'pack', 'items', 'check bag', 'check my bag', 'open bag', 'my items'):
+                    print_inv_fn(current_actor)
+                    continue
+                if cmd_clean in ('status', 'stats', 'sheet', 'character', 'hp'):
+                    print_status_fn(current_actor)
+                    continue
+                if cmd_lower == 'restart':
+                    if global_state.get("current_quest_id") not in (None, "", "hub"):
+                        print(f"   {c('🛑 [SYSTEM] You cannot restart a dungeon encounter — fight, use a skill, or type flee!', 'amber')}")
+                        continue
+                    return "RESTART"
+                if cmd_lower in ['exit', 'quit', 'q']:
+                    return "EXIT"
+                if not user_input.strip():
+                    continue
+
+                DataManagerCls.append_to_log(f"[{current_actor.name}] {user_input}")
+
+                print(f"   {c('🔮 Thinking...', 'slate')}", end="\r", flush=True)
+
+                current_toon_state = TOONConverter.convert(party, enemies, global_state)
+                decision = classify_intent_fn(user_input, current_toon_state)
+
+                clear_status_line()
+                dbg(f"🤖 Intent: {decision.get('type', 'ERROR').ljust(10)} | Command: {decision.get('command', 'N/A')}")
+
+                # 2. PATH A: FIXED RULES
+                escaped = False
+                if decision.get('type') == 'FIXED':
+                    if decision.get('command') == 'FLEE':
+                        result = RulesEngine.resolve_escape(current_actor, enemies)
+                        if result['success']:
+                            print("   💨 [SYSTEM] You successfully outran the enemies!")
+                            combat_memory.append(f"{current_actor.name} successfully fled from combat.")
+                            DataManagerCls.append_to_log(f"   [SYSTEM] {current_actor.name} successfully fled from combat.")
+                            dbg(f"      [Math] Escaped: Player ({result.get('player_roll', 0)} + {result.get('player_bonus', 0)} = {result.get('player_total', 0)}) vs {result.get('closest_enemy_name', 'None')} ({result.get('enemy_roll', 0)} + {result.get('enemy_bonus', 0)} + {result.get('proximity_modifier', 0)}(Dist) = {result.get('enemy_total', 0)})")
+                            escaped = True
+                        else:
+                            current_actor.has_acted = True
+                            print("   🛑 [SYSTEM] The enemy cuts off your escape!")
+                            msg = result.get('message', '')
+                            print(f"   {msg}")
+                            combat_memory.append(f"{current_actor.name} failed to flee from combat.")
+                            DataManagerCls.append_to_log(f"   [SYSTEM] {current_actor.name} failed to flee from combat.")
+                            dbg(f"      [Math] Failed Escape: Player ({result.get('player_roll', 0)} + {result.get('player_bonus', 0)} = {result.get('player_total', 0)}) vs {result.get('closest_enemy_name', 'None')} ({result.get('enemy_roll', 0)} + {result.get('enemy_bonus', 0)} + {result.get('proximity_modifier', 0)}(Dist) = {result.get('enemy_total', 0)})")
+                    elif decision.get('command') == 'REST':
+                        if global_state.get('is_in_combat', False):
+                            msg = "🛑 [SYSTEM] You cannot rest while in active combat!"
+                            print(f"   {msg}")
+                            combat_memory.append(msg)
+                            DataManagerCls.append_to_log(f"   [SYSTEM] {msg}")
+                        else:
+                            print("   💤 [SYSTEM] You rest.")
+                    else:
+                        success, log_msg = execute_fixed_action(decision.get('command'), decision, current_actor, enemies, dbg, settings=settings)
+                        if log_msg:
+                            combat_memory.append(log_msg)
+                            DataManagerCls.append_to_log(f"   [SYSTEM] {log_msg}")
+                        if not success and not current_actor.has_acted and not current_actor.has_moved:
+                            continue
+
+                elif decision.get('type') == 'FIXED_COMBO':
+                    action_order = [str(a).upper() for a in decision.get('action_order', ['MOVE', 'ATTACK'])]
+                    if 'FLEE' in action_order and 'MOVE' in action_order:
+                        action_order = ['FLEE']
+                        print(f"   {c('⚠️ Fleeing takes your full turn — attempting to escape from your current zone!', 'amber')}")
+                    for action in action_order:
+                        if action == 'FLEE':
+                            if current_actor.has_acted:
+                                print(f"   ⚠️ {current_actor.name} has already taken an action this turn and cannot flee too!")
+                                break
+                            result = RulesEngine.resolve_escape(current_actor, enemies)
+                            if result['success']:
+                                print("   💨 [SYSTEM] You successfully outran the enemies!")
+                                combat_memory.append(f"{current_actor.name} successfully fled from combat.")
+                                DataManagerCls.append_to_log(f"   [SYSTEM] {current_actor.name} successfully fled from combat.")
+                                dbg(f"      [Math] Escaped: Player ({result.get('player_roll', 0)} + {result.get('player_bonus', 0)} = {result.get('player_total', 0)}) vs {result.get('closest_enemy_name', 'None')} ({result.get('enemy_roll', 0)} + {result.get('enemy_bonus', 0)} + {result.get('proximity_modifier', 0)}(Dist) = {result.get('enemy_total', 0)})")
+                                escaped = True
+                                break
+                            else:
+                                current_actor.has_acted = True
+                                print("   🛑 [SYSTEM] The enemy cuts off your escape!")
+                                combat_memory.append(f"{current_actor.name} failed to flee from combat.")
+                                DataManagerCls.append_to_log(f"   [SYSTEM] {current_actor.name} failed to flee from combat.")
+                                dbg(f"      [Math] Failed Escape: Player ({result.get('player_roll', 0)} + {result.get('player_bonus', 0)} = {result.get('player_total', 0)}) vs {result.get('closest_enemy_name', 'None')} ({result.get('enemy_roll', 0)} + {result.get('enemy_bonus', 0)} + {result.get('proximity_modifier', 0)}(Dist) = {result.get('enemy_total', 0)})")
+                        else:
+                            success, log_msg = execute_fixed_action(action, decision, current_actor, enemies, dbg, settings=settings)
+                            if log_msg:
+                                combat_memory.append(log_msg)
+                                DataManagerCls.append_to_log(f"   [SYSTEM] {log_msg}")
+                            if not success:
+                                break
+                    if not escaped and not current_actor.has_acted and not current_actor.has_moved:
+                        continue
+
+                if escaped:
+                    print("   🔄 Extricating from combat...")
+                    for p in party:
+                        p.reset_turn()
+                        p.used_last_stand = False
+                    if combat_memory:
+                        print("   [System] Summarizing combat for Story Memory...")
+                        summary = llm_service.summarize_combat(combat_memory)
+                        print(f"   📖 [STORY MEMORY] {summary}")
+                        DataManagerCls.append_to_log(f"[STORY SUMMARY] {summary}\n")
+                        story_memory.append(summary)
+                        combat_memory.clear()
+                    data_manager.save_game(party, [], combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+                    return "FLED"
+
+                # 3. PATH B: CREATIVE
+                elif decision.get('type') == 'CREATIVE':
+                    consume_name = decision.get('consume_ability')
+                    ability_blocked = False
+                    if consume_name:
+                        ability_found = False
+                        for ability in current_actor.abilities:
+                            if ability.name.lower() == consume_name.lower():
+                                ability_found = True
+                                if ability.current_uses <= 0:
+                                    msg = f"⚠️ You have no uses of {ability.name} left! You need a {ability.recharge_type.value.replace('_', ' ')}."
+                                    print(f"   {msg}")
+                                    ability_blocked = True
+                                    break
+                                ability.current_uses -= 1
+                                dbg(f"   🎟️ Consumed 1 charge of {ability.name}. ({ability.current_uses}/{ability.max_uses} left)")
+                                break
+
+                        if not ability_found:
+                            msg = f"⚠️ {current_actor.name} does not have the ability: {consume_name}."
+                            print(f"   {msg}")
+                            ability_blocked = True
+
+                    if ability_blocked:
+                        continue
+
+                    success, log_msg = handle_creative_intent(
+                        decision, user_input, current_actor, party, enemies, llm_service, dbg,
+                        combat_memory=combat_memory, story_memory=story_memory, settings=settings,
+                        global_state=global_state, world_lore=world_lore, active_clues=active_clues,
+                    )
+                    if log_msg:
+                        combat_memory.append(log_msg)
+                        DataManagerCls.append_to_log(f"   [CREATIVE] {log_msg}")
+
+                elif decision.get('type') == 'ERROR':
+                    print(f"   ❌ Error: {decision.get('message')}")
+                    continue
+                elif decision.get('type') not in ('FIXED', 'FIXED_COMBO', 'CREATIVE'):
+                    print("   🤔 Not sure what action to take. Type '?' for combat controls or describe a clear action.")
+                    continue
+
+            else:
+                # --- 4. ENEMY TURN ---
+                if current_actor.condition in [Condition.DEAD, Condition.UNCONSCIOUS, Condition.PACIFIED]:
+                    dbg(f"   [SYSTEM] Skipping non-active enemy {current_actor.name} ({current_actor.condition.name}).")
+                else:
+                    print(f"\n  {c(f'⚔️ [{current_actor.name}\'s Turn]', 'crimson', 'bold')}")
+                    enemy_logs = EnemyAICls.take_single_turn(current_actor, party, round_number=queue.round_number)
+
+                    if not enemy_logs:
+                        dbg("   (No active targets)")
+                    else:
+                        full_event_log = ""
+                        for log in enemy_logs:
+                            if log.startswith("🎲 [SAVING THROW]"):
+                                print(f"   {c(log, 'amber')}")
+                            else:
+                                dbg(f"   [SYSTEM] {log}")
+                            full_event_log += log + " "
+                            DataManagerCls.append_to_log(f"   [SYSTEM] {log}")
+
+                        print(f"   {c('🎲 Resolving enemy turn...', 'slate')}", end="\r", flush=True)
+
+                        toon_context = TOONConverter.convert(party, enemies, global_state)
+                        player_context = ""
+                        if party:
+                            p = party[0]
+                            if p.title:
+                                player_context += f"\nPLAYER TITLE: {p.title}"
+                            if p.lore:
+                                player_context += f"\nPLAYER BACKSTORY: {p.lore}"
+                        combined_lore = (world_lore + player_context).strip()
+                        narration = llm_service.narrate_combat_round(
+                            full_event_log, toon_context, combat_memory=combat_memory,
+                            story_memory=story_memory, world_lore=combined_lore,
+                            active_clues=active_clues, global_state=global_state,
+                        )
+
+                        clear_status_line()
+                        dm_speech(narration, label=f"DM — {current_actor.name}'s Turn")
+                        DataManagerCls.append_to_log(f"[DM] ({current_actor.name}'s Turn) {narration}\n")
+                        combat_memory.append(f"Enemy phase: {full_event_log.strip()}")
+
+            # --- 4.4 SOLO LAST STAND SAVE (1x per combat at 0 HP) ---
+            q_src_ls = active_qdata or (
+                QuestLoaderCls.load_quest(active_qid) if active_qid and active_qid != "hub" else {}
+            ) or {}
+            ls_diff = q_src_ls.get("difficulty") or q_src_ls.get("_meta", {}).get("difficulty", "normal")
+            ls_dc = get_last_stand_dc(ls_diff)
+            for p in party:
+                if p.hp <= 0 and p.condition == Condition.UNCONSCIOUS and not getattr(p, "used_last_stand", False):
+                    ls_res = RulesEngine.resolve_last_stand(p, dc=ls_dc)
+                    render_last_stand_banner(p, ls_res)
+                    combat_memory.append(f"Last Stand ({p.name}): {ls_res['message']}")
+                    DataManagerCls.append_to_log(f"[LAST STAND] {ls_res['message']}")
+
+            # 1-turn debuff decay
+            if turn_start_debuff and current_actor.condition in (Condition.PRONE, Condition.BLINDED, Condition.RESTRAINED) and current_actor.hp > 0:
+                old_debuff = current_actor.condition.name
+                current_actor.condition = Condition.NORMAL
+                print(f"   ✨ {current_actor.name} recovers from {old_debuff}.")
+
+            # --- 5. CHECK WIN/LOSS CONDITIONS BEFORE ADVANCING ROUND ---
+            active_players = [p for p in party if p.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]]
+            active_enemies = [e for e in enemies if e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS, Condition.PACIFIED]]
+
+            if not active_players:
+                if story_memory is not None and party:
+                    story_memory.append(f"[DEFEAT] {party[0].name} fell unconscious in battle.")
+                combat_memory.clear()
+                global_state["is_in_combat"] = False
+                data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+                print("\n" + panel(
+                    "💀 DEFEAT — THE PARTY HAS FALLEN",
+                    [
+                        c("Darkness closes in as the last hero collapses.", "crimson"),
+                        c("Your campaign progress remains safely recorded.", "slate"),
+                    ],
+                    width=STANDARD_PANEL_WIDTH,
+                    tone="crimson",
+                ) + "\n")
+                return "DEFEAT"
+
+            if not active_enemies:
+                looted_items = []
+                for e in enemies:
+                    if getattr(e, 'inventory', None):
+                        looted_items.extend(e.inventory)
+                        e.inventory = []
+
+                victory_lines = [c("All enemies in the encounter have been defeated!", "emerald", "bold")]
+                if looted_items and party:
+                    main_player = party[0]
+                    main_player.inventory.extend(looted_items)
+                    victory_lines.append(f"💰 Auto-Looted: {', '.join(looted_items)}")
+
+                prog = None
+                if party:
+                    main_player = party[0]
+                    q_source = active_qdata or (
+                        QuestLoaderCls.load_quest(active_qid) if active_qid and active_qid != "hub" else {}
+                    ) or {}
+                    q_diff = q_source.get("difficulty") or q_source.get("_meta", {}).get("difficulty", "normal")
+                    xp_gain, gold_gain = calculate_encounter_rewards(enemies, difficulty=q_diff)
+                    prog = award_xp_and_gold(main_player, xp_gain, gold_gain)
+                    victory_lines.append(f"✨ Earned: {c(f'+{xp_gain} XP', 'cyan', 'bold')}   ·   🪙 {c(f'+{gold_gain}g', 'gold', 'bold')} (Total: {main_player.gold}g)")
+                    DataManagerCls.append_to_log(f"[REWARD] +{xp_gain} XP, +{gold_gain}g")
+                    if prog["leveled_up"]:
+                        story_memory.append(f"[LEVEL UP] {main_player.name} reached Level {main_player.level}.")
+                        DataManagerCls.append_to_log(f"[LEVEL UP] {main_player.name} reached Level {main_player.level} ({', '.join(prog['level_events'])})")
+                    data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+
+                print("\n" + panel("🏆 VICTORY — ENEMIES DEFEATED", victory_lines, width=STANDARD_PANEL_WIDTH, tone="emerald") + "\n")
+                if prog and prog["leveled_up"] and party:
+                    render_level_up_banner(party[0], prog)
+
+                if combat_memory:
+                    print("\n   [System] Summarizing combat for Story Memory...")
+                    summary = llm_service.summarize_combat(combat_memory)
+                    for idx, s_ln in enumerate(wrap_lines(summary, width=60)):
+                        pref = "   📖 [STORY MEMORY] " if idx == 0 else "                      "
+                        print(f"{pref}{s_ln}")
+                    DataManagerCls.append_to_log(f"\n[STORY SUMMARY] {summary}\n")
+                    story_memory.append(summary)
+                    combat_memory.clear()
+
+                for p in party:
+                    p.reset_turn()
+                    p.used_last_stand = False
+                enemies.clear()
+                global_state["is_in_combat"] = False
+                data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+                return "VICTORY"
+
+            queue.advance_turn()
+            dashboard_shown_for_turn = False
+            TimeManager.advance_turn(global_state)
+            data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+
+        except KeyboardInterrupt:
+            print("\nShutting down...")
+            break
+
+    return "EXIT"

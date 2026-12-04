@@ -1,115 +1,17 @@
-import difflib
 import re
-from typing import List, Optional, Deque, Tuple, Dict, Any
+from typing import List, Optional, Tuple, Dict, Any
 from src.models.character import Character, Condition, Zone, Stat
 from src.logic.rules_engine import RulesEngine
 from src.logic.progression import OFFENSIVE_ABILITIES
 from src.logic.merchant import KNOWN_MERCHANT_CONSUMABLES
 from src.services.llm_service import LLMService
-from src.ui.theme import dm_speech, wrap_lines
-
-_ORDINAL_WORDS = {
-    "first": 1, "1st": 1,
-    "second": 2, "2nd": 2,
-    "third": 3, "3rd": 3,
-    "fourth": 4, "4th": 4,
-}
-
-
-def _find_target(target_name_or_id: str, enemies: List[Character], settings: Optional[Dict[str, Any]] = None) -> Optional[Character]:
-    """Helper to resolve target ID using strict ID, ordinal/numbered, exact name, fuzzy, and substring matching."""
-    if not target_name_or_id:
-        return None
-        
-    target_name_or_id = target_name_or_id.lower().strip()
-    active_enemies = [e for e in enemies if e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]]
-    if not active_enemies:
-        return None
-    
-    # 1. Exact ID Match (Primary: e1, e2, ...)
-    for e in active_enemies:
-        if getattr(e, 'id', '').lower() == target_name_or_id:
-            return e
-
-    # 2. Exact full name match
-    for e in active_enemies:
-        if e.name.lower() == target_name_or_id:
-            return e
-
-    # 3. Ordinal / Numbered target match (e.g. "goblin 2", "second goblin", "#2"; ASCII digits only)
-    m = re.match(r"^(?:(.*?)\s+)?#?(\d+)$", target_name_or_id)
-    if m and m.group(2).isascii() and m.group(2).isdigit():
-        base = (m.group(1) or "").strip()
-        idx = int(m.group(2))
-        if base:
-            matching = [e for e in active_enemies if base in e.name.lower()]
-            if 1 <= idx <= len(matching):
-                return matching[idx - 1]
-            return None
-        if 1 <= idx <= len(active_enemies):
-            return active_enemies[idx - 1]
-
-    words = target_name_or_id.split()
-    if len(words) >= 2 and words[0] in _ORDINAL_WORDS:
-        idx = _ORDINAL_WORDS[words[0]]
-        base = " ".join(words[1:])
-        matching = [e for e in active_enemies if base in e.name.lower()]
-        if 1 <= idx <= len(matching):
-            return matching[idx - 1]
-        return None
-
-    # 4. Unique Substring Match (e.g. "goblin" -> "Goblin Scout")
-    for e in active_enemies:
-        if len(target_name_or_id) >= 3 and target_name_or_id in e.name.lower():
-            return e
-
-    # 5. Strict Fuzzy String Match (Fallback for typos only; blocks phantom nouns like "dragon" vs "Goblin")
-    base_cutoff = 0.65
-    if settings is not None:
-        base_cutoff = max(0.65, settings.get("engine", {}).get("fuzzy_match_cutoff", 0.4))
-    active_names = {e.name.lower(): e for e in active_enemies}
-    matches = difflib.get_close_matches(target_name_or_id, list(active_names.keys()), n=1, cutoff=base_cutoff)
-    if matches:
-        return active_names[matches[0]]
-
-    return None
-
-
-def _match_inventory_item(query: str, inventory: List[str], settings: Optional[Dict[str, Any]] = None) -> Optional[str]:
-    """Matches an item query against inventory using exact, substring, and strict typo checks."""
-    clean_inv = [item for item in (inventory or []) if isinstance(item, str) and item.strip()]
-    if not query or not clean_inv:
-        return None
-    q_low = query.strip().lower()
-    for item in clean_inv:
-        if item.lower() == q_low:
-            return item
-    if len(q_low) >= 3:
-        for item in clean_inv:
-            if q_low in item.lower():
-                return item
-    cutoff = 0.72
-    if settings is not None:
-        cutoff = max(0.72, settings.get("engine", {}).get("fuzzy_match_cutoff", 0.4))
-    if len(q_low) <= 5:
-        cutoff = max(cutoff, 0.8)
-    lower_map = {item.lower(): item for item in clean_inv}
-    matches = difflib.get_close_matches(q_low, list(lower_map.keys()), n=1, cutoff=cutoff)
-    if matches:
-        chosen = lower_map[matches[0]]
-        # Prevent shared-prefix false matches like "Elixir of Immortality" -> "Elixir of Healing"
-        q_tokens = set(q_low.split()) - {"of", "the", "a", "an"}
-        c_tokens = set(chosen.lower().split()) - {"of", "the", "a", "an"}
-        if len(q_tokens) >= 2 and not any(t in c_tokens for t in q_tokens if t != "elixir" and t != "potion"):
-            return None
-        return chosen
-    return None
+from src.router.target_matching import _ORDINAL_WORDS, _find_target, _match_inventory_item
+from src.router.creative_handler import _ALLOWED_CREATIVE_CONDITIONS, handle_creative_intent
 
 _SELF_HEAL_ABILITIES = {
     "second wind", "lay on hands", "sacred shield", "sanctuary heal", "hunter's mend",
 }
 _CLEANSE_HEAL_ABILITIES = {"sacred shield", "sanctuary heal"}
-_ALLOWED_CREATIVE_CONDITIONS = {"RESTRAINED", "PRONE", "BLINDED", "STUNNED", "PACIFIED"}
 
 
 def execute_fixed_action(action_type: str, decision: dict, player: Character, enemies: List[Character], debug_print, settings: Optional[Dict[str, Any]] = None) -> Tuple[bool, Optional[str]]:
@@ -528,86 +430,3 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
     else:
         print(f"   ⚙️ Processing {action_type}... (To be implemented)")
         return False, None
-
-def handle_creative_intent(decision: dict, user_input: str, player: Character, party: List[Character], enemies: List[Character], llm_service: LLMService, debug_print, combat_memory: Optional[Deque[str]] = None, story_memory: Optional[Deque[str]] = None, settings: Optional[Dict[str, Any]] = None, global_state: Optional[Dict[str, Any]] = None, world_lore: str = "", active_clues: Optional[List[str]] = None) -> Tuple[bool, Optional[str]]:
-    """Handles Path B (Creative) logic and side effects."""
-    description = decision.get('description', user_input)
-    debug_print(f"   🤔 Arbiter Judging: '{description}'")
-    
-    judgment = llm_service.get_creative_judgment(party, enemies, player, description, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state, world_lore=world_lore, active_clues=active_clues)
-    
-    if judgment.get('allowed'):
-        debug_print(f"   ✅ Allowed! Reason: {judgment.get('reason')}")
-        
-        default_dc = 10
-        if settings is not None:
-            default_dc = settings.get("engine", {}).get("default_dc", 10)
-        stat_str = str(judgment.get('check_stat') or 'PHYS').strip().upper()
-        raw_dc = judgment.get('dc', default_dc)
-        try:
-            dc = max(5, min(20, int(raw_dc) if raw_dc is not None else default_dc))
-        except (ValueError, TypeError):
-            dc = default_dc
-        
-        try:
-            target_stat = Stat[stat_str]
-        except KeyError:
-            target_stat = Stat.PHYS 
-            
-        debug_print(f"   🎲 Rolling Check: {target_stat.value} (DC {dc})")
-        
-        check_result = RulesEngine.resolve_check(player, target_stat, dc)
-        success = check_result['success']
-        
-        outcome_text = "PASSED" if success else "FAILED"
-        bonus = player.stats.get(target_stat, 0)
-        roll_str = f"{check_result.get('raw_rolls', [])} + {bonus}"
-        
-        debug_print(f"   {'🌟' if success else '💀'} Check {outcome_text}! (Rolled {roll_str} = {check_result.get('total', 0)} vs DC {dc})")
-        
-        log_msg = f"{player.name} attempted: {description}. Result: {outcome_text} (DC {dc})"
-        
-        if success:
-            condition_str = judgment.get('on_success_condition')
-            target_name = judgment.get('target_name_guess')
-            
-            if condition_str and target_name:
-                found_target = _find_target(target_name, party + enemies, settings=settings)
-                
-                if found_target:
-                    cond_key = str(condition_str).strip().upper()
-                    if cond_key in _ALLOWED_CREATIVE_CONDITIONS:
-                        new_condition = Condition[cond_key]
-                        found_target.condition = new_condition
-                        status_msg = f"{found_target.name} is now {new_condition.name}!"
-                        print(f"   ⚠️ STATUS UPDATE: {status_msg}")
-                        log_msg += f" | {status_msg}"
-                    else:
-                        debug_print(f"   ⚠️ Warning: Arbiter returned disallowed condition '{condition_str}'")
-
-        # Handle Item Consumption (Path B)
-        consumed_item = judgment.get('consumed_item')
-        if consumed_item and player.inventory:
-            item_to_remove = _match_inventory_item(consumed_item, player.inventory, settings=settings)
-            if item_to_remove:
-                player.inventory.remove(item_to_remove)
-                consume_msg = f"'{item_to_remove}' was consumed/lost."
-                print(f"   🔥 [SYSTEM] {consume_msg}")
-                log_msg += f" | {consume_msg}"
-
-        narration_desc = description
-        for ch in party + enemies:
-            cid = str(getattr(ch, "id", "") or "").strip()
-            cname = str(getattr(ch, "name", "") or "").strip()
-            if cid and cname:
-                narration_desc = re.sub(rf"\b{re.escape(cid)}\b", cname, narration_desc, flags=re.IGNORECASE)
-
-        narration = llm_service.narrate_result(narration_desc, "Hidden", dc, success)
-        dm_speech(narration, label="DM — CREATIVE ACTION")
-        return True, log_msg
-    else:
-        reason = judgment.get('reason', 'Action denied by Arbiter.')
-        for idx, r_ln in enumerate(wrap_lines(reason, width=56)):
-            pref = "   🚫 Denied! Reason: " if idx == 0 else "                      "
-            print(f"{pref}{r_ln}")
-        return False, f"{player.name} attempted: {description}. Result: DENIED ({reason})"

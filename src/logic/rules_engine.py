@@ -1,150 +1,23 @@
 from src.models.character import Character, Stat, Zone, Condition
 from src.logic.dice_roller import roll
+from src.logic.items import use_item as _use_item, resolve_item as _resolve_item
+from src.logic.abilities import (
+    apply_heal_and_cure as _apply_heal_and_cure,
+    apply_damage_ability as _apply_damage_ability,
+    apply_aoe_ability as _apply_aoe_ability,
+    resolve_ability as _resolve_ability,
+)
 
 class RulesEngine:
-    pass # Base class mechanics happen here
+    """Core Lite 5e rules facade delegating items & abilities while preserving static methods."""
 
     @staticmethod
     def use_item(user: Character, item_name: str, effect_type: str, target: Character = None, enemies: list = None) -> dict:
-        """
-        Applies mathematical effects of an item to the user or target(s) based on
-        the LLM Arbiter's strict categorization.
-        Returns a dict with 'success', 'message', and optional 'damage'.
-        """
-        # effect_type should be one of: SMALL_HEAL, BIG_HEAL, CURE, DAMAGE, NONE
-        
-        if effect_type == "SMALL_HEAL" or effect_type == "HEAL":
-            recipient = target if (target is not None and target not in (enemies or [])) else user
-            value = 10
-            old_hp = recipient.hp
-            recipient.hp = min(recipient.hp + value, recipient.max_hp)
-            healed_amount = recipient.hp - old_hp
-            
-            if healed_amount > 0 and recipient.condition == Condition.UNCONSCIOUS:
-                recipient.condition = Condition.NORMAL
-            return {"success": True, "message": f"Restored {healed_amount} HP! (Now {recipient.hp}/{recipient.max_hp})", "damage": 0}
-            
-        elif effect_type == "BIG_HEAL":
-            recipient = target if (target is not None and target not in (enemies or [])) else user
-            value = 25
-            old_hp = recipient.hp
-            recipient.hp = min(recipient.hp + value, recipient.max_hp)
-            healed_amount = recipient.hp - old_hp
-            
-            if healed_amount > 0 and recipient.condition == Condition.UNCONSCIOUS:
-                recipient.condition = Condition.NORMAL
-            return {"success": True, "message": f"Restored {healed_amount} HP! (Now {recipient.hp}/{recipient.max_hp})", "damage": 0}
-            
-        elif effect_type == "CURE":
-            recipient = target if (target is not None and target not in (enemies or [])) else user
-            if recipient.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]:
-                old_cond = recipient.condition
-                recipient.condition = Condition.NORMAL
-                return {"success": True, "message": f"Cured condition: {old_cond.name} -> NORMAL.", "damage": 0}
-            else:
-                return {"success": False, "message": f"Cannot cure {recipient.condition.name} with this item.", "damage": 0}
-                 
-        elif effect_type == "DAMAGE":
-            value = 15
-            active_enemies = [
-                e for e in (enemies or [])
-                if e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]
-            ]
-            # Explosive / offensive throwables hit all living enemies in the target's Zone
-            if target is not None and target in active_enemies:
-                blast_zone = target.zone
-                affected = [e for e in active_enemies if e.zone == blast_zone]
-            elif target is user:
-                user.take_damage(value)
-                return {"success": True, "message": f"The item detonated in your hands! Took {value} damage.", "damage": value}
-            elif active_enemies:
-                primary = next((e for e in active_enemies if e.zone == user.zone), active_enemies[0])
-                blast_zone = primary.zone
-                affected = [e for e in active_enemies if e.zone == blast_zone]
-            else:
-                user.take_damage(value)
-                return {"success": True, "message": f"No enemies around—the item exploded! Took {value} damage.", "damage": value}
-
-            hit_summaries = []
-            for foe in affected:
-                foe.take_damage(value)
-                hit_summaries.append(f"{foe.name} ({foe.get_health_status()})")
-            return {
-                "success": True,
-                "damage": value,
-                "target_name": ", ".join(foe.name for foe in affected),
-                "message": f"Exploded in {blast_zone.name} zone for {value} damage! Hit: {', '.join(hit_summaries)}.",
-            }
-            
-        elif effect_type in ("RESTORE_ABILITY", "MANA"):
-            recipient = target if (target is not None and target not in (enemies or [])) else user
-            abilities = list(getattr(recipient, "abilities", []) or [])
-            depleted = [a for a in abilities if a.current_uses < a.max_uses]
-            if not depleted:
-                return {"success": False, "message": "All abilities are already at full charges!", "damage": 0}
-            chosen = next((a for a in depleted if "spell" in a.name.lower()), depleted[0])
-            chosen.current_uses += 1
-            return {
-                "success": True,
-                "message": f"Restored +1 charge to {chosen.name} ({chosen.current_uses}/{chosen.max_uses})!",
-                "damage": 0,
-            }
-
-        elif effect_type == "SMOKE":
-            active_enemies = [
-                e for e in (enemies or [])
-                if e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]
-            ]
-            if not active_enemies:
-                return {"success": True, "message": "Thick smoke fills the air around you!", "damage": 0}
-            zones = [Zone.NEAR, Zone.MID, Zone.FAR]
-            u_idx = zones.index(user.zone)
-            smoke_zone = user.zone if any(e.zone == user.zone for e in active_enemies) else min(
-                active_enemies, key=lambda e: abs(zones.index(e.zone) - u_idx)
-            ).zone
-            blinded = []
-            for foe in active_enemies:
-                if foe.zone == smoke_zone:
-                    foe.condition = Condition.BLINDED
-                    blinded.append(foe.name)
-            return {
-                "success": True,
-                "damage": 0,
-                "target_name": ", ".join(blinded) if blinded else user.name,
-                "message": f"Choking smoke engulfs {smoke_zone.name} zone — Blinded: {', '.join(blinded)}!",
-            }
-
-        elif effect_type == "NARRATIVE":
-            return {"success": True, "message": f"You examine the '{item_name}'. (Narrative Effect)", "damage": 0}
-
-        return {"success": True, "message": f"Used '{item_name}'.", "damage": 0}
+        return _use_item(user, item_name, effect_type, target=target, enemies=enemies)
 
     @staticmethod
     def resolve_item(user: Character, item_name: str, effect_type: str, target: Character = None, enemies: list = None) -> dict:
-        """
-        Wraps use_item to return a standard dictionary format compatible with the evaluation tracer.
-        """
-        if user.condition in [Condition.STUNNED, Condition.UNCONSCIOUS, Condition.DEAD]:
-            return {
-                'is_hit': False,
-                'message': f"{user.name} is {user.condition.name} and cannot use items!",
-                'roll': 0, 'total': 0, 'damage': 0, 'is_crit': False, 'disadvantage': False,
-                'state_mutated': None
-            }
-            
-        result = RulesEngine.use_item(user, item_name, effect_type, target=target, enemies=enemies)
-        return {
-            'is_hit': result['success'],
-            'roll': 0,
-            'total': 0,
-            'damage': result.get('damage', 0),
-            'is_crit': False,
-            'disadvantage': False,
-            'message': result['message'],
-            'attacker_name': user.name,
-            'target_name': result.get('target_name', user.name),
-            'state_mutated': result['message']
-        }
+        return _resolve_item(user, item_name, effect_type, target=target, enemies=enemies)
 
     @staticmethod
     def resolve_escape(player: Character, enemies: list) -> dict:
@@ -363,11 +236,7 @@ class RulesEngine:
 
     @staticmethod
     def _apply_heal_and_cure(target: Character, amount: int, clear_debuffs: bool = False) -> int:
-        old_hp = target.hp
-        target.hp = min(target.hp + max(1, amount), target.max_hp)
-        if clear_debuffs and target.condition in (Condition.BLINDED, Condition.RESTRAINED, Condition.PRONE):
-            target.condition = Condition.NORMAL
-        return target.hp - old_hp
+        return _apply_heal_and_cure(target, amount, clear_debuffs=clear_debuffs)
 
     @staticmethod
     def _apply_damage_ability(
@@ -379,19 +248,7 @@ class RulesEngine:
         ability_label: str,
         extra_dmg: int = 0,
     ) -> dict:
-        if target.condition == Condition.DEAD:
-            return {'is_hit': False, 'message': 'Target is already dead!'}
-        dmg = max(1, roll(dice_expr)['total'] + user.stats.get(stat, 0) + bonus + extra_dmg)
-        blind_note = ""
-        if user.condition == Condition.BLINDED:
-            dmg = max(1, dmg // 2)
-            blind_note = " (Blinded: glancing)"
-        target.take_damage(dmg)
-        return {
-            'is_hit': True,
-            'damage': dmg,
-            'message': f"{ability_label} strikes {target.name} for {dmg} damage!{blind_note} ({target.get_health_status()})",
-        }
+        return _apply_damage_ability(user, target, dice_expr, stat, bonus, ability_label, extra_dmg=extra_dmg)
 
     @staticmethod
     def _apply_aoe_ability(
@@ -403,180 +260,11 @@ class RulesEngine:
         bonus: int,
         ability_label: str,
     ) -> dict:
-        pool = enemies or [target]
-        living = [
-            e for e in pool
-            if e.zone == target.zone and e.condition not in (Condition.DEAD, Condition.UNCONSCIOUS)
-        ]
-        if not living and target.condition != Condition.DEAD:
-            living = [target]
-        if not living:
-            return {'is_hit': False, 'message': f"No living targets in {target.zone.name} zone!"}
-        save_dc = max(10, min(18, 10 + user.stats.get(stat, 0)))
-        total_dmg = 0
-        hits = []
-        for foe in living:
-            raw_dmg = max(2, roll(dice_expr)['total'] + user.stats.get(stat, 0) + bonus)
-            if user.condition == Condition.BLINDED:
-                raw_dmg = max(2, raw_dmg // 2)
-            sr = RulesEngine.resolve_saving_throw(
-                foe,
-                Stat.PHYS,
-                dc=save_dc,
-                damage=raw_dmg,
-                half_on_save=True,
-                source_name=ability_label,
-            )
-            dealt = sr.get("damage_taken", 0)
-            total_dmg += dealt
-            save_tag = "Saved" if sr.get("success") else "Full"
-            hits.append(f"{foe.name} ({dealt} dmg/{save_tag})")
-        return {
-            'is_hit': True,
-            'damage': total_dmg,
-            'message': f"{ability_label} erupts in {target.zone.name} zone (Save DC {save_dc}): {', '.join(hits)}.",
-        }
+        return _apply_aoe_ability(user, target, enemies, dice_expr, stat, bonus, ability_label)
 
     @staticmethod
     def resolve_ability(user: Character, target: Character, ability_name: str, enemies: list = None) -> dict:
-        """
-        Resolves deterministic class abilities (starter + unlocked level-up skills).
-        """
-        if user.condition in [Condition.STUNNED, Condition.UNCONSCIOUS, Condition.DEAD]:
-            return {
-                'is_hit': False,
-                'message': f'{user.name} is {user.condition.name} and cannot use abilities!'
-            }
-
-        ab_key = (ability_name or "").lower().strip()
-        temp_atk = int((getattr(user, "temp_buffs", None) or {}).get("attack_bonus", 0))
-        atk_bonus = getattr(user, "attack_bonus", 0) + temp_atk
-        spl_bonus = getattr(user, "spell_bonus", 0) + temp_atk
-
-        if ab_key == "second wind":
-            heal = roll("1d10")['total'] + 1
-            actual_heal = RulesEngine._apply_heal_and_cure(user, heal)
-            return {'is_hit': True, 'message': f"Second Wind restores {actual_heal} HP!"}
-
-        if target is None:
-            return {'is_hit': False, 'message': f"No valid target found for {ab_key}."}
-
-        if ab_key == "spells":
-            sp = RulesEngine.resolve_spell(user, target, spell_name="Arcane Blast", empowered=True)
-            if not sp.get('message'):
-                if sp.get('is_hit'):
-                    crit_txt = " CRITICAL!" if sp.get('is_crit') else ""
-                    sp['message'] = (f"Empowered Arcane Blast hits {target.name} for {sp.get('damage', 0)} damage!{crit_txt}"
-                                     f" ({target.name}: {target.hp}/{target.max_hp} HP)")
-                else:
-                    sp['message'] = f"Empowered Arcane Blast misses {target.name} (rolled {sp.get('total', 0)} vs AC {target.ac})."
-            return sp
-
-        if ab_key in ("power strike", "action surge", "backstab", "assassinate", "quick slash", "smite"):
-            if getattr(user, "zone", Zone.NEAR) != getattr(target, "zone", Zone.NEAR):
-                return {
-                    'is_hit': False,
-                    'range_failed': True,
-                    'message': f"{ability_name} requires melee range (move to {target.zone.name} first)!",
-                }
-
-        if ab_key == "lay on hands":
-            heal = max(1, roll("1d8")['total'] + user.stats.get(Stat.MENT, 0))
-            actual_heal = RulesEngine._apply_heal_and_cure(target, heal)
-            return {'is_hit': True, 'message': f"Lay on Hands restores {actual_heal} HP to {target.name}!"}
-
-        if ab_key == "pray":
-            ment_mod = user.stats.get(Stat.MENT, 0)
-            pray_roll = roll(f"1d20{ment_mod:+}")['total']
-            if pray_roll >= 13:
-                amount = max(1, roll("1d8")['total'] + ment_mod)
-                enemy_roles = {"monster", "villain", "enemy", "minion", "skirmisher", "brute", "boss", "robotics engineer"}
-                is_ally = (target == user) or (getattr(target, 'role', '').lower() not in enemy_roles)
-                if is_ally:
-                    actual_heal = RulesEngine._apply_heal_and_cure(target, amount)
-                    return {'is_hit': True, 'message': f"Pray succeeded! Restored {actual_heal} HP to {target.name}."}
-                target.take_damage(amount)
-                return {'is_hit': True, 'message': f"Pray succeeded! Dealt {amount} radiant damage to {target.name}."}
-            return {'is_hit': False, 'message': f"Pray failed! Rolled {pray_roll} vs DC 13."}
-
-        # Unlocked Defensive / Healing Class Skills
-        if ab_key == "sacred shield":
-            heal = max(2, roll("1d8")['total'] + user.stats.get(Stat.SOC, 0))
-            actual = RulesEngine._apply_heal_and_cure(target, heal, clear_debuffs=True)
-            return {'is_hit': True, 'message': f"Sacred Shield restores {actual} HP to {target.name} and steadies their stance!"}
-
-        if ab_key == "sanctuary heal":
-            heal = max(4, roll("2d8")['total'] + user.stats.get(Stat.MENT, 0))
-            actual = RulesEngine._apply_heal_and_cure(target, heal, clear_debuffs=True)
-            return {'is_hit': True, 'message': f"Sanctuary Heal restores {actual} HP and cleanses debuffs!"}
-
-        if ab_key == "hunter's mend":
-            heal = max(3, roll("1d10")['total'] + user.stats.get(Stat.MENT, 0))
-            actual = RulesEngine._apply_heal_and_cure(target, heal)
-            return {'is_hit': True, 'message': f"Hunter's Mend restores {actual} HP to {target.name}!"}
-
-        # Unlocked & Starter Single-Target Offensive Skills
-        if ab_key == "smite":
-            res = RulesEngine.resolve_attack(user, target, attack_type="melee", ability_name="Smite")
-            if res.get("range_failed"):
-                return res
-            if res.get("is_hit"):
-                crit_txt = " CRITICAL!" if res.get("is_crit") else ""
-                res["message"] = (
-                    f"Divine Smite strikes {target.name} for {res.get('damage', 0)} damage!{crit_txt}"
-                    f" ({target.name}: {target.hp}/{target.max_hp} HP)"
-                )
-            else:
-                res["message"] = (
-                    f"Divine Smite misses {target.name} (rolled {res.get('total', 0)} vs AC {target.ac}). Charge refunded."
-                )
-                res["refund_charge"] = True
-            return res
-        if ab_key == "quick slash":
-            return RulesEngine._apply_damage_ability(user, target, "1d8", Stat.PHYS, atk_bonus, "Quick Slash", extra_dmg=2)
-        if ab_key == "aimed shot":
-            return RulesEngine._apply_damage_ability(user, target, "1d8", Stat.PHYS, atk_bonus, "Aimed Shot", extra_dmg=2)
-        if ab_key == "power strike":
-            return RulesEngine._apply_damage_ability(user, target, "2d8", Stat.PHYS, atk_bonus, "Power Strike")
-        if ab_key == "action surge":
-            res = RulesEngine._apply_damage_ability(user, target, "2d6", Stat.PHYS, atk_bonus, "Action Surge")
-            if res.get("is_hit"):
-                self_heal = RulesEngine._apply_heal_and_cure(user, 5)
-                res["message"] += f" (+{self_heal} HP surge)"
-            return res
-        if ab_key == "judgment":
-            return RulesEngine._apply_damage_ability(user, target, "2d8", Stat.MENT, spl_bonus, "Judgment")
-        if ab_key == "arcane surge":
-            return RulesEngine._apply_damage_ability(user, target, "2d8", Stat.MENT, spl_bonus, "Arcane Surge")
-        if ab_key == "radiant burst":
-            return RulesEngine._apply_damage_ability(user, target, "2d6", Stat.MENT, spl_bonus, "Radiant Burst")
-        if ab_key == "backstab":
-            debuffed = target.condition in (Condition.STUNNED, Condition.RESTRAINED, Condition.BLINDED, Condition.PRONE, Condition.UNCONSCIOUS)
-            bonus_d6 = roll("1d6")['total'] if debuffed else 0
-            return RulesEngine._apply_damage_ability(user, target, "2d8", Stat.PHYS, atk_bonus, "Backstab", extra_dmg=bonus_d6)
-        if ab_key == "shadowstep":
-            if user.condition in (Condition.RESTRAINED, Condition.PRONE):
-                user.condition = Condition.NORMAL
-            warped = user.zone != target.zone
-            user.zone = target.zone
-            res = RulesEngine._apply_damage_ability(user, target, "1d8", Stat.PHYS, atk_bonus, "Shadowstep")
-            if warped and res.get("is_hit"):
-                res["message"] = f"[Warped to {target.zone.name}] " + res["message"]
-            return res
-        if ab_key == "assassinate":
-            return RulesEngine._apply_damage_ability(user, target, "3d8", Stat.PHYS, atk_bonus, "Assassinate")
-        if ab_key == "volley":
-            return RulesEngine._apply_damage_ability(user, target, "2d6", Stat.PHYS, atk_bonus, "Volley")
-
-        # Unlocked AoE Zone Offensive Skills
-        if ab_key == "meteor shard":
-            return RulesEngine._apply_aoe_ability(user, target, enemies, "2d8", Stat.MENT, spl_bonus, "Meteor Shard")
-        if ab_key == "divine wrath":
-            return RulesEngine._apply_aoe_ability(user, target, enemies, "2d8", Stat.MENT, spl_bonus, "Divine Wrath")
-        if ab_key == "rain of arrows":
-            return RulesEngine._apply_aoe_ability(user, target, enemies, "2d6", Stat.PHYS, atk_bonus, "Rain of Arrows")
-
-        return {'is_hit': False, 'message': f"Unknown ability '{ab_key}' resolved."}
+        return _resolve_ability(user, target, ability_name, enemies=enemies)
 
     @staticmethod
     def resolve_spell(caster: Character, target: Character, spell_name: str, empowered: bool = False) -> dict:

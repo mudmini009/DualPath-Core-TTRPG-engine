@@ -18,12 +18,12 @@ Linked Suites: [evaluation/](../../evaluation) &bull; [tests/](../../tests) &bul
 
 ### Source Package (`src/`)
 - **Agents (`src/agents/`):** [__init__.py](../../src/agents/__init__.py) &bull; [base.py](../../src/agents/base.py) &bull; [arbiter_agent.py](../../src/agents/arbiter_agent.py) &bull; [campaign_agent.py](../../src/agents/campaign_agent.py) &bull; [character_agent.py](../../src/agents/character_agent.py) &bull; [narrator_agent.py](../../src/agents/narrator_agent.py) &bull; [quest_architect_agent.py](../../src/agents/quest_architect_agent.py) &bull; [quest_cartographer_agent.py](../../src/agents/quest_cartographer_agent.py)
-- **Engine (`src/engine/`):** [startup.py](../../src/engine/startup.py) &bull; [game_loop.py](../../src/engine/game_loop.py)
-- **Logic (`src/logic/`):** [rules_engine.py](../../src/logic/rules_engine.py) &bull; [combat_manager.py](../../src/logic/combat_manager.py) &bull; [campaign_arcs.py](../../src/logic/campaign_arcs.py) &bull; [dice_roller.py](../../src/logic/dice_roller.py) &bull; [dungeon_generator.py](../../src/logic/dungeon_generator.py) &bull; [dungeon_objects.py](../../src/logic/dungeon_objects.py) &bull; [enemy_ai.py](../../src/logic/enemy_ai.py) &bull; [enemy_factory.py](../../src/logic/enemy_factory.py) &bull; [merchant.py](../../src/logic/merchant.py) &bull; [progression.py](../../src/logic/progression.py) &bull; [time_manager.py](../../src/logic/time_manager.py) &bull; [abilities.py](../../src/logic/abilities.py) *(reserved 1-line placeholder)*
+- **Engine (`src/engine/`):** [startup.py](../../src/engine/startup.py) &bull; [archetypes.py](../../src/engine/archetypes.py) &bull; [character_wizard.py](../../src/engine/character_wizard.py) &bull; [world_wizard.py](../../src/engine/world_wizard.py) &bull; [game_loop.py](../../src/engine/game_loop.py) &bull; [_runtime.py](../../src/engine/_runtime.py) &bull; [shared.py](../../src/engine/shared.py) &bull; [hub_loop.py](../../src/engine/hub_loop.py) &bull; [exploration_loop.py](../../src/engine/exploration_loop.py) &bull; [combat_loop.py](../../src/engine/combat_loop.py)
+- **Logic (`src/logic/`):** [rules_engine.py](../../src/logic/rules_engine.py) &bull; [items.py](../../src/logic/items.py) &bull; [abilities.py](../../src/logic/abilities.py) &bull; [combat_manager.py](../../src/logic/combat_manager.py) &bull; [campaign_arcs.py](../../src/logic/campaign_arcs.py) &bull; [dice_roller.py](../../src/logic/dice_roller.py) &bull; [dungeon_generator.py](../../src/logic/dungeon_generator.py) &bull; [dungeon_objects.py](../../src/logic/dungeon_objects.py) &bull; [enemy_ai.py](../../src/logic/enemy_ai.py) &bull; [enemy_factory.py](../../src/logic/enemy_factory.py) &bull; [merchant.py](../../src/logic/merchant.py) &bull; [progression.py](../../src/logic/progression.py) &bull; [time_manager.py](../../src/logic/time_manager.py)
 - **Models (`src/models/`):** [character.py](../../src/models/character.py) &bull; [game_state.py](../../src/models/game_state.py) &bull; [toon_converter.py](../../src/models/toon_converter.py)
-- **Router (`src/router/`):** [intent_router.py](../../src/router/intent_router.py) &bull; [intents.py](../../src/router/intents.py) &bull; [exploration_router.py](../../src/router/exploration_router.py)
-- **Services (`src/services/`):** [llm_service.py](../../src/services/llm_service.py) &bull; [data_manager.py](../../src/services/data_manager.py) &bull; [quest_loader.py](../../src/services/quest_loader.py) &bull; [rag_service.py](../../src/services/rag_service.py) *(reserved 1-line placeholder)*
-- **UI (`src/ui/`):** [theme.py](../../src/ui/theme.py) &bull; [menu.py](../../src/ui/menu.py) &bull; [dashboard.py](../../src/ui/dashboard.py) &bull; [exploration_ui.py](../../src/ui/exploration_ui.py) &bull; [character_sheet.py](../../src/ui/character_sheet.py)
+- **Router (`src/router/`):** [intent_router.py](../../src/router/intent_router.py) &bull; [intents.py](../../src/router/intents.py) &bull; [target_matching.py](../../src/router/target_matching.py) &bull; [creative_handler.py](../../src/router/creative_handler.py) &bull; [exploration_router.py](../../src/router/exploration_router.py)
+- **Services (`src/services/`):** [llm_service.py](../../src/services/llm_service.py) &bull; [data_manager.py](../../src/services/data_manager.py) &bull; [quest_loader.py](../../src/services/quest_loader.py)
+- **UI (`src/ui/`):** [theme.py](../../src/ui/theme.py) &bull; [menu.py](../../src/ui/menu.py) &bull; [dashboard.py](../../src/ui/dashboard.py) &bull; [exploration_ui.py](../../src/ui/exploration_ui.py) &bull; [banners.py](../../src/ui/banners.py) &bull; [hub_ui.py](../../src/ui/hub_ui.py) &bull; [codex_ui.py](../../src/ui/codex_ui.py) &bull; [character_sheet.py](../../src/ui/character_sheet.py)
 
 ### Data Assets (`data/`)
 - **Active State:** [campaign_active.json](../../data/active/campaign_active.json) &bull; [campaign_log.txt](../../data/active/campaign_log.txt) &bull; [world_lore.txt](../../data/active/world_lore.txt)
@@ -58,13 +58,14 @@ Linked Suites: [evaluation/](../../evaluation) &bull; [tests/](../../tests) &bul
 
 ---
 
-## 3. Automated Test Suite (`tests/`, 165 `pytest` Cases)
+## 3. Automated Test Suite (`tests/`, 170 `pytest` Cases)
 
 Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 
 | Test File | What It Verifies |
 | :--- | :--- |
 | [test_abilities.py](../../tests/test_abilities.py) | `Pray` charges, combo `Pray + Attack`, `Smite` on hit, combo early break |
+| [test_architecture_modules.py](../../tests/test_architecture_modules.py) | Modular package imports, `rag_service.py` stub removal, `game_loop.py` facade size, and re-export identity parity across `engine`, `logic`, `router`, and `ui` |
 | [test_auto_loot.py](../../tests/test_auto_loot.py) | Enemy inventory transfer and clearing on `VICTORY` |
 | [test_consumables.py](../../tests/test_consumables.py), [test_consumables2.py](../../tests/test_consumables2.py) | `USE` item grounding, healing, cure, self-damage |
 | [test_debug_mode.py](../../tests/test_debug_mode.py) | Verbose math trace & `DEBUG_MODE` toggle |

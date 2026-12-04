@@ -2,7 +2,7 @@
 
 [Hub](./README.md) &bull; **01 Flows & Loops** &bull; [02 Agents & Routers &rarr;](./02_Agents_Routers_and_Prompts.md)
 
-Linked Code: [main.py](../../main.py) &bull; [src/engine/startup.py](../../src/engine/startup.py) &bull; [src/engine/game_loop.py](../../src/engine/game_loop.py) &bull; [src/ui/menu.py](../../src/ui/menu.py)
+Linked Code: [main.py](../../main.py) &bull; [src/engine/startup.py](../../src/engine/startup.py) ([archetypes.py](../../src/engine/archetypes.py), [character_wizard.py](../../src/engine/character_wizard.py), [world_wizard.py](../../src/engine/world_wizard.py)) &bull; [src/engine/game_loop.py](../../src/engine/game_loop.py) ([hub_loop.py](../../src/engine/hub_loop.py), [exploration_loop.py](../../src/engine/exploration_loop.py), [combat_loop.py](../../src/engine/combat_loop.py), [shared.py](../../src/engine/shared.py), [_runtime.py](../../src/engine/_runtime.py)) &bull; [src/ui/menu.py](../../src/ui/menu.py)
 
 ---
 
@@ -28,20 +28,20 @@ flowchart LR
 
 ### Boot Details
 - **`main.py::check_api_setup()` ([main.py](../../main.py#L22-L48)):** Calls `dotenv.load_dotenv()`. If `GEMINI_API_KEY` is missing, interactively prompts the user and appends it to `.env` before entering the menu loop.
-- **`startup.py` Hybrid "Skeleton-and-Flesh" Creation ([startup.py](../../src/engine/startup.py#L25-L102)):**
-  - During custom character creation (`_generate_custom_character`), the LLM supplies narrative flesh (`archetype_tag`, suggested `name`, `dynamic_title`, `lore`, `stat_justification`, `flavor_trinkets`) with a terminal `[1] Accept / [2] Reroll / [3] Refine` preview loop.
-  - `_load_archetype_math(archetype)` loads fixed numbers from [data/premade/characters/](../../data/premade/characters) or falls back to `HARDCODED_ARCHETYPES` (`fighter`, `mage`, `rogue`, `cleric`, `ranger`, `paladin`). The LLM can **never** choose HP, AC, stats, or ability charges.
+- **`startup.py` Hybrid "Skeleton-and-Flesh" Creation ([startup.py](../../src/engine/startup.py), [archetypes.py](../../src/engine/archetypes.py), [character_wizard.py](../../src/engine/character_wizard.py), [world_wizard.py](../../src/engine/world_wizard.py)):**
+  - During custom character creation (`_generate_custom_character` in [character_wizard.py](../../src/engine/character_wizard.py)), the LLM supplies narrative flesh (`archetype_tag`, suggested `name`, `dynamic_title`, `lore`, `stat_justification`, `flavor_trinkets`) with a terminal `[1] Accept / [2] Rename Hero / [3] Reroll / [4] Refine` preview loop.
+  - `_load_archetype_math(archetype)` in [archetypes.py](../../src/engine/archetypes.py) loads fixed numbers from [data/premade/characters/](../../data/premade/characters) or falls back to `HARDCODED_ARCHETYPES` (`fighter`, `mage`, `rogue`, `cleric`, `ranger`, `paladin`). The LLM can **never** choose HP, AC, stats, or ability charges.
   - All six classes ship premade JSON templates (`fighter`, `mage`, `cleric`, `paladin`, `rogue`, `ranger`); `HARDCODED_ARCHETYPES` mirrors them as a fallback (Rogue/Ranger: `17 HP`, `AC 14`, `Quick Slash` / `Aimed Shot`).
-- **Save Files Initialized ([startup.py](../../src/engine/startup.py#L14-L19)):**
+- **Save Files Initialized ([startup.py](../../src/engine/startup.py)):**
   - `ACTIVE_FILE`: [data/active/campaign_active.json](../../data/active/campaign_active.json)
   - `LOG_FILE`: [data/active/campaign_log.txt](../../data/active/campaign_log.txt)
   - `ACTIVE_LORE_FILE`: [data/active/world_lore.txt](../../data/active/world_lore.txt)
 
 ---
 
-## 2. Phase State Machine (`game_loop.py`)
+## 2. Phase State Machine (`game_loop.py` + Loop Modules)
 
-[src/engine/game_loop.py](../../src/engine/game_loop.py) contains all three runtime loops cleanly decoupled via `global_state["current_phase"]`:
+[src/engine/game_loop.py](../../src/engine/game_loop.py) acts as the backward-compatible facade (`resume_from_save()`, `DEBUG_MODE`, and symbol re-exports via [_runtime.py](../../src/engine/_runtime.py)) over three decoupled runtime loop modules keyed on `global_state["current_phase"]` plus shared helpers in [shared.py](../../src/engine/shared.py):
 
 ```mermaid
 stateDiagram-v2
@@ -61,14 +61,14 @@ stateDiagram-v2
 
 ## 3. Loop 1 — Guild Hub (`start_hub_loop`)
 
-Located at `start_hub_loop()` in [game_loop.py](../../src/engine/game_loop.py):
+Located at `start_hub_loop()` in [hub_loop.py](../../src/engine/hub_loop.py) (re-exported by [game_loop.py](../../src/engine/game_loop.py)):
 
 1. Sets `current_phase="HUB"`, `current_quest_id="hub"`, `current_node_id="hub_main"`, `is_in_combat=False`.
 2. Extracts any `[PROLOGUE] ...` entry from `story_memory` and frames `llm_service.narrate_hub_welcome(...)` via `dm_speech`.
 3. Checks `available_quests = QuestLoader.list_available_quests()`. If `exploration.auto_generate_quests` is `True` and `len(available_quests) < quest_board_size` (`5` by default), calls `llm_service.generate_quest_board(...)` and saves lightweight stub quest JSONs (empty `nodes: {}` + `_meta`).
-4. Commands handled in the Hub (`help` / `h` / `?` opens [render_help("hub")](../../src/ui/exploration_ui.py)):
-   - `talk / speak / guildmaster / varek / bram / lyra / archivist` -> Enters `_run_hub_npc_talk()` ([game_loop.py](../../src/engine/game_loop.py)), displaying the `HUB_NPCS` roster (`Guildmaster Varek`, `Quartermaster Bram`, `Archivist Lyra`), calling `record_npc_met(global_state, npc_id)`, and generating lore/memory-grounded responses via `llm_service.narrate_npc_dialogue()`. Typing `shop` with Bram transitions into `_run_hub_merchant()`; typing `start` / `accept` / `embark` with Varek directly returns `"START_CAMPAIGN"` to launch the active Campaign Chapter.
-   - `shop / merchant / store / buy / sell` -> Enters `_run_hub_merchant()` ([game_loop.py](../../src/engine/game_loop.py)), presenting hardcoded consumables & non-stacking gear upgrades ([merchant.py](../../src/logic/merchant.py)), loot resale, and Quartermaster LLM voice flavor.
+4. Commands handled in the Hub (`help` / `h` / `?` opens [render_help("hub")](../../src/ui/codex_ui.py)):
+   - `talk / speak / guildmaster / varek / bram / lyra / archivist` -> Enters `_run_hub_npc_talk()` ([hub_loop.py](../../src/engine/hub_loop.py)), displaying the `HUB_NPCS` roster (`Guildmaster Varek`, `Quartermaster Bram`, `Archivist Lyra`), calling `record_npc_met(global_state, npc_id)`, and generating lore/memory-grounded responses via `llm_service.narrate_npc_dialogue()`. Typing `shop` with Bram transitions into `_run_hub_merchant()`; typing `start` / `accept` / `embark` with Varek directly returns `"START_CAMPAIGN"` to launch the active Campaign Chapter.
+   - `shop / merchant / store / buy / sell` -> Enters `_run_hub_merchant()` ([hub_loop.py](../../src/engine/hub_loop.py)), presenting hardcoded consumables & non-stacking gear upgrades ([merchant.py](../../src/logic/merchant.py)), loot resale, and Quartermaster LLM voice flavor.
    - `rest / sleep / camp` -> `TimeManager.apply_long_rest(party, global_state)` (+8 hours, full HP, clears `temp_buffs`, resets **all** `short_rest` and `long_rest` ability uses).
    - `quest / board / job / mission / bounty` -> Pins the active Campaign Chapter from [campaign_arcs.py](../../src/logic/campaign_arcs.py) at `#1` (`[👑 Campaign Ch.X/3]`), followed by `[2..N+1]` board quests (`sample_dungeon` & `crypt_of_embers` tagged pre-made; others tagged generated + difficulty badge + XP/Gold bounty), delegating launch to `_launch_quest_from_hub()`:
      - Calls `data_manager.delete_quest_state(chosen_id)` so replaying a quest resets visited/cleared progress cleanly.
@@ -81,7 +81,7 @@ Located at `start_hub_loop()` in [game_loop.py](../../src/engine/game_loop.py):
 
 ## 4. Loop 2 — Point-Crawl Exploration (`start_exploration_loop`)
 
-Located at `start_exploration_loop()` in [game_loop.py](../../src/engine/game_loop.py):
+Located at `start_exploration_loop()` in [exploration_loop.py](../../src/engine/exploration_loop.py) (re-exported by [game_loop.py](../../src/engine/game_loop.py)):
 
 - **Template-vs-Instance Isolation:** Loads live quest state from `data_manager.load_quest_state(quest_id)` first (covering both saved delves and persistent Campaign Chapters), falling back to `QuestLoader.load_quest`. Master quest templates under `data/quests/` remain read-only. Tracks `was_active_quest` before assigning `global_state["current_quest_id"]` so fresh Campaign delves render `ENTERING DUNGEON`.
 - **Visited vs. Cleared Decoupling:**
@@ -109,7 +109,7 @@ Located at `start_exploration_loop()` in [game_loop.py](../../src/engine/game_lo
 
 ## 5. Loop 3 — Turn-Based Combat (`start_combat_loop`)
 
-Located at [game_loop.py](../../src/engine/game_loop.py#L113-L450):
+Located at `start_combat_loop()` in [combat_loop.py](../../src/engine/combat_loop.py) (re-exported by [game_loop.py](../../src/engine/game_loop.py)):
 
 1. Initializes [InitiativeQueue](../../src/logic/combat_manager.py) (`1d20 + PHYS` descending across `party + enemies`) and renders a 3-zone tactical HUD (`NEAR / MID / FAR` positioning strip + short-ID target HP/range table via [dashboard.py](../../src/ui/dashboard.py)).
 2. Active **Player** turn:

@@ -182,10 +182,20 @@ DualPath-Core-TTRPG-engine/
 │   │   ├── quest_architect_agent.py    # Procedural quest concept & difficulty tag generation
 │   │   └── quest_cartographer_agent.py # LLM narrative skinning over Python dungeon skeletons
 │   ├── engine/
-│   │   ├── startup.py              # Campaign load/new-game flow, char creation & prologue setup
-│   │   └── game_loop.py            # Hub, Exploration, and Turn-Based Combat loops
+│   │   ├── startup.py              # Startup orchestrator & backward-compatible facade
+│   │   ├── archetypes.py           # Premade character JSON loader, HARDCODED_ARCHETYPES & HARDCODED_BESTIARY
+│   │   ├── character_wizard.py     # Premade selector, custom hero LLM wizard & inline name prompt
+│   │   ├── world_wizard.py         # Premade/custom world lore selection & expansion wizard
+│   │   ├── game_loop.py            # Campaign engine facade (`resume_from_save()`) & symbol re-exports
+│   │   ├── _runtime.py             # Shared `resolve()` patch hook & `DEBUG_MODE` state sync
+│   │   ├── shared.py               # Shared status/bag panels, out-of-combat items, victory & rescue helpers
+│   │   ├── hub_loop.py             # Guildhall Hub loop, Quartermaster shop & NPC dialogue
+│   │   ├── exploration_loop.py     # Point-crawl dungeon exploration, interactables & puzzle loop
+│   │   └── combat_loop.py          # Turn-based initiative combat loop
 │   ├── logic/
-│   │   ├── rules_engine.py         # Deterministic Path A attacks, checks, items, clamping
+│   │   ├── rules_engine.py         # Deterministic Path A attacks, checks, saving throws & facade delegation
+│   │   ├── items.py                # Deterministic consumable item resolution (`use_item`, `resolve_item`)
+│   │   ├── abilities.py            # Class skills, heals, AoE spells & `resolve_ability` execution
 │   │   ├── combat_manager.py       # InitiativeQueue turn ordering
 │   │   ├── campaign_arcs.py        # Pure-Python Guildhall NPC roster & 3-chapter Campaign chain
 │   │   ├── dice_roller.py          # Dice expression parser (1d20, d8, modifiers)
@@ -195,26 +205,29 @@ DualPath-Core-TTRPG-engine/
 │   │   ├── enemy_factory.py        # Skeleton & Flesh proportional enemy scaling
 │   │   ├── merchant.py             # Pure-Python Hub Quartermaster shop, upgrade & resale rules
 │   │   ├── progression.py          # Pure-Python XP curves, level-ups, bounties & class skills
-│   │   ├── time_manager.py         # Short/Long Rest ability & recovery handling
-│   │   └── abilities.py            # Reserved placeholder module for abilities expansion
+│   │   └── time_manager.py         # Short/Long Rest ability & recovery handling
 │   ├── models/
 │   │   ├── character.py            # Character, Stat, Zone, Condition, Ability dataclasses
 │   │   ├── game_state.py           # GameState dataclass container
 │   │   └── toon_converter.py       # Bidirectional TOON serialization / deserialization
 │   ├── router/
 │   │   ├── intent_router.py        # Combat Two-Pass intent classifier
-│   │   ├── intents.py              # Fixed/Creative execution & difflib item matching
+│   │   ├── intents.py              # Fixed Path-A executor & backward-compatible router facade
+│   │   ├── target_matching.py      # 5-tier enemy target resolution & difflib inventory matching
+│   │   ├── creative_handler.py     # Path-B creative stunt arbitration & guardrail execution
 │   │   └── exploration_router.py   # Pass-1 Regex + Pass-2 LLM exploration router
 │   ├── services/
 │   │   ├── llm_service.py          # Backward-compatible facade over src/agents/*
 │   │   ├── data_manager.py         # JSON campaign persistence & O(1) memory deques
-│   │   ├── quest_loader.py         # Read-only point-crawl quest graph loader & BFS state helper
-│   │   └── rag_service.py          # Reserved placeholder module for future RAG expansion
+│   │   └── quest_loader.py         # Read-only point-crawl quest graph loader & BFS state helper
 │   └── ui/
-│       ├── theme.py                # Zero-dependency ANSI + Unicode box-drawing TUI helpers
+│       ├── theme.py                # Zero-dependency ANSI, Unicode box-drawing & `format_game_time()` helpers
 │       ├── menu.py                 # Interactive CLI menus, campaign selectors & save preview
 │       ├── dashboard.py            # 3-zone tactical Combat HUD & short-ID target roster
-│       ├── exploration_ui.py       # Hub/Exploration HUD, Fog-of-War Map, Journal & Help panels
+│       ├── exploration_ui.py       # Exploration HUD, Fog-of-War Map & backward-compatible UI facade
+│       ├── banners.py              # Level-up, Last Stand, Rescue, Trap, Object & Campaign Arc banners
+│       ├── hub_ui.py               # Guildhall Hub & Quartermaster Shop terminal panels
+│       ├── codex_ui.py             # Journal codex & context-aware Help panels
 │       └── character_sheet.py      # Framed Character Sheet & World Lore terminal renderers
 │
 ├── data/
