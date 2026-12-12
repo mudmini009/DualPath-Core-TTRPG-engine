@@ -22,6 +22,8 @@ from src.ui.banners import (
     render_last_stand_banner,
     render_level_up_banner,
     render_object_result_banner,
+    render_pre_combat_panel,
+    render_pre_combat_result_banner,
     render_trap_banner,
 )
 from src.ui.hub_ui import _SHOP_SHORT_SUMMARIES, render_hub_dashboard, render_merchant_shop

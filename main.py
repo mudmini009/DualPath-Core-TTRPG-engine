@@ -7,7 +7,7 @@ import warnings
 
 # Suppress noisy third-party deprecation warnings before importing Gemini clients
 warnings.filterwarnings("ignore", category=FutureWarning, module=r"google\..*")
-warnings.filterwarnings("ignore", category=FutureWarning, message=r".*google\.generativeai.*")
+warnings.filterwarnings("ignore", category=FutureWarning, message=r"(?s).*google\.generativeai.*")
 
 # Ensure we can import from src
 sys.path.append(os.getcwd())

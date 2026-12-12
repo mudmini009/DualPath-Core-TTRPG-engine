@@ -43,7 +43,8 @@ def apply_damage_ability(
     """Resolves a single-target deterministic damage skill."""
     if target.condition == Condition.DEAD:
         return {'is_hit': False, 'message': 'Target is already dead!'}
-    dmg = max(1, _roll(dice_expr)['total'] + user.stats.get(stat, 0) + bonus + extra_dmg)
+    surprise_bonus = 3 if int((getattr(user, "temp_buffs", None) or {}).get("surprise_advantage", 0)) > 0 else 0
+    dmg = max(1, _roll(dice_expr)['total'] + user.stats.get(stat, 0) + bonus + extra_dmg + surprise_bonus)
     blind_note = ""
     if user.condition == Condition.BLINDED:
         dmg = max(1, dmg // 2)
@@ -79,8 +80,9 @@ def apply_aoe_ability(
     total_dmg = 0
     hits = []
     rules_cls = _rules_engine_cls()
+    surprise_bonus = 3 if int((getattr(user, "temp_buffs", None) or {}).get("surprise_advantage", 0)) > 0 else 0
     for foe in living:
-        raw_dmg = max(2, _roll(dice_expr)['total'] + user.stats.get(stat, 0) + bonus)
+        raw_dmg = max(2, _roll(dice_expr)['total'] + user.stats.get(stat, 0) + bonus + surprise_bonus)
         if user.condition == Condition.BLINDED:
             raw_dmg = max(2, raw_dmg // 2)
         sr = rules_cls.resolve_saving_throw(

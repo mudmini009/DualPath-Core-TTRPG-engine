@@ -7,10 +7,18 @@ class InitiativeQueue:
     Manages turn order in combat by rolling initiative for all combatants
     and cycling through them queue-style.
     """
-    def __init__(self, party: List[Character], enemies: List[Character]):
+    def __init__(
+        self,
+        party: List[Character],
+        enemies: List[Character],
+        surprise_party: bool = False,
+        enemy_init_bonus: int = 0,
+    ):
         self.party_ids = {p.id for p in party}
         self.enemy_ids = {e.id for e in enemies}
         self.combatants = party + enemies
+        self.surprise_party = bool(surprise_party)
+        self.enemy_init_bonus = int(enemy_init_bonus or 0)
         self.queue: List[Character] = []
         self.round_number = 1
         self.current_index = 0
@@ -18,16 +26,29 @@ class InitiativeQueue:
 
     def _roll_initiative(self):
         """Rolls 1d20 + PHYS bonus for all combatants and sorts them."""
-        initiatives = []
+        party_inits = []
+        enemy_inits = []
         for char in self.combatants:
-            # We'll use PHYS bonus for initiative for now in 5e Lite
             bonus = char.stats.get(Stat.PHYS, 0)
-            roll = random.randint(1, 20) + bonus
-            initiatives.append((char, roll))
-            
-        # Sort descending by roll
-        initiatives.sort(key=lambda x: x[1], reverse=True)
-        
+            is_enemy = (char.id in self.enemy_ids) or (char.id not in self.party_ids)
+            if is_enemy and self.enemy_init_bonus:
+                bonus += self.enemy_init_bonus
+            init_roll = random.randint(1, 20) + bonus
+            if is_enemy:
+                enemy_inits.append((char, init_roll))
+            else:
+                party_inits.append((char, init_roll))
+
+        if self.surprise_party:
+            party_inits.sort(key=lambda x: x[1], reverse=True)
+            enemy_inits.sort(key=lambda x: x[1], reverse=True)
+            initiatives = party_inits + enemy_inits
+            header = "\n🎲 --- INITIATIVE ORDER (⚡ SURPRISE!) --- 🎲"
+        else:
+            initiatives = party_inits + enemy_inits
+            initiatives.sort(key=lambda x: x[1], reverse=True)
+            header = "\n🎲 --- INITIATIVE ORDER --- 🎲"
+
         # Build pure queue and position on first conscious / non-pacified actor
         self.queue = [char for char, _ in initiatives]
         self.current_index = -1
@@ -36,10 +57,11 @@ class InitiativeQueue:
                 self.current_index = idx
                 char.reset_turn()
                 break
-        
-        print("\n🎲 --- INITIATIVE ORDER --- 🎲")
-        for i, (char, roll) in enumerate(initiatives):
-            print(f"{i+1}. {char.name} ({roll})")
+
+        print(header)
+        for i, (char, init_roll) in enumerate(initiatives):
+            suffix = " (Surprise!)" if (self.surprise_party and char.id in self.party_ids) else ""
+            print(f"{i+1}. {char.name} ({init_roll}){suffix}")
         print("----------------------------\n")
 
     def get_current_actor(self) -> Optional[Character]:

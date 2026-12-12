@@ -167,7 +167,12 @@ class RulesEngine:
             damage_dice_sides = 6
         
         stat_bonus = attacker.stats.get(attack_stat, 0)
-        temp_atk = int((getattr(attacker, "temp_buffs", None) or {}).get("attack_bonus", 0))
+        attacker_buffs = getattr(attacker, "temp_buffs", None) or {}
+        temp_atk = int(attacker_buffs.get("attack_bonus", 0))
+        surprise_active = int(attacker_buffs.get("surprise_advantage", 0)) > 0
+        if surprise_active:
+            tactical_bonus += 5
+            tactical_message += " (+5 Surprise!)"
         effective_ac = target.ac + int((getattr(target, "temp_buffs", None) or {}).get("ac_bonus", 0))
 
         # Step 4: Disadvantage
@@ -201,7 +206,8 @@ class RulesEngine:
         if is_hit:
             # Critical Hit: Double dice count
             final_dice_count = damage_dice_count * 2 if is_crit else damage_dice_count
-            total_bonus = stat_bonus + weapon_bonus + temp_atk
+            surprise_dmg = 3 if surprise_active else 0
+            total_bonus = stat_bonus + weapon_bonus + temp_atk + surprise_dmg
             
             # Construct damage string: e.g. "1d8+5" or "1d6-1"
             dmg_expression = f"{final_dice_count}d{damage_dice_sides}{total_bonus:+}"
@@ -296,7 +302,11 @@ class RulesEngine:
         # Spells always use MENT and 1d10 (+ purchased arcane focus spell_bonus + shrine temp_buffs)
         stat_bonus = caster.stats.get(Stat.MENT, 0)
         spell_bonus = getattr(caster, "spell_bonus", 0)
-        temp_atk = int((getattr(caster, "temp_buffs", None) or {}).get("attack_bonus", 0))
+        caster_buffs = getattr(caster, "temp_buffs", None) or {}
+        temp_atk = int(caster_buffs.get("attack_bonus", 0))
+        surprise_active = int(caster_buffs.get("surprise_advantage", 0)) > 0
+        if surprise_active:
+            tactical_bonus += 5
         effective_ac = target.ac + int((getattr(target, "temp_buffs", None) or {}).get("ac_bonus", 0))
 
         hit_expression = f"1d20{stat_bonus + spell_bonus + temp_atk + tactical_bonus:+}"
@@ -311,12 +321,13 @@ class RulesEngine:
         damage = 0
         
         if is_hit:
+            surprise_dmg = 3 if surprise_active else 0
             if empowered:
                 dice_count = 4 if is_crit else 2
-                dmg_expression = f"{dice_count}d8{stat_bonus + spell_bonus + temp_atk:+}"
+                dmg_expression = f"{dice_count}d8{stat_bonus + spell_bonus + temp_atk + surprise_dmg:+}"
             else:
                 dice_count = 2 if is_crit else 1
-                dmg_expression = f"{dice_count}d10{stat_bonus + spell_bonus + temp_atk:+}"
+                dmg_expression = f"{dice_count}d10{stat_bonus + spell_bonus + temp_atk + surprise_dmg:+}"
             damage_result = roll(dmg_expression)
             
             damage = damage_result['total']

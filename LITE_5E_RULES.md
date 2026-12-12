@@ -66,6 +66,22 @@ Each stat has a **Modifier** ranging from **–2 to +5**, which is added to your
 
 ---
 
+## Pre-Combat Choice (Ambush, Sneak & Parley)
+
+Entering an uncleared enemy chamber does not force an immediate brawl — before **Initiative** is rolled, you get a quick tactical standoff (`[1]`–`[4]`, `[0]`, or any custom approach in plain English):
+
+- **`[1] Charge In`:** Draw steel and roll **Initiative** immediately with zero checks.
+- **`[2] Ambush` (`PHYS` vs Alertness DC):** Strike from cover!
+  - **Success:** Triggers a **Surprise Round** — your party acts **1st** in Initiative, your opening Round-1 Attack, Spell, or Skill gains **+5 Hit Advantage and +3 Strike Damage**, and **surprised enemies skip their Turn 1**.
+  - **Failure:** Foes spot your movement (`+3` enemy Initiative).
+- **`[3] Sneak Past` (`PHYS` vs Stealth DC · non-Boss chambers):** Slip through unseen without shedding blood, clearing the patrol cleanly for **40% XP** (no loot). Failure alerts the enemies (`+3` enemy Initiative). *(Cannot skip a Boss chamber — use Ambush, Parley, Charge In, or Pull Back.)*
+- **`[4] Parley / Intimidate / Bribe` (`SOC` vs Resolve DC):** Talk foes down, bluff, intimidate, or offer gold from your purse to clear the room peacefully (**50% XP**, enemies `PACIFIED`).
+  - **Bosses** have `+3` Resolve resistance (`[3] Parley/Bluff`); **Beasts** use **Calm/Scare Beast** (`+1` DC); **Mindless Undead** ignore idle chatter unless you speak a fitting faith/magic/relic gambit evaluated by the **Arbiter**.
+- **`[0] Pull Back` (`back`):** Withdraw quietly to the previous room before combat begins.
+- **Scout & Guild Perks:** **Rogues & Rangers** gain **`+2` Scout mastery** on Ambush and Sneak checks; holding the **`Champion of the Guild`** title grants **`+1` Guild Reputation** on Parley. Nat 20 always succeeds; Nat 1 always fails.
+
+---
+
 ## Combat System
 
 Combat is **Turn-based** and utilizes a grid-less **Zone-based** positioning system.

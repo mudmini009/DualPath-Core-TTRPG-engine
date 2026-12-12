@@ -7,6 +7,7 @@ from src.agents.character_agent import CharacterAgent
 from src.engine import startup
 from src.engine.game_loop import start_combat_loop
 from src.logic.merchant import get_catalog
+from src.logic.pre_combat import compute_pre_combat_dcs
 from src.models.character import Ability, Character, Condition, RechargeType, Stat, Zone
 from src.services.data_manager import DataManager
 from src.ui.character_sheet import render_character_sheet, render_world_lore_preview
@@ -17,6 +18,8 @@ from src.ui.exploration_ui import (
     render_hub_dashboard,
     render_journal,
     render_merchant_shop,
+    render_pre_combat_panel,
+    render_pre_combat_result_banner,
 )
 from src.ui.theme import STANDARD_PANEL_WIDTH, dm_speech, strip_ansi, visible_len
 
@@ -204,6 +207,10 @@ def test_world_lore_strips_markdown_hashes_and_all_boxes_uniform_width():
     }
     qdata = {"name": "Foundry Heist", "nodes": {"n1": node, "n2": {"name": "Boiler Core", "visited": False}}}
 
+    dcs_combat = compute_pre_combat_dcs([enemy], quest_data={"difficulty": "hard"}, node={"name": "Foundry Hall", "event_type": "combat"})
+    boss_foe = Character("b1", "Clockwork Overseer", "Boss", hp=40, max_hp=40, ac=15, stats={})
+    dcs_boss = compute_pre_combat_dcs([boss_foe], quest_data={"difficulty": "deadly"}, node={"name": "Core Sanctum", "event_type": "boss"})
+
     renders = []
     for fn in [
         lambda: render_hub_dashboard([hero], gs, available_quests=[{"id": "sample_dungeon", "name": "Smuggler Mine"}]),
@@ -216,6 +223,10 @@ def test_world_lore_strips_markdown_hashes_and_all_boxes_uniform_width():
         lambda: render_help("hub"),
         lambda: render_help("exploration"),
         lambda: dm_speech("A long atmospheric narration about brass gears, volatile fluids, and lurking shadows."),
+        lambda: render_pre_combat_panel(hero, [enemy], {"name": "Foundry Hall", "event_type": "combat"}, dcs_combat, previous_room_name="Outer Catwalk With Long Name"),
+        lambda: render_pre_combat_panel(hero, [boss_foe], {"name": "Core Sanctum", "event_type": "boss"}, dcs_boss, previous_room_name="Boiler Core"),
+        lambda: render_pre_combat_result_banner("AMBUSH", {"success": True, "roll": 16, "modifier": 4, "total": 20, "dc": 12, "stat": "PHYS", "perk_note": "Scout +2"}, {"spent_item": "Smoke Bomb"}),
+        lambda: render_pre_combat_result_banner("PARLEY", {"success": True, "roll": 14, "modifier": 2, "total": 16, "dc": 13, "stat": "SOC", "perk_note": "Guild Rep +1"}, {"spent_gold": 15, "xp_gain": 25}),
     ]:
         b = io.StringIO()
         with redirect_stdout(b):

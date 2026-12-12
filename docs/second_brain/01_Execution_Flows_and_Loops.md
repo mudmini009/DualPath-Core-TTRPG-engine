@@ -2,7 +2,7 @@
 
 [Hub](./README.md) &bull; **01 Flows & Loops** &bull; [02 Agents & Routers &rarr;](./02_Agents_Routers_and_Prompts.md)
 
-Linked Code: [main.py](../../main.py) &bull; [src/engine/startup.py](../../src/engine/startup.py) ([archetypes.py](../../src/engine/archetypes.py), [character_wizard.py](../../src/engine/character_wizard.py), [world_wizard.py](../../src/engine/world_wizard.py)) &bull; [src/engine/game_loop.py](../../src/engine/game_loop.py) ([hub_loop.py](../../src/engine/hub_loop.py), [exploration_loop.py](../../src/engine/exploration_loop.py), [combat_loop.py](../../src/engine/combat_loop.py), [shared.py](../../src/engine/shared.py), [_runtime.py](../../src/engine/_runtime.py)) &bull; [src/ui/menu.py](../../src/ui/menu.py)
+Linked Code: [main.py](../../main.py) &bull; [src/engine/startup.py](../../src/engine/startup.py) ([archetypes.py](../../src/engine/archetypes.py), [character_wizard.py](../../src/engine/character_wizard.py), [world_wizard.py](../../src/engine/world_wizard.py)) &bull; [src/engine/game_loop.py](../../src/engine/game_loop.py) ([hub_loop.py](../../src/engine/hub_loop.py), [exploration_loop.py](../../src/engine/exploration_loop.py), [pre_combat_loop.py](../../src/engine/pre_combat_loop.py), [combat_loop.py](../../src/engine/combat_loop.py), [shared.py](../../src/engine/shared.py), [_runtime.py](../../src/engine/_runtime.py)) &bull; [src/ui/menu.py](../../src/ui/menu.py)
 
 ---
 
@@ -49,7 +49,9 @@ stateDiagram-v2
     HUB --> HUB: SHOP (Quartermaster) / REST (Long Rest 8h) / STATUS / INVENTORY / JOURNAL / HELP / QUEST BOARD
     HUB --> EXPLORATION: Select Quest (Stubs trigger Cartographer)
     EXPLORATION --> EXPLORATION: MOVE [1..N] / MAP / LOOK / REST (Short 1h) / PUZZLE_ATTEMPT (+XP/Gold) / HELP
-    EXPLORATION --> COMBAT: Enter uncleared combat or boss node
+    EXPLORATION --> PRECOMBAT: Enter uncleared combat or boss node
+    PRECOMBAT --> EXPLORATION: Pull Back [0] or Sneak / Parley Success (cleared = True)
+    PRECOMBAT --> COMBAT: Charge In / Ambush Surprise / Failed Approach (+3 Enemy Init)
     COMBAT --> EXPLORATION: VICTORY -> Auto-Loot + XP/Gold/Level-Up + Summarize -> mark_cleared
     COMBAT --> HUB: Quick Battle return / FLEE (combat ends)
     EXPLORATION --> HUB: EXIT_HUB (allowed ONLY at entrance_node) or VICTORY (+Bounty)
@@ -99,9 +101,11 @@ Located at `start_exploration_loop()` in [exploration_loop.py](../../src/engine/
   5. **Rest Guard & 2-Rest Delve Cap:** `get_rest_rejection_message(current_node)` blocks `REST` in uncleared `combat`, `boss`, or `puzzle` rooms; permitted delves allow up to `2` Short Rests (`short_rests_remaining`, restoring `50%` HP + `SHORT_REST` skills, `+1h`, preserving delve Shrine buffs).
   6. **Puzzle Gate Guard:** `PUZZLE_ATTEMPT` executes **only** when `current_node["event_type"] == "puzzle"` and `not cleared`. Puzzle rooms without active traps/chests/shrines also reclassify stray `INTERACT` keywords (e.g., `"pry open grate"`) to `PUZZLE_ATTEMPT`.
 - **Puzzle Nodes (`PUZZLE_ATTEMPT`):** Saves node position immediately on move; Pass-2 Smart Router explicitly distinguishes puzzle attempts from exit travel. Calls `llm_service.judge_puzzle_attempt(...)` with active clues + full lore -> Python rolls `1d20 + Stat` vs `modified_dc`. On success, awards `calculate_puzzle_reward(base_dc)` XP/gold (checking for level-up), appends `[PUZZLE]` to `story_memory`, marks node cleared (`cleared_by="puzzle"`), and checks `QuestLoader.is_quest_complete(quest_data)`.
-- **Combat Bridge:** When moving into an uncleared `combat` or `boss` node:
-  - Resets party to `Zone.NEAR` and refreshes turn locks before spawning enemies (`EnemyFactory.create(...)` or `_inject_enemy_from_bestiary`).
-  - Narrates cold-open via `narrate_encounter_start` (with `story_memory` + `active_clues`), sets `is_in_combat=True`, saves game state, and calls `start_combat_loop(data_path=data_path)`.
+- **Pre-Combat Standoff & Combat Bridge ([pre_combat_loop.py](../../src/engine/pre_combat_loop.py), [pre_combat.py](../../src/logic/pre_combat.py)):** When moving into an uncleared `combat` or `boss` node:
+  - Spawns enemies (`EnemyFactory.create_encounter` or `_inject_enemy_from_bestiary`) and launches `run_pre_combat_encounter()` (when `exploration.pre_combat_encounter` is enabled), rendering `render_pre_combat_panel()` with enemy mindset (`intelligent` / `beast` / `undead` / `Boss Standoff`), class Scout/Guild Rep bonuses, and Pass-1 shortcuts (`[1] Charge In`, `[2] Ambush`, `[3] Sneak Past` or Boss `[3] Parley/Bluff`, `[4] Parley`, `[0] Pull Back`) plus inspection commands (`status`, `inventory`, `map`, `journal`, `help`, `quit`) and Pass-2 plain-English arbitration (`judge_pre_combat_approach`).
+  - `Pull Back` restores `previous_node_id` cleanly (`0` XP); quitting inside Pre-Combat rewinds `current_node_id` safely so `Continue` does not skip the encounter.
+  - `Sneak Past` success (`cleared_by="stealth"`, `+40%` XP) or `Parley` success (`cleared_by="parley"`, `+50%` XP, enemies `PACIFIED`) marks the room cleared, narrates `narrate_node_cleared(..., cleared_by=...)`, checks Level Up and `is_quest_complete()`.
+  - `Charge In`, `Ambush` (success sets `pre_combat_mode="ambush_surprise"`; fail sets `"enemy_alerted"`), or failed Sneak/Parley resets party to `Zone.NEAR`, narrates `narrate_encounter_start(..., approach_outcome=...)`, persists `global_state["pre_combat_mode"]`, and calls `start_combat_fn(data_path=data_path)`.
   - If `combat_result == "VICTORY"`, resets `enemies = []`, marks the node cleared, saves instance state, narrates aftermath, and checks `QuestLoader.is_quest_complete(quest_data)`. On returning to Hub with `"VICTORY"`, awards completion bounty, resets Hub phase, records `[QUEST COMPLETE]`, and deletes non-protected generated quests.
   - If `combat_result == "FLED"`, clears temporary encounter state and retreats cleanly to `previous_node_id` in Exploration without terminating the session.
 
@@ -111,15 +115,15 @@ Located at `start_exploration_loop()` in [exploration_loop.py](../../src/engine/
 
 Located at `start_combat_loop()` in [combat_loop.py](../../src/engine/combat_loop.py) (re-exported by [game_loop.py](../../src/engine/game_loop.py)):
 
-1. Initializes [InitiativeQueue](../../src/logic/combat_manager.py) (`1d20 + PHYS` descending across `party + enemies`) and renders a 3-zone tactical HUD (`NEAR / MID / FAR` positioning strip + short-ID target HP/range table via [dashboard.py](../../src/ui/dashboard.py)).
+1. Reads any `global_state.pop("pre_combat_mode", "")` and initializes [InitiativeQueue](../../src/logic/combat_manager.py) (`1d20 + PHYS` descending across `party + enemies`; `"ambush_surprise"` forces `surprise_party=True`, sets `temp_buffs["surprise_advantage"]=1` on living heroes and `temp_buffs["surprised"]=1` on active foes across saves; `"enemy_alerted"` grants enemies `+3` Initiative). Renders the 3-zone tactical HUD (`NEAR / MID / FAR` positioning strip + short-ID target HP/range table via [dashboard.py](../../src/ui/dashboard.py)) once per player turn.
 2. Active **Player** turn:
    - Built-in instant utilities (`help`/`h`/`?` renders combat guide, `debug` toggles verbose math logs, `restart`, `exit`/`quit`/`q`) bypass LLM.
    - Calls `TOONConverter.convert(party, enemies, global_state)` -> `classify_intent(user_input, toon)` ([intent_router.py](../../src/router/intent_router.py)).
    - Routes `FIXED` (`ATTACK`, `CAST`, `ABILITY`, `MOVE`, `USE`, `FLEE`, `REST` blocked), `FIXED_COMBO` (iterates `decision["action_order"]` stopping cleanly if any step fails!), or `CREATIVE` (`handle_creative_intent`).
 3. Active **Enemy** turn:
-   - Delegates to `EnemyAI.take_single_turn(current_actor, party, round_number=queue.round_number)` -> `narrate_combat_round(...)`. Even rounds (`round >= 2`) let `Boss` (`Tremor Slam` / `Dread Pulse`) and `Brute` (`Crushing Sweep`) foes trigger `RulesEngine.resolve_saving_throw()` attacks.
-4. Solo **Last Stand Save** & End-of-Turn Commit:
-   - Right BEFORE `queue.advance_turn()`, any unconscious hero at `0 HP` who has not spent `used_last_stand` rolls `RulesEngine.resolve_last_stand(p, dc=get_last_stand_dc(difficulty))` (`10` Easy/Normal, `12` Hard, `13` Deadly). Success rallies to `1 HP` / `NORMAL`; failure leaves `UNCONSCIOUS`.
+   - If `temp_buffs.pop("surprised", 0)` is set (Round 1 of a Surprise Round), the surprised enemy skips Turn 1 cleanly without attacking; otherwise delegates to `EnemyAI.take_single_turn(current_actor, party, round_number=queue.round_number)` -> `narrate_combat_round(...)`. Even rounds (`round >= 2`) let `Boss` (`Tremor Slam` / `Dread Pulse`) and `Brute` (`Crushing Sweep`) foes trigger `RulesEngine.resolve_saving_throw()` attacks.
+4. Solo **Last Stand Save**, Turn Cleanup & End-of-Turn Commit:
+   - Right BEFORE `queue.advance_turn()`, any unconscious hero at `0 HP` who has not spent `used_last_stand` rolls `RulesEngine.resolve_last_stand(p, dc=get_last_stand_dc(difficulty))` (`10` Easy/Normal, `12` Hard, `13` Deadly), and `surprise_advantage` expires cleanly at the end of a hero's Turn 1 while Shrine buffs remain intact.
    - `queue.advance_turn()` + `TimeManager.advance_turn(global_state)` + `data_manager.save_game(...)` (`os.fsync`).
 5. Win / Loss Check:
    - All party down -> returns `"DEFEAT"` (handled cleanly via Hub Rescue during quests or direct `DEFEAT` in standalone Quick Battle).

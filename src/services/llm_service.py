@@ -124,14 +124,34 @@ class LLMService:
             global_state=global_state, focus_target=focus_target,
         )
 
+    def judge_pre_combat_approach(
+        self,
+        player: Character,
+        enemies: List[Character],
+        node: dict,
+        action_description: str,
+        dcs: Optional[Dict[str, Any]] = None,
+        world_lore: str = "",
+        story_memory: Optional[Deque[str]] = None,
+        active_clues: Optional[List[str]] = None,
+        global_state: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        return self._arbiter.judge_pre_combat_approach(
+            player, enemies, node, action_description,
+            dcs=dcs, world_lore=world_lore, story_memory=story_memory,
+            active_clues=active_clues, global_state=global_state,
+        )
+
     def narrate_encounter_start(
         self, node: dict, enemy_name: str, world_lore: str = "",
         story_memory=None, active_clues: Optional[List[str]] = None,
         global_state: Optional[Dict[str, Any]] = None,
+        approach_outcome: str = "charge",
     ) -> str:
         return self._narrator.narrate_encounter_start(
             node, enemy_name, world_lore,
-            story_memory=story_memory, active_clues=active_clues, global_state=global_state,
+            story_memory=story_memory, active_clues=active_clues,
+            global_state=global_state, approach_outcome=approach_outcome,
         )
 
     def narrate_node_cleared(

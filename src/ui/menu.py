@@ -34,7 +34,7 @@ def _load_save_preview(save_path: str = "data/active/campaign_active.json") -> s
             try:
                 from src.logic.campaign_arcs import CAMPAIGN_CHAPTERS
                 from src.services.quest_loader import QuestLoader
-                ch = next((c_item for c_item in CAMPAIGN_CHAPTERS if c_item["id"] == qid), None)
+                ch = next((c_item for c_item in CAMPAIGN_CHAPTERS if (c_item.get("quest_id") or c_item.get("id")) == qid), None)
                 if ch:
                     loc_name = ch["name"]
                 else:

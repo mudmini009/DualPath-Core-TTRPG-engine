@@ -4,6 +4,7 @@ import random
 from src.engine._runtime import debug_print, resolve
 from src.engine.combat_loop import start_combat_loop
 from src.engine.exploration_loop import start_exploration_loop
+from src.engine.pre_combat_loop import run_pre_combat_encounter
 from src.engine.hub_loop import (
     _launch_quest_from_hub,
     _run_hub_merchant,

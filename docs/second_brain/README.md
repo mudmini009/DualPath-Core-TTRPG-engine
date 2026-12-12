@@ -19,11 +19,11 @@ This **Second Brain** is the complete architectural map of `DualPath-Core-TTRPG-
 
 | Note | Scope | Key Code Modules Linked |
 | :--- | :--- | :--- |
-| **[01 — Execution Flows & Loops](./01_Execution_Flows_and_Loops.md)** | Boot sequence, campaign setup, Hub loop, Exploration point-crawl, Combat initiative loop | [main.py](../../main.py), [startup.py](../../src/engine/startup.py), [game_loop.py](../../src/engine/game_loop.py), [hub_loop.py](../../src/engine/hub_loop.py), [exploration_loop.py](../../src/engine/exploration_loop.py), [combat_loop.py](../../src/engine/combat_loop.py) |
+| **[01 — Execution Flows & Loops](./01_Execution_Flows_and_Loops.md)** | Boot sequence, campaign setup, Hub loop, Exploration point-crawl, Pre-Combat Standoff, Combat initiative loop | [main.py](../../main.py), [startup.py](../../src/engine/startup.py), [game_loop.py](../../src/engine/game_loop.py), [hub_loop.py](../../src/engine/hub_loop.py), [exploration_loop.py](../../src/engine/exploration_loop.py), [pre_combat_loop.py](../../src/engine/pre_combat_loop.py), [combat_loop.py](../../src/engine/combat_loop.py) |
 | **[02 — Agents, Routers & Prompts](./02_Agents_Routers_and_Prompts.md)** | `BaseLLMProvider`, `LLMService` façade, all 6 agent classes, Two-Pass routers & procedural `DungeonGenerator` | [base.py](../../src/agents/base.py), [llm_service.py](../../src/services/llm_service.py), [intent_router.py](../../src/router/intent_router.py), [exploration_router.py](../../src/router/exploration_router.py), [dungeon_generator.py](../../src/logic/dungeon_generator.py) |
-| **[03 — Rules Engine & Combat Math](./03_Rules_Engine_and_Combat_Math.md)** | Attack/Spell/Ability/Escape/Item math, turn locks, Saving Throws, `dungeon_objects`, `campaign_arcs` & `TimeManager` | [rules_engine.py](../../src/logic/rules_engine.py), [abilities.py](../../src/logic/abilities.py), [items.py](../../src/logic/items.py), [dungeon_objects.py](../../src/logic/dungeon_objects.py), [campaign_arcs.py](../../src/logic/campaign_arcs.py), [intents.py](../../src/router/intents.py), [enemy_factory.py](../../src/logic/enemy_factory.py), [enemy_ai.py](../../src/logic/enemy_ai.py) |
+| **[03 — Rules Engine & Combat Math](./03_Rules_Engine_and_Combat_Math.md)** | Attack/Spell/Ability/Escape/Item/Pre-Combat math, Surprise Rounds, turn locks, Saving Throws, `dungeon_objects`, `campaign_arcs` & `TimeManager` | [rules_engine.py](../../src/logic/rules_engine.py), [abilities.py](../../src/logic/abilities.py), [items.py](../../src/logic/items.py), [pre_combat.py](../../src/logic/pre_combat.py), [dungeon_objects.py](../../src/logic/dungeon_objects.py), [campaign_arcs.py](../../src/logic/campaign_arcs.py), [intents.py](../../src/router/intents.py), [enemy_factory.py](../../src/logic/enemy_factory.py), [enemy_ai.py](../../src/logic/enemy_ai.py) |
 | **[04 — Data Models, TOON & Memory](./04_Data_Models_TOON_and_Memory.md)** | `Character` / `GameState` dataclasses, TOON pipe protocol, `O(1)` deques, atomic JSON/log saves & schemas | [character.py](../../src/models/character.py), [toon_converter.py](../../src/models/toon_converter.py), [data_manager.py](../../src/services/data_manager.py), [quest_loader.py](../../src/services/quest_loader.py) |
-| **[05 — Code Atlas, Tests & Evaluation](./05_Code_Atlas_Tests_and_Eval.md)** | Full clickable atlas of every file, 90-scenario eval harness, 170 pytest tests, playtests, diagrams & papers | [comprehensive_runner.py](../../evaluation/system_suite/comprehensive_runner.py), [tests/](../../tests), [diagrams/](../../diagrams), [conference/](../conference) |
+| **[05 — Code Atlas, Tests & Evaluation](./05_Code_Atlas_Tests_and_Eval.md)** | Full clickable atlas of every file, 90-scenario eval harness, 177 pytest tests, playtests, diagrams & papers | [comprehensive_runner.py](../../evaluation/system_suite/comprehensive_runner.py), [tests/](../../tests), [diagrams/](../../diagrams), [conference/](../conference) |
 
 ---
 
@@ -45,8 +45,11 @@ flowchart TD
     ExpSwitch -->|"MOVE / LOOK / REST / STATUS / INV"| QuestLogic["QuestLoader + TimeManager + Trap Check"]
     ExpSwitch -->|"INTERACT (disarm/pick/force/pray)"| Objects["dungeon_objects.py + RulesEngine.resolve_saving_throw"]
     ExpSwitch -->|"PUZZLE_ATTEMPT"| ArbiterPuzzle["ArbiterAgent :: judge_puzzle_attempt + d20 Roll + XP/Gold"]
-    ExpSwitch -->|"Uncleared combat/boss node"| EnemySpawn["EnemyFactory or bestiary.json"]
-    EnemySpawn --> Combat
+    ExpSwitch -->|"Uncleared combat/boss node"| EnemySpawn["EnemyFactory or bestiary.json -> Pre-Combat Standoff"]
+    EnemySpawn -->|"Pull Back [0]"| Explore
+    EnemySpawn -->|"Sneak Past (40% XP) / Parley (50% XP)"| PostPreCleared["cleared = True -> narrate_node_cleared"]
+    PostPreCleared --> Explore
+    EnemySpawn -->|"Charge In / Ambush Surprise / Failed Approach"| Combat
 
     Combat -->|"Player Turn: InitiativeQueue"| CombatRouter["intent_router.py :: classify_intent"]
     CombatRouter -->|"Path A: FIXED / FIXED_COMBO / FLEE"| Rules["RulesEngine + dice_roller"]
@@ -66,6 +69,7 @@ flowchart TD
 | :--- | :--- | :--- |
 | Change LLM models or temperatures (Arbiter / Narrator) | [data/config/settings.json](../../data/config/settings.json) & [base.py](../../src/agents/base.py) | [Note 02](./02_Agents_Routers_and_Prompts.md) |
 | Change the router LLM model (`intent_router` / `exploration_router`) | **Also edit** [intent_router.py](../../src/router/intent_router.py#L33) and [exploration_router.py](../../src/router/exploration_router.py#L177) *(hardcoded independently of `settings.json`!)* | [Note 02](./02_Agents_Routers_and_Prompts.md) |
+| Change Pre-Combat DCs, Scout/Rep perks, Surprise Round modifiers, or Stealth/Parley XP | [pre_combat.py](../../src/logic/pre_combat.py), [pre_combat_loop.py](../../src/engine/pre_combat_loop.py), [combat_manager.py](../../src/logic/combat_manager.py), and [combat_loop.py](../../src/engine/combat_loop.py) | [Note 01](./01_Execution_Flows_and_Loops.md), [Note 03](./03_Rules_Engine_and_Combat_Math.md) |
 | Change XP curves, level-up class skills, bounties, Merchant, Traps/Chests/Shrines, or Campaign Chains | [progression.py](../../src/logic/progression.py), [merchant.py](../../src/logic/merchant.py), [dungeon_objects.py](../../src/logic/dungeon_objects.py), [campaign_arcs.py](../../src/logic/campaign_arcs.py), and skill/save execution in [rules_engine.py](../../src/logic/rules_engine.py) & [abilities.py](../../src/logic/abilities.py) | [Note 03](./03_Rules_Engine_and_Combat_Math.md) |
 | Change hit/damage dice, `Flee` proximity bonuses, `Smite`, or item healing HP | [rules_engine.py](../../src/logic/rules_engine.py), [abilities.py](../../src/logic/abilities.py), and [items.py](../../src/logic/items.py) | [Note 03](./03_Rules_Engine_and_Combat_Math.md) |
 | Add a new playable class / starter kit | `HARDCODED_ARCHETYPES` in [archetypes.py](../../src/engine/archetypes.py) (re-exported by [startup.py](../../src/engine/startup.py)), a JSON file in [data/premade/characters/](../../data/premade/characters), `valid_archetypes` in [character_agent.py](../../src/agents/character_agent.py#L29), and dice switch in [rules_engine.py](../../src/logic/rules_engine.py) & [abilities.py](../../src/logic/abilities.py) | [Note 01](./01_Execution_Flows_and_Loops.md), [Note 03](./03_Rules_Engine_and_Combat_Math.md) |

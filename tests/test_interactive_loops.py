@@ -131,6 +131,7 @@ def test_combat_loop_handles_multi_enemy_attack_and_victory(tmp_path):
 
     with patch("src.engine.game_loop.LLMService", return_value=mock_llm), \
          patch("src.engine.game_loop.classify_intent", side_effect=lambda *a, **k: next(router_decisions)), \
+         patch("src.logic.rules_engine.roll", return_value={"expression": "2d6+20", "rolls": [14], "modifier": 20, "total": 34, "is_critical": False, "is_fumble": False}), \
          patch("builtins.input", side_effect=lambda *a: next(inputs)):
         res = start_combat_loop(str(save_file))
 
@@ -248,8 +249,8 @@ def test_puzzle_blocks_forward_move_and_mid_combat_exit_preserves_combat(tmp_pat
 
     # 1. Try bypassing uncleared puzzle -> blocked!
     # 2. Attempt puzzle with check_stat=None & non-int DC (force roll=15 so DC 12 passes!)
-    # 3. Move into Arena (combat triggers -> quit mid-combat -> verify save retains COMBAT & is_in_combat=True)
-    inputs = iter(["move Arena", "push the gate", "move Arena"])
+    # 3. Move into Arena -> Pre-Combat "[1] Charge In" (combat triggers -> quit mid-combat -> verify save retains COMBAT & is_in_combat=True)
+    inputs = iter(["move Arena", "push the gate", "move Arena", "1"])
     decisions = iter([
         {"type": "MOVE", "raw_target": "Arena"},
         {"type": "PUZZLE_ATTEMPT", "raw_target": "push the gate"},

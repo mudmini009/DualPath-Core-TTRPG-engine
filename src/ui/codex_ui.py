@@ -87,6 +87,7 @@ def render_help(mode: str = "exploration") -> None:
         title = "🧭 EXPLORATION HELP"
         lines = [
             f"{c('Move Fast:', 'gold')}  Exit [1], [2], room name, or \"go forward\" / \"back\"",
+            f"{c('Pre-Combat:', 'gold')} On foes: Ambush · Sneak · Parley · Pull Back ([0])",
             f"{c('Interact:', 'gold')}   \"disarm\" (trap) · \"open\"/\"force\" (chest) · \"pray\"",
             f"{c('Map:', 'gold')}        \"map\" -> Fog-of-War map of explored rooms & locks",
             f"{c('Puzzles:', 'gold')}    Describe how your hero tackles the obstacle!",

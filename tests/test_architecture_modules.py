@@ -9,11 +9,12 @@ from src.engine import (
     exploration_loop,
     game_loop,
     hub_loop,
+    pre_combat_loop,
     shared,
     startup,
     world_wizard,
 )
-from src.logic import abilities, items, rules_engine
+from src.logic import abilities, items, pre_combat, rules_engine
 from src.router import creative_handler, intents, target_matching
 from src.ui import banners, codex_ui, exploration_ui, hub_ui
 
@@ -41,6 +42,7 @@ def test_engine_runtime_debug_flag_sync():
 def test_engine_loop_facade_exports():
     assert game_loop.start_combat_loop is combat_loop.start_combat_loop
     assert game_loop.start_exploration_loop is exploration_loop.start_exploration_loop
+    assert game_loop.run_pre_combat_encounter is pre_combat_loop.run_pre_combat_encounter
     assert game_loop.start_hub_loop is hub_loop.start_hub_loop
     assert game_loop._run_hub_merchant is hub_loop._run_hub_merchant
     assert game_loop._run_hub_npc_talk is hub_loop._run_hub_npc_talk
@@ -93,6 +95,10 @@ def test_logic_router_and_ui_facade_exports():
     assert exploration_ui.render_hub_rescue_banner is banners.render_hub_rescue_banner
     assert exploration_ui.render_trap_banner is banners.render_trap_banner
     assert exploration_ui.render_object_result_banner is banners.render_object_result_banner
+    assert exploration_ui.render_pre_combat_panel is banners.render_pre_combat_panel
+    assert exploration_ui.render_pre_combat_result_banner is banners.render_pre_combat_result_banner
+    assert callable(pre_combat.compute_pre_combat_dcs)
+    assert callable(pre_combat.resolve_pre_combat_roll)
     assert exploration_ui.render_campaign_arc_banner is banners.render_campaign_arc_banner
     assert exploration_ui._SHOP_SHORT_SUMMARIES is hub_ui._SHOP_SHORT_SUMMARIES
     assert exploration_ui.render_hub_dashboard is hub_ui.render_hub_dashboard

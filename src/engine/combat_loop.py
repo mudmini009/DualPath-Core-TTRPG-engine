@@ -69,7 +69,29 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
         print(f"❌ Error: No party data found in {data_path}")
         return "EXIT"
 
-    queue = InitiativeQueue(party, enemies)
+    pre_mode = str(global_state.pop("pre_combat_mode", "") or "").lower()
+    surprise_party = (pre_mode == "ambush_surprise") or any(
+        int((getattr(p, "temp_buffs", None) or {}).get("surprise_advantage", 0)) > 0
+        for p in party
+    )
+    enemy_init_bonus = 3 if pre_mode == "enemy_alerted" else 0
+    if pre_mode == "ambush_surprise":
+        for p in party:
+            if p.condition not in (Condition.DEAD, Condition.UNCONSCIOUS):
+                p.temp_buffs = dict(getattr(p, "temp_buffs", None) or {})
+                p.temp_buffs["surprise_advantage"] = 1
+        for e in enemies:
+            if e.condition not in (Condition.DEAD, Condition.UNCONSCIOUS, Condition.PACIFIED):
+                e.temp_buffs = dict(getattr(e, "temp_buffs", None) or {})
+                e.temp_buffs["surprised"] = 1
+        data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+
+    queue = InitiativeQueue(
+        party,
+        enemies,
+        surprise_party=surprise_party,
+        enemy_init_bonus=enemy_init_bonus,
+    )
     dashboard_shown_for_turn = False
 
     while True:
@@ -106,6 +128,8 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                     render_dashboard_fn(party, enemies)
                     turn_banner = f"[{current_actor.name}'s Turn]"
                     print(f"  {c(turn_banner, 'cyan', 'bold')}  {c('(Type naturally in plain English, or ? for help)', 'slate')}")
+                    if int((getattr(current_actor, "temp_buffs", None) or {}).get("surprise_advantage", 0)) > 0:
+                        print(f"  {c('⚡ [SURPRISE ROUND] +5 Hit Advantage & +3 Dmg on opening attack!', 'gold', 'bold')}")
                     dashboard_shown_for_turn = True
 
                 print(f"   {c('Action >', 'emerald', 'bold')} ", end="", flush=True)
@@ -220,6 +244,8 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                     for p in party:
                         p.reset_turn()
                         p.used_last_stand = False
+                        if isinstance(getattr(p, "temp_buffs", None), dict):
+                            p.temp_buffs.pop("surprise_advantage", None)
                     if combat_memory:
                         print("   [System] Summarizing combat for Story Memory...")
                         summary = llm_service.summarize_combat(combat_memory)
@@ -276,6 +302,10 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                 # --- 4. ENEMY TURN ---
                 if current_actor.condition in [Condition.DEAD, Condition.UNCONSCIOUS, Condition.PACIFIED]:
                     dbg(f"   [SYSTEM] Skipping non-active enemy {current_actor.name} ({current_actor.condition.name}).")
+                elif isinstance(getattr(current_actor, "temp_buffs", None), dict) and current_actor.temp_buffs.pop("surprised", 0):
+                    print(f"\n  {c(f'⚡ {current_actor.name} is SURPRISED from your ambush and misses their opening turn!', 'gold', 'bold')}")
+                    DataManagerCls.append_to_log(f"   [SURPRISE] {current_actor.name} is surprised and loses Turn 1.")
+                    combat_memory.append(f"{current_actor.name} was surprised by the ambush and lost their opening turn.")
                 else:
                     print(f"\n  {c(f'⚔️ [{current_actor.name}\'s Turn]', 'crimson', 'bold')}")
                     enemy_logs = EnemyAICls.take_single_turn(current_actor, party, round_number=queue.round_number)
@@ -286,7 +316,8 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                         full_event_log = ""
                         for log in enemy_logs:
                             if log.startswith("🎲 [SAVING THROW]"):
-                                print(f"   {c(log, 'amber')}")
+                                for ln in wrap_lines(log, width=72):
+                                    print(f"   {c(ln, 'amber')}")
                             else:
                                 dbg(f"   [SYSTEM] {log}")
                             full_event_log += log + " "
@@ -327,7 +358,9 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                     combat_memory.append(f"Last Stand ({p.name}): {ls_res['message']}")
                     DataManagerCls.append_to_log(f"[LAST STAND] {ls_res['message']}")
 
-            # 1-turn debuff decay
+            # 1-turn debuff decay & Surprise Advantage cleanup
+            if current_actor in party and isinstance(getattr(current_actor, "temp_buffs", None), dict):
+                current_actor.temp_buffs.pop("surprise_advantage", None)
             if turn_start_debuff and current_actor.condition in (Condition.PRONE, Condition.BLINDED, Condition.RESTRAINED) and current_actor.hp > 0:
                 old_debuff = current_actor.condition.name
                 current_actor.condition = Condition.NORMAL
@@ -390,7 +423,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                 if combat_memory:
                     print("\n   [System] Summarizing combat for Story Memory...")
                     summary = llm_service.summarize_combat(combat_memory)
-                    for idx, s_ln in enumerate(wrap_lines(summary, width=60)):
+                    for idx, s_ln in enumerate(wrap_lines(summary, width=52)):
                         pref = "   📖 [STORY MEMORY] " if idx == 0 else "                      "
                         print(f"{pref}{s_ln}")
                     DataManagerCls.append_to_log(f"\n[STORY SUMMARY] {summary}\n")
@@ -400,6 +433,8 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                 for p in party:
                     p.reset_turn()
                     p.used_last_stand = False
+                    if isinstance(getattr(p, "temp_buffs", None), dict):
+                        p.temp_buffs.pop("surprise_advantage", None)
                 enemies.clear()
                 global_state["is_in_combat"] = False
                 data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)

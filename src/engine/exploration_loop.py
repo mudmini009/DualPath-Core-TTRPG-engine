@@ -3,6 +3,7 @@ import random
 from typing import Optional
 from src.engine._runtime import debug_print, is_debug_mode, resolve, set_debug_mode
 from src.engine.combat_loop import start_combat_loop as _default_start_combat
+from src.engine.pre_combat_loop import run_pre_combat_encounter as _default_run_pre_combat
 from src.engine.shared import (
     _handle_out_of_combat_use as _default_ooc_use,
     _inject_enemy_from_bestiary as _default_inject_bestiary,
@@ -91,6 +92,7 @@ def start_exploration_loop(
     QuestLoaderCls = resolve("QuestLoader", _DefaultQuestLoader)
     classify_explore_fn = resolve("classify_exploration_intent_smart", _default_classify_explore)
     start_combat_fn = resolve("start_combat_loop", _default_start_combat)
+    pre_combat_fn = resolve("run_pre_combat_encounter", _default_run_pre_combat)
     inject_bestiary_fn = resolve("_inject_enemy_from_bestiary", _default_inject_bestiary)
     ooc_use_fn = resolve("_handle_out_of_combat_use", _default_ooc_use)
     print_status_fn = resolve("_print_status_panel", _default_print_status)
@@ -635,7 +637,8 @@ def start_exploration_loop(
                 is_backtrack = (target_node_id == previous_node_id) or bool((target_node_data or {}).get("visited", False))
                 if is_current_puzzle and not is_backtrack:
                     obs = current_node.get("puzzle_obstacle", "The obstacle")
-                    print(f"   🧩 [SYSTEM] You can't push forward yet — overcome '{obs}' first (or retreat back).")
+                    for idx, p_ln in enumerate(wrap_lines(f"🧩 [SYSTEM] You can't push forward yet — overcome '{obs}' first (or retreat back).", width=72)):
+                        print(f"   {p_ln}")
                     DataManagerCls.append_to_log(f"[SYSTEM] MOVE forward blocked by uncleared puzzle: {obs}")
                     continue
 
@@ -742,11 +745,87 @@ def start_exploration_loop(
                     else:
                         display_name = enemies[0].name
 
+                    approach_outcome = "charge"
+                    if settings.get("exploration", {}).get("pre_combat_encounter", True):
+                        pre_res = pre_combat_fn(
+                            player=player,
+                            enemies=enemies,
+                            node=new_node,
+                            quest_data=quest_data,
+                            data_manager=data_manager,
+                            llm_service=llm_service,
+                            party=party,
+                            combat_memory=combat_memory,
+                            story_memory=story_memory,
+                            global_state=global_state,
+                            world_lore=world_lore,
+                            active_clues=active_clues,
+                            previous_node_id=previous_node_id,
+                            settings=settings,
+                        )
+                        pre_status = pre_res.get("status")
+                        if pre_status == "EXIT":
+                            global_state["current_node_id"] = previous_node_id or target_node_id
+                            global_state["current_phase"] = "EXPLORATION"
+                            global_state["is_in_combat"] = False
+                            enemies = []
+                            data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+                            return "EXIT"
+                        if pre_status == "RETREAT":
+                            retreat_id = previous_node_id or QuestLoaderCls.get_entrance_node_id(quest_data) or target_node_id
+                            global_state["current_node_id"] = retreat_id
+                            enemies = []
+                            retreat_node = QuestLoaderCls.get_node(quest_data, retreat_id) or {}
+                            retreat_name = retreat_node.get("name", retreat_id)
+                            print(f"   ↩ [SYSTEM] Pulled back quietly to {retreat_name}.")
+                            DataManagerCls.append_to_log(f"[PRE-COMBAT RETREAT] Withdrew from {new_node['name']} to {retreat_name}")
+                            data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+                            continue
+                        if pre_status == "NODE_CLEARED":
+                            cleared_by = pre_res.get("cleared_by", "stealth")
+                            QuestLoaderCls.mark_cleared(quest_data, target_node_id)
+                            new_node["cleared_by"] = cleared_by
+                            data_manager.save_quest_state(quest_id, quest_data)
+                            if pre_res.get("prog") and pre_res["prog"].get("leveled_up"):
+                                render_level_up_banner(player, pre_res["prog"])
+                                story_memory.append(f"[LEVEL UP] {player.name} reached Level {player.level}.")
+                            print(f"   {c('✨ Narrating aftermath...', 'slate')}", end="\r", flush=True)
+                            cleared_narration = llm_service.narrate_node_cleared(
+                                new_node, world_lore, cleared_by=cleared_by,
+                                story_memory=story_memory, active_clues=active_clues, global_state=global_state,
+                            )
+                            clear_status_line()
+                            lbl = "DM — SLIPPED PAST UNSEEN" if cleared_by == "stealth" else "DM — PARLEY SETTLED"
+                            dm_speech(cleared_narration, label=lbl)
+                            DataManagerCls.append_to_log(f"[CLEARED:{cleared_by.upper()}] {new_node['name']}\n[DM] {cleared_narration}\n")
+                            data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+                            if QuestLoaderCls.is_quest_complete(quest_data):
+                                print("\n" + panel(
+                                    "🏆 QUEST COMPLETE",
+                                    [
+                                        c(quest_name, "gold", "bold"),
+                                        c("All objectives resolved! Returning to the Adventurer's Guild...", "slate"),
+                                    ],
+                                    width=STANDARD_PANEL_WIDTH,
+                                    tone="emerald",
+                                ) + "\n")
+                                return "VICTORY"
+                            continue
+                        approach_outcome = pre_res.get("pre_combat_mode", "charge")
+
                     print(f"   {c('⚔️  Rolling initiative...', 'slate')}", end="\r", flush=True)
-                    encounter_narration = llm_service.narrate_encounter_start(
-                        new_node, display_name, world_lore,
-                        story_memory=story_memory, active_clues=active_clues, global_state=global_state,
-                    )
+                    try:
+                        encounter_narration = llm_service.narrate_encounter_start(
+                            new_node, display_name, world_lore,
+                            story_memory=story_memory, active_clues=active_clues,
+                            global_state=global_state, approach_outcome=approach_outcome,
+                        )
+                    except TypeError:
+                        encounter_narration = llm_service.narrate_encounter_start(
+                            new_node, display_name, world_lore,
+                            story_memory=story_memory, active_clues=active_clues,
+                            global_state=global_state,
+                        )
                     clear_status_line()
                     dm_speech(encounter_narration, label=f"⚔️ ENCOUNTER — {display_name}")
                     DataManagerCls.append_to_log(f"[ENCOUNTER] {display_name} in {new_node['name']}\n[DM] {encounter_narration}\n")
@@ -761,6 +840,7 @@ def start_exploration_loop(
                             p.used_last_stand = False
                     global_state["current_phase"] = "COMBAT"
                     global_state["is_in_combat"] = True
+                    global_state["pre_combat_mode"] = approach_outcome
                     DataManagerCls.append_phase_header("COMBAT", display_name)
                     data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 

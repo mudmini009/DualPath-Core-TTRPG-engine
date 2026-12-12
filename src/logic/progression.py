@@ -206,6 +206,7 @@ def award_xp_and_gold(player: Character, xp_gain: int, gold_gain: int) -> Dict[s
     cls_key = str(getattr(player, "role", "fighter") or "fighter").strip().lower()
     cfg = CLASS_PROGRESSION.get(cls_key, CLASS_PROGRESSION["fighter"])
 
+    total_hp_gained = 0
     while player.level < MAX_LEVEL:
         req = XP_THRESHOLDS.get(player.level + 1)
         if req is None or player.xp < req:
@@ -214,6 +215,7 @@ def award_xp_and_gold(player: Character, xp_gain: int, gold_gain: int) -> Dict[s
         lvl = player.level
 
         hp_gain = int(cfg.get("hp_per_level", 4))
+        total_hp_gained += hp_gain
         player.max_hp += hp_gain
         player.hp = player.max_hp
         for ability in getattr(player, "abilities", []):
@@ -248,6 +250,7 @@ def award_xp_and_gold(player: Character, xp_gain: int, gold_gain: int) -> Dict[s
     return {
         "xp_gained": safe_xp,
         "gold_gained": safe_gold,
+        "hp_gained": total_hp_gained,
         "leveled_up": player.level > old_level,
         "old_level": old_level,
         "new_level": player.level,

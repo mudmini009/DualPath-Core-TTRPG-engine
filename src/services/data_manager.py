@@ -274,6 +274,7 @@ class DataManager:
                 "auto_generate_quests": True,
                 "max_quest_gen_retries": 2,
                 "smart_exploration_router": True,
+                "pre_combat_encounter": True,
             },
             "llm": {"arbiter_model": "gemini-2.5-flash-lite", "narrator_model": "gemini-2.5-flash-lite", "arbiter_temperature": 0.3, "narrator_temperature": 0.7}
         }

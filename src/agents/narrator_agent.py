@@ -237,6 +237,7 @@ class NarratorAgent(BaseLLMProvider):
         story_memory=None,
         active_clues: Optional[List[str]] = None,
         global_state: Optional[Dict[str, Any]] = None,
+        approach_outcome: str = "charge",
     ) -> str:
         """
         Cold open / Initiative phase narration.
@@ -256,28 +257,40 @@ class NarratorAgent(BaseLLMProvider):
             active_clues=active_clues,
             global_state=global_state,
         )
+        outcome_low = str(approach_outcome or "charge").strip().lower()
+        if outcome_low == "ambush_surprise":
+            approach_note = "PRE-COMBAT OUTCOME: The player successfully AMBUSHED the enemies from cover — they are caught completely off guard (Surprise Round!)."
+        elif outcome_low == "enemy_alerted":
+            approach_note = "PRE-COMBAT OUTCOME: The player's stealth/parley approach FAILED — the enemies spotted them first and lunge forward on high alert!"
+        else:
+            approach_note = "PRE-COMBAT OUTCOME: The player charges straight into battle with weapons drawn."
 
         prompt = f"""
-        You are the Dungeon Master. The player has just walked into an ambush.
+        You are the Dungeon Master. A combat encounter begins now.
         {ctx_block}
         ENCOUNTER DATA (TOON Format):
         {room_toon}
         enemy: {enemy_name}
+        {approach_note}
 
         INSTRUCTIONS:
-        1. Write a dramatic, visceral 2-3 sentence ambush/encounter opening.
-        2. Describe the enemy emerging from the environment.
+        1. Write a dramatic, visceral 2-3 sentence encounter opening reflecting the PRE-COMBAT OUTCOME above.
+        2. Describe the enemy reacting in the environment.
         3. Build maximum tension.
         4. CRITICAL: The final sentence MUST explicitly signal the start of combat
            and invite the player's first action. Use something like:
-           "Roll for Initiative — what is your first move?"
-           or "The battle begins — what do you do?"
+           "You seize the opening — what is your first move?" (if ambush_surprise)
+           or "Roll for Initiative — what is your first move?"
         5. Second person, present tense. No mechanical numbers.
         """
         try:
             response = self.narrator_model.generate_content(prompt)
             return response.text.strip()
-        except Exception as e:
+        except Exception:
+            if outcome_low == "ambush_surprise":
+                return f"You catch {enemy_name} completely off guard from cover! Strike first — what is your opening move?"
+            if outcome_low == "enemy_alerted":
+                return f"{enemy_name} spots your approach and lunges in fury! Roll for Initiative — what is your first move?"
             return f"An enemy emerges! {enemy_name} stands before you. Roll for Initiative — what is your first move?"
 
     def narrate_node_cleared(
@@ -302,7 +315,35 @@ class NarratorAgent(BaseLLMProvider):
             global_state=global_state,
         )
 
-        if cleared_by == "puzzle":
+        if cleared_by == "stealth":
+            prompt = f"""
+        You are the Dungeon Master. The player just SNUCK PAST the enemies in this chamber without fighting.
+        {lore_context}
+        ROOM DATA (TOON Format):
+        {room_toon}
+
+        INSTRUCTIONS:
+        1. Write 2-3 vivid sentences describing the hero slipping unseen past distracted sentries or shadows.
+        2. Capture the held-breath tension as danger passes by inches away without blades being drawn.
+        3. End with a quiet nudge toward unexplored passages ahead.
+        4. Second person. No mechanical numbers, DC values, or HP.
+        """
+            fallback = f"Clinging to the shadows of {node.get('name', 'the chamber')}, you slip cleanly past the patrolling threats without raising an alarm."
+        elif cleared_by == "parley":
+            prompt = f"""
+        You are the Dungeon Master. The player just RESOLVED AN ENCOUNTER BY PARLEY / DIPLOMACY / INTIMIDATION — no blood was spilled.
+        {lore_context}
+        ROOM DATA (TOON Format):
+        {room_toon}
+
+        INSTRUCTIONS:
+        1. Write 2-3 sentences describing weapons lowering, grudging respect, a deal struck, or foes backing down in peace.
+        2. Show the sudden shift from hostility to uneasy truce or reluctant departure.
+        3. End with a brief open nudge toward the rest of the chamber and exits ahead.
+        4. Second person. No mechanical numbers, DC values, or HP.
+        """
+            fallback = f"Weapons lower across {node.get('name', 'the chamber')}. Your words settle the standoff without bloodshed, leaving the way clear."
+        elif cleared_by == "puzzle":
             puzzle_obstacle = node.get("puzzle_obstacle", "an obstacle")
             prompt = f"""
         You are the Dungeon Master. The player has just SOLVED A PUZZLE or overcome an obstacle.
@@ -318,6 +359,7 @@ class NarratorAgent(BaseLLMProvider):
         4. Second person. No mechanical numbers, DC values, or HP.
         5. Do NOT mention combat, enemies, foes, or battle — this was a puzzle, not a fight.
         """
+            fallback = f"The obstacle yields before you, clearing the way in {node.get('name', 'the chamber')}."
         else:
             prompt = f"""
         You are the Dungeon Master. The player has just won a combat encounter.
@@ -331,11 +373,12 @@ class NarratorAgent(BaseLLMProvider):
         3. End with a brief nudge toward what lies ahead — keep it open-ended.
         4. Second person. No mechanical numbers or HP.
         """
+            fallback = f"The last enemy falls. The room is yours now. Silence returns to {node.get('name', 'the chamber')}."
         try:
             response = self.narrator_model.generate_content(prompt)
             return response.text.strip()
-        except Exception as e:
-            return f"The last enemy falls. The room is yours now. Silence returns to {node.get('name', 'the chamber')}."
+        except Exception:
+            return fallback
 
     def narrate_hub_welcome(
         self,

@@ -154,7 +154,7 @@ def test_p0_stale_player_after_combat_persists_chest_and_shrine(tmp_path):
         dm.save_game(p, [], combat_memory=cm, story_memory=sm, global_state=gs)
         return "VICTORY"
 
-    cmds = iter(["1", "open", "pray", "quit"])
+    cmds = iter(["1", "1", "open", "pray", "quit"])
     with patch("src.engine.game_loop.LLMService", return_value=mock_llm), \
          patch("src.engine.game_loop.QuestLoader.load_quest", return_value=quest), \
          patch("src.engine.game_loop.start_combat_loop", side_effect=fake_combat), \

@@ -1,8 +1,9 @@
-"""Framed event, progression, death-save, trap, object, and campaign arc banners."""
+"""Framed event, progression, death-save, trap, object, pre-combat, and arc banners."""
 from typing import Any, Dict, List
+from src.logic.pre_combat import get_pre_combat_bonus
 from src.logic.progression import xp_for_next_level
-from src.models.character import Character
-from src.ui.theme import STANDARD_PANEL_WIDTH, c, diff_badge, panel
+from src.models.character import Character, Stat
+from src.ui.theme import STANDARD_PANEL_WIDTH, c, diff_badge, panel, wrap_lines
 
 
 def render_level_up_banner(player: Character, prog: Dict[str, Any]) -> None:
@@ -134,3 +135,168 @@ def render_campaign_arc_banner(arc_state: Dict[str, Any], advance_res: Dict[str,
         ]
         print()
         print(panel("📖 NEW CAMPAIGN CHAPTER UNLOCKED", lines, width=STANDARD_PANEL_WIDTH, tone="violet"))
+
+
+def render_pre_combat_panel(
+    player: Character,
+    enemies: list,
+    node: Dict[str, Any],
+    dcs: Dict[str, Any],
+    previous_room_name: str = "",
+) -> None:
+    """Renders the 1-beat Pre-Combat Standoff choice panel inside a uniform 76-col frame."""
+    is_boss = bool(dcs.get("is_boss", False))
+    nature = str(dcs.get("nature", "intelligent"))
+    diff = str(dcs.get("difficulty", "") or "").upper()
+    room_name = str(node.get("name", "Chamber") or "Chamber")
+    disp = str(dcs.get("disposition_label", "Hostile Foes"))
+
+    foe_list = [f"{e.name} [{e.role}]" for e in (enemies or [])] or ["Unknown Hostiles"]
+    lines: List[str] = []
+    room_disp = (room_name[:21] + "…") if len(room_name) > 22 else room_name
+    for idx, ln in enumerate(wrap_lines(", ".join(foe_list), width=56)):
+        pref = "👁️  Foes Ahead : " if idx == 0 else "                 "
+        lines.append(f"{pref}{c(ln, 'crimson' if is_boss else 'amber', 'bold')}")
+    lines.append(f"🧠 Mindset    : {c(disp, 'white')}   |   Room: {c(room_disp, 'cyan')}")
+
+    phys_mod, scout_perk = get_pre_combat_bonus(player, "PHYS", "AMBUSH")
+    soc_mod, rep_perk = get_pre_combat_bonus(player, "SOC", "PARLEY")
+    perk_parts = [p for p in (scout_perk, rep_perk) if p]
+    perk_txt = f"  ({', '.join(perk_parts)})" if perk_parts else ""
+    lvl = getattr(player, "level", 1)
+    gold_val = getattr(player, "gold", 0)
+    lines.append(
+        f"⚔️  {c(player.name[:14], 'white', 'bold')} [Lv.{lvl} {player.role}]  "
+        f"PHYS {phys_mod:+} · SOC {soc_mod:+} · 🪙{gold_val}g{c(perk_txt, 'emerald')}"
+    )
+    lines.append("---")
+
+    lines.append(f"  {c('[1]', 'gold', 'bold')} ⚔️  Charge In     — Roll Initiative immediately (no check)")
+    amb_dc = dcs.get("ambush_dc", 12)
+    lines.append(
+        f"  {c('[2]', 'gold', 'bold')} 🗡️  Ambush        (PHYS vs DC {amb_dc}) · Surprise Round! (+5 hit)"
+    )
+
+    if not is_boss:
+        snk_dc = dcs.get("sneak_dc", 11)
+        par_dc = dcs.get("parley_dc", 13)
+        lines.append(
+            f"  {c('[3]', 'gold', 'bold')} 🥷 Sneak Past    (PHYS vs DC {snk_dc}) · Slip unseen (+40% XP)"
+        )
+        if nature == "undead":
+            lines.append(
+                f"  {c('[4]', 'slate', 'bold')} 🤝 Parley        {c('(Undead ignore chatter — use faith/magic)', 'slate')}"
+            )
+        elif nature == "beast":
+            lines.append(
+                f"  {c('[4]', 'gold', 'bold')} 🐺 Calm/Scare    (SOC vs DC {par_dc}) · Pacify beasts (+50% XP)"
+            )
+        else:
+            lines.append(
+                f"  {c('[4]', 'gold', 'bold')} 🤝 Parley        (SOC vs DC {par_dc}) · Talk/intimidate (+50% XP)"
+            )
+    else:
+        par_dc = dcs.get("parley_dc", 15)
+        if nature == "undead":
+            lines.append(
+                f"  {c('[3]', 'slate', 'bold')} 🤝 Parley        {c('(Undead Overlord — use faith/relics in speech!)', 'slate')}"
+            )
+        else:
+            lines.append(
+                f"  {c('[3]', 'gold', 'bold')} 🤝 Parley/Bluff  (SOC vs DC {par_dc}) · Defy or bargain (+50% XP)"
+            )
+
+    if previous_room_name:
+        prev_short = (previous_room_name[:22] + "…") if len(previous_room_name) > 23 else previous_room_name
+        lines.append(
+            f"  {c('[0]', 'slate', 'bold')} ↩  Pull Back     — Withdraw quietly to {prev_short}"
+        )
+
+    lines.append("---")
+    if nature == "undead":
+        tip = '💬 Or speak naturally: e.g. "brandish holy light", "hurl oil & fire"'
+    elif nature == "beast":
+        tip = '💬 Or speak naturally: e.g. "toss rations", "roar & scatter beasts"'
+    elif is_boss:
+        tip = '💬 Or speak naturally: e.g. "challenge honor", "drop Smoke Bomb"'
+    else:
+        tip = '💬 Or speak naturally: e.g. "offer 15g to pass", "drop Smoke Bomb"'
+    lines.append(c(tip, "cyan"))
+    lines.append(c("🛠️  Also: STATUS | INVENTORY | MAP | JOURNAL | HELP | QUIT", "slate"))
+
+    title = "💀 BOSS STANDOFF — PRE-COMBAT" if is_boss else "⚔️ HOSTILES SPOTTED — PRE-COMBAT"
+    tone = "crimson" if is_boss else "amber"
+    print()
+    print(panel(title, lines, width=STANDARD_PANEL_WIDTH, tone=tone, subtitle=diff))
+
+
+def render_pre_combat_result_banner(
+    outcome_mode: str,
+    roll_res: Dict[str, Any],
+    outcome_data: Dict[str, Any],
+) -> None:
+    """Renders the d20 check & mechanical outcome banner after Ambush / Sneak / Parley."""
+    mode = str(outcome_mode or "").upper()
+    success = bool(roll_res.get("success", False))
+    d20 = roll_res.get("roll", 0)
+    mod = roll_res.get("modifier", 0)
+    total = roll_res.get("total", 0)
+    dc = roll_res.get("dc", 10)
+    stat_lbl = roll_res.get("stat", "PHYS")
+    perk_note = roll_res.get("perk_note", "")
+    perk_str = f" ({perk_note})" if perk_note else ""
+
+    plain_roll = f"🎲 Check : 1d20({d20}) + {stat_lbl}({mod:+}) = {total} vs DC {dc}{perk_str}"
+    total_colored = c(str(total), "emerald" if success else "crimson", "bold")
+    if len(plain_roll) <= 68:
+        lines: List[str] = [
+            f"🎲 Check : 1d20({d20}) + {stat_lbl}({mod:+}) = {total_colored} vs DC {dc}{perk_str}"
+        ]
+    else:
+        wrapped = wrap_lines(plain_roll, width=68)
+        lines = [wrapped[0].replace(f"= {total}", f"= {total_colored}", 1)] + [
+            f"           {ln}" for ln in wrapped[1:]
+        ]
+
+    if outcome_data.get("spent_item"):
+        lines.append(f"🎒 Spent : {outcome_data['spent_item']}")
+    if outcome_data.get("spent_gold", 0) > 0:
+        lines.append(f"🪙 Paid  : -{outcome_data['spent_gold']}g")
+
+    if mode == "AMBUSH":
+        if success:
+            title = "🗡️ AMBUSH SUCCESS — SURPRISE!"
+            tone = "emerald"
+            lines.append(c("⚡ Foes caught off guard: Act 1st (+5 Hit/+3 Dmg) & foes skip Turn 1!", "emerald", "bold"))
+        else:
+            title = "⚠️ AMBUSH SPOTTED — ALERTED"
+            tone = "amber"
+            lines.append(c("⚔️ They caught your shadow first — foes gain +3 Initiative!", "amber"))
+    elif mode == "SNEAK":
+        if success:
+            xp = outcome_data.get("xp_gain", 0)
+            title = "🥷 STEALTH — SLIPPED PAST"
+            tone = "emerald"
+            lines.append(f"✨ Earned: {c(f'+{xp} XP', 'cyan', 'bold')}  ·  Path cleared silently!")
+        else:
+            title = "🚨 STEALTH BLOWN — ALERTED"
+            tone = "crimson"
+            lines.append(c("⚔️ Boot scraped stone — foes converge with +3 Initiative!", "amber"))
+    else:  # PARLEY
+        if success:
+            xp = outcome_data.get("xp_gain", 0)
+            title = "🤝 PARLEY — FOES STAND DOWN"
+            tone = "emerald"
+            lines.append(f"🕊️ Earned: {c(f'+{xp} XP', 'cyan', 'bold')}  ·  Foes pacified; room cleared!")
+        else:
+            title = "🗯️ PARLEY FAILED — COMBAT!"
+            tone = "amber"
+            fail_line = (
+                "⚡ Your gambit fails — foes surge with +3 Initiative!"
+                if outcome_data.get("nature") == "undead"
+                else "⚔️ Approach fails — foes lunge with +3 Initiative!"
+            )
+            lines.append(c(fail_line, "amber"))
+
+    print()
+    print(panel(title, lines, width=STANDARD_PANEL_WIDTH, tone=tone))

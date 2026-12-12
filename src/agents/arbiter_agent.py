@@ -4,6 +4,8 @@ ArbiterAgent — validates player actions and categorizes inventory items.
 Methods:
   - get_creative_judgment(): decides if a creative action is allowed (TOON output)
   - categorize_item(): classifies an inventory item into a mechanical effect type
+  - judge_puzzle_attempt(): evaluates creative exploration puzzle solutions
+  - judge_pre_combat_approach(): evaluates custom pre-combat stunts/parley/stealth
 """
 from typing import List, Dict, Any, Deque, Optional
 import re
@@ -93,24 +95,7 @@ class ArbiterAgent(BaseLLMProvider):
             if "consumed_item" not in data: data["consumed_item"] = None
 
             # Hard Python anti-exploit: reject hallucinated consumed items & impossible gold bribes
-            if data["allowed"] and data.get("consumed_item"):
-                from src.router.intents import _match_inventory_item
-                raw_item = str(data["consumed_item"]).strip()
-                inv = [it for it in (getattr(active_player, "inventory", []) or []) if isinstance(it, str)]
-                matched = _match_inventory_item(raw_item, inv)
-                if not matched:
-                    data["allowed"] = False
-                    data["consumed_item"] = None
-                    data["reason"] = f"You do not have '{raw_item}' in your inventory."
-
-            if data["allowed"] and action_description:
-                player_gold = max(0, int(getattr(active_player, "gold", 0)))
-                for m in re.finditer(r"\b(\d+)\s*(?:g|gp|gold\s*coins?|gold|coins?)\b", action_description, re.IGNORECASE):
-                    if m.group(1).isascii() and int(m.group(1)) > player_gold:
-                        data["allowed"] = False
-                        data["consumed_item"] = None
-                        data["reason"] = f"You only have {player_gold}g and cannot offer {m.group(1)}g."
-                        break
+            self._apply_cost_guardrails(data, active_player, action_description)
 
             return data
 
@@ -265,4 +250,142 @@ allowed:true|check_stat:MENT|modified_dc:10|reason:Wind magic directly counters 
                 "check_stat": "PHYS",
                 "modified_dc": base_dc,
                 "reason": f"Arbiter unavailable, using base DC. ({str(e)[:50]})",
+            }
+
+    @staticmethod
+    def _apply_cost_guardrails(data: Dict[str, Any], active_player: Character, action_description: str) -> None:
+        """Rejects hallucinated consumed items, over-budget gold offers, and clamps offered gold."""
+        if not data.get("allowed"):
+            return
+
+        if data.get("consumed_item"):
+            from src.router.target_matching import _match_inventory_item
+            raw_item = str(data["consumed_item"]).strip()
+            inv = [it for it in (getattr(active_player, "inventory", []) or []) if isinstance(it, str)]
+            if not _match_inventory_item(raw_item, inv):
+                data["allowed"] = False
+                data["consumed_item"] = None
+                data["consumed_gold"] = 0
+                data["reason"] = f"You do not have '{raw_item}' in your inventory."
+                return
+
+        player_gold = max(0, int(getattr(active_player, "gold", 0)))
+        max_offered = 0
+        if action_description:
+            for m in re.finditer(r"\b(\d+)\s*(?:g|gp|gold\s*coins?|gold|coins?)\b", action_description, re.IGNORECASE):
+                if m.group(1).isascii():
+                    amt = int(m.group(1))
+                    if amt > player_gold:
+                        data["allowed"] = False
+                        data["consumed_item"] = None
+                        data["consumed_gold"] = 0
+                        data["reason"] = f"You only have {player_gold}g and cannot offer {amt}g."
+                        return
+                    max_offered = max(max_offered, amt)
+
+        try:
+            raw_gold = int(data.get("consumed_gold") or 0)
+        except (ValueError, TypeError):
+            raw_gold = 0
+        if raw_gold > player_gold:
+            data["allowed"] = False
+            data["consumed_item"] = None
+            data["consumed_gold"] = 0
+            data["reason"] = f"You only have {player_gold}g and cannot spend {raw_gold}g."
+            return
+        if raw_gold <= 0 and max_offered > 0:
+            raw_gold = max_offered
+        data["consumed_gold"] = max(0, min(player_gold, raw_gold))
+
+    def judge_pre_combat_approach(
+        self,
+        player: Character,
+        enemies: List[Character],
+        node: dict,
+        action_description: str,
+        dcs: Optional[Dict[str, Any]] = None,
+        world_lore: str = "",
+        story_memory: Optional[Deque[str]] = None,
+        active_clues: Optional[List[str]] = None,
+        global_state: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Evaluates a custom natural-language Pre-Combat approach before Initiative."""
+        dc_info = dcs or {}
+        ambush_dc = int(dc_info.get("ambush_dc", 12))
+        sneak_dc = int(dc_info.get("sneak_dc", 11))
+        parley_dc = int(dc_info.get("parley_dc", 13))
+        nature = str(dc_info.get("nature", "intelligent"))
+        is_boss = bool(dc_info.get("is_boss", False))
+
+        toon_context = TOONConverter.convert([player], enemies, global_state)
+        lore_and_clues = DataManager.format_lore_and_clues(world_lore, active_clues, lore_char_limit=1200)
+        story_block = DataManager.build_story_context(story_memory, global_state, recent_limit=8)
+        ctx_parts = [p for p in (lore_and_clues, story_block) if p]
+        memory_context = ("\n" + "\n\n".join(ctx_parts) + "\n") if ctx_parts else ""
+        player_lore = str(getattr(player, "lore", "") or "").strip()
+        lore_line = f"\nplayer_lore: {player_lore}" if player_lore else ""
+
+        prompt = f"""You are the ARBITER (Game Referee) for a Lite 5e Pre-Combat standoff.
+The hero has spotted hostiles ahead BEFORE Initiative is rolled and proposes a custom approach.
+
+GAME STATE (TOON Format):
+{toon_context}{lore_line}
+{memory_context}
+ENCOUNTER:
+room: {node.get('name', 'Chamber')} | is_boss: {str(is_boss).lower()} | mindset: {nature}
+baseline_dcs: ambush:{ambush_dc} | sneak:{sneak_dc} | parley:{parley_dc}
+PROPOSED APPROACH: "{action_description}"
+
+RULES:
+1. CHOOSE `outcome_mode` cleanly:
+   - `AMBUSH`: Strike from cover/stealth/surprise magic to earn a Surprise Round (`Surprise!`).
+   - `SNEAK`: Slip past without fighting via distraction, stealth, disguise, or illusion (`is_boss=true` CANNOT be skipped via SNEAK — use `AMBUSH` or `PARLEY` instead!).
+   - `PARLEY`: Persuade, intimidate, bluff, bribe with carried `gold`, or spiritually command (`undead` rejects casual bribery/chat unless divine/holy power or relic lore justifies it!).
+   - `CHARGE`: Noisy direct assault with zero finesse (`dc:5`).
+2. LORE & ITEM SYNERGY: If the hero's class, title, backstory, clues, gold offer, or carried items (e.g., Smoke Bomb, Lockpicks, Oil) directly support the stunt, lower `dc` by 2–5 below the baseline DC and cite it concisely in `reason`.
+3. ANTI-EXPLOIT: Any item named in `consumed_item` MUST exist in TOON `items`; any gold offered MUST NOT exceed TOON `gold`. Put spent coin amount in `consumed_gold` (integer >= 0).
+4. `check_stat` must be `PHYS`, `MENT`, or `SOC`; clamp `dc` strictly to 5..20.
+
+OUTPUT FORMAT (STRICT 1-LINE TOON, NO MARKDOWN):
+allowed:true|outcome_mode:PARLEY|check_stat:SOC|dc:10|consumed_item:null|consumed_gold:15|reason:Offering 15g appeals directly to the goblin smugglers' greed."""
+
+        try:
+            response = self.model.generate_content(prompt)
+            data = TOONConverter.decode(response.text.strip())
+
+            data["allowed"] = True if data.get("allowed") is None else bool(data.get("allowed"))
+            mode = str(data.get("outcome_mode") or "AMBUSH").strip().upper()
+            if mode not in ("AMBUSH", "SNEAK", "PARLEY", "CHARGE"):
+                mode = "AMBUSH"
+            if is_boss and mode == "SNEAK":
+                mode = "AMBUSH"
+            data["outcome_mode"] = mode
+
+            stat_key = str(data.get("check_stat") or "PHYS").strip().upper()
+            data["check_stat"] = stat_key if stat_key in ("PHYS", "MENT", "SOC") else "PHYS"
+
+            default_dc = parley_dc if mode == "PARLEY" else (sneak_dc if mode == "SNEAK" else ambush_dc)
+            try:
+                raw_dc = data.get("dc")
+                data["dc"] = max(5, min(20, int(raw_dc))) if raw_dc is not None else default_dc
+            except (ValueError, TypeError):
+                data["dc"] = default_dc
+
+            if "consumed_item" not in data:
+                data["consumed_item"] = None
+            if not data.get("reason"):
+                data["reason"] = "The Arbiter weighs your opening move."
+
+            self._apply_cost_guardrails(data, player, action_description)
+            return data
+
+        except Exception as e:
+            return {
+                "allowed": True,
+                "outcome_mode": "AMBUSH",
+                "check_stat": "PHYS",
+                "dc": ambush_dc,
+                "consumed_item": None,
+                "consumed_gold": 0,
+                "reason": f"Arbiter unavailable, resolving as tactical ambush ({str(e)[:40]}).",
             }
