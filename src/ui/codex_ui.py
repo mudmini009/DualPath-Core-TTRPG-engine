@@ -70,7 +70,7 @@ def render_help(mode: str = "exploration") -> None:
             f"{c('Positioning:', 'gold')}     \"move MID\" / \"advance NEAR\" / \"fall back FAR\"",
             f"{c('Combo Action:', 'gold')}    \"move MID and throw dagger at e1\"",
             f"{c('Creative Stunt:', 'gold')}  Any improvised idea (Arbiter sets DC & stat!)",
-            f"{c('✦ Inspiration:', 'gold')}   Nat 20 or clever stunts -> reroll failed checks",
+            f"{c('✦ Inspiration:', 'gold')}   Nat 20/stunts -> reroll miss OR \"use inspiration...\"",
             f"{c('Saves & Death:', 'gold')}   1d20+Stat vs DC; 0 HP -> 1x Last Stand -> Hub Rescue",
             f"{c('Other:', 'gold')}           \"flee\" (PHYS check) · \"debug\" (math) · \"quit\" (save)",
         ]
@@ -93,7 +93,7 @@ def render_help(mode: str = "exploration") -> None:
             f"{c('Interact:', 'gold')}   \"disarm\" (trap) · \"open\"/\"force\" (chest) · \"pray\"",
             f"{c('Map:', 'gold')}        \"map\" -> Fog-of-War map of explored rooms & locks",
             f"{c('Puzzles:', 'gold')}    Describe how your hero tackles the obstacle!",
-            f"{c('✦ Inspire:', 'gold')}  Nat 20 or clever wins -> Inspiration rerolls",
+            f"{c('✦ Inspire:', 'gold')}  Nat 20/wins -> reroll miss OR \"with inspiration...\"",
             f"{c('Use/Rest:', 'gold')}   \"use <potion>\" · \"rest\" (50% HP + Short Rest, +1h)",
             f"{c('Look/UI:', 'gold')}    \"look [target]\" | \"status\" | \"inventory\" | \"journal\"",
         ]

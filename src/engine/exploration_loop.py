@@ -1,7 +1,7 @@
 """Point-Crawl Dungeon Exploration Loop (navigation, traps/chests/shrines, puzzles & combat handoff)."""
 import random
 from typing import Optional
-from src.engine._runtime import _INSPIRATION_PROMPTER, debug_print, is_debug_mode, resolve, set_debug_mode
+from src.engine._runtime import _INSPIRATION_PROMPTER, debug_print, is_debug_mode, resolve, set_debug_mode, set_proactive_inspiration
 from src.engine.combat_loop import start_combat_loop as _default_start_combat
 from src.engine.pre_combat_loop import run_pre_combat_encounter as _default_run_pre_combat
 from src.engine.shared import (
@@ -19,7 +19,12 @@ from src.logic.dungeon_objects import (
     reveal_room_trap,
 )
 from src.logic.enemy_factory import EnemyFactory
-from src.logic.inspiration import prompt_inspiration_cli, resolve_d20_with_inspiration, try_grant_semantic_inspiration
+from src.logic.inspiration import (
+    prepare_proactive_inspiration,
+    prompt_inspiration_cli,
+    resolve_d20_with_inspiration,
+    try_grant_semantic_inspiration,
+)
 from src.logic.progression import (
     award_xp_and_gold,
     calculate_puzzle_reward,
@@ -446,6 +451,7 @@ def start_exploration_loop(
     _insp_tok = _INSPIRATION_PROMPTER.set(prompt_inspiration_cli) if _INSPIRATION_PROMPTER.get() is None else None
     try:
      while True:
+        set_proactive_inspiration(False)
         try:
             if party:
                 player = party[0]
@@ -469,6 +475,11 @@ def start_exploration_loop(
                 continue
 
             DataManagerCls.append_to_log(f"[{player.name}] {user_input}")
+
+            user_input, use_proactive_insp, skip_turn = prepare_proactive_inspiration(user_input, player)
+            if skip_turn or not user_input.strip():
+                continue
+            set_proactive_inspiration(use_proactive_insp)
 
             stripped = user_input.strip()
             if stripped.lower() == 'debug':
@@ -1015,5 +1026,6 @@ def start_exploration_loop(
 
      return "EXIT"
     finally:
+        set_proactive_inspiration(False)
         if _insp_tok is not None:
             _INSPIRATION_PROMPTER.reset(_insp_tok)

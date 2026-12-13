@@ -9,6 +9,7 @@ import contextvars
 import sys
 
 _INSPIRATION_PROMPTER = contextvars.ContextVar("dualpath_inspiration_prompter", default=None)
+_PROACTIVE_INSPIRATION_ACTIVE = contextvars.ContextVar("dualpath_proactive_inspiration", default=False)
 
 
 @contextlib.contextmanager
@@ -19,6 +20,29 @@ def active_inspiration_prompter(prompter):
         yield
     finally:
         _INSPIRATION_PROMPTER.reset(token)
+
+
+@contextlib.contextmanager
+def active_proactive_inspiration(enabled: bool = True):
+    """Enables proactive 2d20-keep-higher Heroic Inspiration Advantage for one roll."""
+    token = _PROACTIVE_INSPIRATION_ACTIVE.set(bool(enabled))
+    try:
+        yield
+    finally:
+        _PROACTIVE_INSPIRATION_ACTIVE.reset(token)
+
+
+def consume_proactive_inspiration() -> bool:
+    """Returns True and clears the proactive flag when invoked on the next hero roll."""
+    if _PROACTIVE_INSPIRATION_ACTIVE.get():
+        _PROACTIVE_INSPIRATION_ACTIVE.set(False)
+        return True
+    return False
+
+
+def set_proactive_inspiration(enabled: bool) -> None:
+    """Explicitly sets or clears the per-turn proactive Inspiration Advantage flag."""
+    _PROACTIVE_INSPIRATION_ACTIVE.set(bool(enabled))
 
 
 def get_inspiration_prompter():

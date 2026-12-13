@@ -57,6 +57,7 @@ def _select_premade_character() -> tuple:
         if m_cls["status"] == "cancel":
             return None, "fighter"
         if m_cls["status"] != "match":
+            print(f"  {c('⚠️ Say a class name (like Fighter or Rogue), #1-' + str(len(files)) + ', or back.', 'amber')}")
             continue
 
         selected_file = class_opts[m_cls["index"]]["file"]
@@ -177,6 +178,8 @@ def _generate_custom_character(llm_service: LLMService) -> tuple:
 
             elif action == "5":
                 return None, None, None  # Signal to fall back to premade
+            else:
+                print(f"   {c('⚠️ Say accept, rename, reroll, edit, cancel, or 1-5.', 'amber')}")
 
 
 def _get_character_name(suggested_name: str = "") -> str:

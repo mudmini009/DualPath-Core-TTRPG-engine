@@ -259,8 +259,8 @@ def initialize_new_game(llm_service: LLMService) -> bool:
             print(c("  ║ ", "gold") + c(ln, "white"))
     print(c("  ╚" + "═" * (outer_w - 3), "gold"))
     print()
-    enter_prompt = "[Press ENTER to step into the Adventurer's Guild]"
-    input(f"  {c(enter_prompt, 'emerald', 'bold')}")
+    enter_prompt = "Press Enter when you're ready to step into the Guildhall >"
+    input(f"  {c(enter_prompt, 'emerald', 'bold')} ")
     return True
 
 
@@ -305,7 +305,7 @@ def run_continue_flow(llm_service: LLMService) -> bool:
                 print()
             else:
                 dm_speech(recap_text, label="PREVIOUSLY ON YOUR ADVENTURE")
-            input(f"  {c('[Press ENTER to resume]', 'emerald', 'bold')}")
+            input(f"  {c('Press Enter to resume your adventure >', 'emerald', 'bold')} ")
         else:
             print("No saved story or log history found to recap.")
             time.sleep(2)

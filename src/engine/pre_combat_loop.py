@@ -1,10 +1,10 @@
 """Pre-Combat Encounter Standoff Loop (Charge, Ambush, Sneak Past, Parley & Custom Speech)."""
 import re
 from typing import Any, Dict, Optional
-from src.engine._runtime import _INSPIRATION_PROMPTER, debug_print, is_debug_mode, resolve, set_debug_mode
+from src.engine._runtime import _INSPIRATION_PROMPTER, debug_print, is_debug_mode, resolve, set_debug_mode, set_proactive_inspiration
 from src.engine.shared import _print_inventory_panel as _default_print_inv
 from src.engine.shared import _print_status_panel as _default_print_status
-from src.logic.inspiration import prompt_inspiration_cli, try_grant_semantic_inspiration
+from src.logic.inspiration import prepare_proactive_inspiration, prompt_inspiration_cli, try_grant_semantic_inspiration
 from src.logic.pre_combat import (
     apply_pre_combat_outcome,
     compute_pre_combat_dcs,
@@ -62,6 +62,7 @@ def run_pre_combat_encounter(
 
     try:
      while True:
+        set_proactive_inspiration(False)
         print(f"   {c('Approach >', 'gold', 'bold')} ", end="", flush=True)
         try:
             user_input = input()
@@ -104,6 +105,11 @@ def run_pre_combat_encounter(
             continue
 
         DataManagerCls.append_to_log(f"[{player.name} Pre-Combat] {raw}")
+        raw, use_proactive_insp, skip_turn = prepare_proactive_inspiration(raw, player)
+        if skip_turn or not raw:
+            continue
+        set_proactive_inspiration(use_proactive_insp)
+
         shortcut = match_pre_combat_shortcut(raw, is_boss=bool(dcs["is_boss"]))
 
         if shortcut is None and raw.isascii() and raw.isdigit():
@@ -247,5 +253,6 @@ def run_pre_combat_encounter(
 
         return {"status": "START_COMBAT", "roll_res": roll_res, **out}
     finally:
+        set_proactive_inspiration(False)
         if _insp_tok is not None:
             _INSPIRATION_PROMPTER.reset(_insp_tok)

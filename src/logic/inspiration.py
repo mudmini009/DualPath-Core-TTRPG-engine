@@ -5,8 +5,8 @@ module decides whether Inspiration is earned (enforcing binary cap, DC >= 12,
 roll success, anti-begging checks, and per-scene cooldowns) or spent to reroll.
 """
 import re
-from typing import Any, Callable, Dict, Optional
-from src.engine._runtime import get_inspiration_prompter
+from typing import Any, Callable, Dict, Optional, Tuple
+from src.engine._runtime import consume_proactive_inspiration, get_inspiration_prompter
 from src.logic.dice_roller import roll
 from src.models.character import Character, Condition
 from src.ui.nl_choice import parse_yes_no
@@ -141,8 +141,76 @@ def try_grant_semantic_inspiration(
     return {"granted": True, "reason": "granted", "scope": scope}
 
 
+_PROACTIVE_NEG_RE = re.compile(
+    r"\b(?:don'?t|do\s+not|never|not|won'?t)\s+(?:\w+\s+){0,2}"
+    r"(?:use|spend|burn|channel|invoke|activate|draw\s+on|call\s+on|tap|expend)\b",
+    re.IGNORECASE,
+)
+_PROACTIVE_PREFIX_RE = re.compile(
+    r"^(?:i\s+(?:want\s+to|wanna|will|'ll|would\s+like\s+to)?\s*)?"
+    r"(?:use|spend|burn|channel|invoke|activate|tap|expend|draw\s+on|call\s+on)\s+"
+    r"(?:my\s+|the\s+|this\s+|heroic\s+)*(?:✦\s*)?inspiration\b"
+    r"(?:\s*(?:,|\band\b|\bthen\b|\bto\b|\bon\b|\bfor\b)\s*|\s*)",
+    re.IGNORECASE,
+)
+_PROACTIVE_SUFFIX_RE = re.compile(
+    r"(?:\s*,\s*|\s+)(?:using|spending|burning|channeling|invoking|drawing\s+on|calling\s+on|with)\s+"
+    r"(?:my\s+|the\s+|this\s+|heroic\s+)*(?:✦\s*)?inspiration\b\s*",
+    re.IGNORECASE,
+)
+
+
+def strip_inspiration_invocation(raw_text: str) -> Tuple[str, bool]:
+    """
+    Detects proactive Heroic Inspiration spending in natural English
+    (e.g. 'use my inspiration and attack e1', 'sneak past with inspiration')
+    while rejecting questions and anti-gaming demands ('give me inspiration').
+    Returns `(cleaned_action, wants_proactive_inspiration)`.
+    """
+    text = str(raw_text or "").strip()
+    if not text or "?" in text or _PROACTIVE_NEG_RE.search(text):
+        return text, False
+
+    m_pre = _PROACTIVE_PREFIX_RE.match(text)
+    if m_pre:
+        rem = text[m_pre.end():].strip(" ,;-")
+        return rem, True
+
+    m_suf = _PROACTIVE_SUFFIX_RE.search(text)
+    if m_suf:
+        rem = (text[:m_suf.start()] + " " + text[m_suf.end():]).strip()
+        rem = re.sub(r"\s{2,}", " ", rem).strip(" ,;-")
+        return rem, True
+
+    return text, False
+
+
+def prepare_proactive_inspiration(raw_text: str, hero: Optional[Character]) -> Tuple[str, bool, bool]:
+    """
+    Shared turn pre-processor for loops: strips any natural 'use inspiration...' invocation
+    and returns `(cleaned_action, activate_proactive_advantage, skip_turn)`.
+    """
+    cleaned, wants = strip_inspiration_invocation(raw_text)
+    if not wants:
+        return raw_text, False, False
+
+    has_insp = is_hero_actor(hero) and bool(getattr(hero, "has_inspiration", False))
+    if not cleaned:
+        if has_insp:
+            print('   ✨ ✦ Inspiration is Ready! Pair it with an action (e.g. "use inspiration & attack e1") or keep it to reroll a miss.')
+        else:
+            print("   ✨ No ✦ Inspiration ready yet — earn it via Nat 20s, bold stunts (DC 12+), or Guildhall RP!")
+        return "", False, True
+
+    if not has_insp:
+        print("   ✨ No ✦ Inspiration ready right now — resolving your action normally!")
+        return cleaned, False, False
+
+    return cleaned, True, False
+
+
 def prompt_inspiration_cli(label: str, ctx: Dict[str, Any]) -> bool:
-    """Interactive `[y/N]` prompt asking the player whether to spend Heroic Inspiration."""
+    """Interactive prompt asking the player whether to spend Heroic Inspiration."""
     raw = ctx.get("roll", 0)
     total = ctx.get("total", 0)
     kind = ctx.get("target_kind", "DC")
@@ -154,7 +222,7 @@ def prompt_inspiration_cli(label: str, ctx: Dict[str, Any]) -> bool:
     short_lbl = (str(label or "Check")[:28] + "…") if len(str(label or "Check")) > 29 else str(label or "Check")
     print(f"   ✦ Failed {short_lbl}: d20({raw})->{total} {target_str}{fumble_note}")
     try:
-        ans = input("   ✨ Call on ✦ Inspiration to reroll? (yes / keep it) > ").strip()
+        ans = input("   ✨ Fate slipped — spend ✦ Inspiration to reroll? (reroll/yes, or save) > ").strip()
     except (EOFError, StopIteration):
         return False
     return bool(parse_yes_no(ans, default=False))
@@ -189,6 +257,40 @@ def resolve_d20_with_inspiration(
     fn = prompt_fn if prompt_fn is not None else get_inspiration_prompter()
     is_live = fn is not None
 
+    can_hold_inspiration = (
+        is_hero_actor(player)
+        and bool(getattr(player, "has_inspiration", False))
+        and player.condition != Condition.DEAD
+        and (allow_unconscious or player.condition != Condition.UNCONSCIOUS)
+    )
+    proactive_requested = consume_proactive_inspiration()
+    if proactive_requested and can_hold_inspiration:
+        player.has_inspiration = False
+        r2 = roll(f"1d20{bonus:+}")
+        new_raw = int((r2.get("rolls") or [1])[0])
+        chosen_raw = max(raw_d20, new_raw)
+        chosen_total = chosen_raw + bonus
+        chosen_crit = (chosen_raw == 20)
+        chosen_fumble = (chosen_raw == 1)
+        final_ok = chosen_crit or (
+            not chosen_fumble and (chosen_total > opponent_total if is_contested else chosen_total >= dc)
+        )
+        if announce_roll:
+            print(
+                f"   🎲 [HEROIC ADVANTAGE] Channeled ✦ Inspiration: 2d20 ({raw_d20}, {new_raw}) -> Kept d20({chosen_raw}) = {chosen_total}!"
+            )
+        return {
+            "success": final_ok,
+            "roll": chosen_raw,
+            "raw_rolls": [raw_d20, new_raw],
+            "total": chosen_total,
+            "is_crit": chosen_crit,
+            "is_fumble": chosen_fumble,
+            "rerolled": True,
+            "inspiration_spent": True,
+            "inspiration_granted": False,
+        }
+
     if initial_ok:
         granted_info = {"granted": False}
         if is_crit and player is not None:
@@ -210,13 +312,7 @@ def resolve_d20_with_inspiration(
             "inspiration_granted": bool(granted_info.get("granted")),
         }
 
-    can_spend = (
-        is_hero_actor(player)
-        and bool(getattr(player, "has_inspiration", False))
-        and player.condition != Condition.DEAD
-        and (allow_unconscious or player.condition != Condition.UNCONSCIOUS)
-        and fn is not None
-    )
+    can_spend = can_hold_inspiration and fn is not None
     if can_spend:
         wants = fn(label, {
             "roll": raw_d20,

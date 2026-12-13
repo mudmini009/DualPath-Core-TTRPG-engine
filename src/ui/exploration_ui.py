@@ -231,7 +231,10 @@ def render_exploration_dashboard(
     lines.append("---")
     lines.append(c("Actions:", "gold") + " [1..N] Move | INTERACT | MAP | LOOK | USE | REST")
     lines.append("         STATUS | INVENTORY | JOURNAL | HELP | QUIT")
-    lines.append(c('💬 Or speak naturally (e.g. "sneak into the next room")', "cyan"))
+    if any(getattr(p, "has_inspiration", False) for p in party):
+        lines.append(c('💬 Speak naturally · ✦ Insp: "with inspiration pick lock" or save', "cyan"))
+    else:
+        lines.append(c('💬 Or speak naturally (e.g. "open chest", "sneak past foes")', "cyan"))
 
     print()
     print(panel(title_str, lines, width=STANDARD_PANEL_WIDTH, tone=frame_tone, subtitle=subtitle_str))

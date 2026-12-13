@@ -100,21 +100,21 @@ def render_hub_dashboard(
         )
         lines.append(
             f"📋 {c(f'QUEST BOARD: {q_count + 1} quest(s) ({q_count} bounties + Campaign #1)', 'gold', 'bold')}  "
-            f"{c('(Type QUEST)', 'slate')}"
+            f"{c('(say QUEST)', 'slate')}"
         )
     else:
         lines.append(
             f"👑 {c('CAMPAIGN COMPLETE:', 'emerald', 'bold')} {c(arc.get('arc_name', 'The Shattered Signet Conspiracy'), 'gold', 'bold')}"
         )
-        lines.append(f"📋 {c(f'QUEST BOARD: {q_count} quest(s) posted', 'gold', 'bold')}  {c('(Type QUEST)', 'slate')}")
-    lines.append(f"🪙 {c('QUARTERMASTER SHOP: Open!', 'emerald', 'bold')}  {c('(Type SHOP / MERCHANT to trade gear)', 'slate')}")
+        lines.append(f"📋 {c(f'QUEST BOARD: {q_count} quest(s) posted', 'gold', 'bold')}  {c('(say QUEST)', 'slate')}")
+    lines.append(f"🪙 {c('QUARTERMASTER SHOP: Open!', 'emerald', 'bold')}  {c('(SHOP or \"buy potion\")', 'slate')}")
     npc_names = " · ".join(n["name"] for n in HUB_NPCS)
-    lines.append(f"💬 {c('GUILDHALL NPCs:', 'cyan', 'bold')} {c('(Type TALK to speak)', 'slate')}")
+    lines.append(f"💬 {c('GUILDHALL NPCs:', 'cyan', 'bold')} {c('(TALK or \"talk Varek\")', 'slate')}")
     lines.append(f"   {npc_names}")
     lines.append("---")
     lines.append(c("Commands:", "gold") + " QUEST BOARD | TALK | SHOP | LOOK | REST")
     lines.append("          STATUS | INVENTORY | JOURNAL | HELP | QUIT")
-    lines.append(c('💬 Or speak naturally (e.g. "talk to Varek", "check jobs")', "cyan"))
+    lines.append(c('💬 Speak naturally: "do quest Sunken Star", "buy potion", "talk Varek"', "cyan"))
 
     print()
     print(panel("🏠 THE ADVENTURER'S GUILD — Safe Haven", lines, width=STANDARD_PANEL_WIDTH, tone="gold"))

@@ -44,6 +44,8 @@ def _select_world_lore(llm_service: LLMService) -> str:
             world_lore = _generate_custom_lore(llm_service)
             if world_lore:
                 return world_lore
+        else:
+            print(f"  {c('⚠️ Say preset (1) or custom (2).', 'amber')}")
 
 
 def _select_premade_lore() -> str:
@@ -80,6 +82,7 @@ def _select_premade_lore() -> str:
         if m_w["status"] == "cancel":
             return ""
         if m_w["status"] != "match":
+            print(f"  {c('⚠️ Say a realm name (like Dark Fantasy), #1-' + str(len(files)) + ', or back.', 'amber')}")
             continue
 
         selected = world_opts[m_w["index"]]["file"]
@@ -144,3 +147,5 @@ def _generate_custom_lore(llm_service: LLMService) -> str:
             continue
         elif action == "4":
             return ""  # Signal to fall back
+        else:
+            print(f"   {c('⚠️ Say accept, reroll, refine, cancel, or 1-4.', 'amber')}")
