@@ -1,7 +1,7 @@
 """Point-Crawl Dungeon Exploration Loop (navigation, traps/chests/shrines, puzzles & combat handoff)."""
 import random
 from typing import Optional
-from src.engine._runtime import debug_print, is_debug_mode, resolve, set_debug_mode
+from src.engine._runtime import _INSPIRATION_PROMPTER, debug_print, is_debug_mode, resolve, set_debug_mode
 from src.engine.combat_loop import start_combat_loop as _default_start_combat
 from src.engine.pre_combat_loop import run_pre_combat_encounter as _default_run_pre_combat
 from src.engine.shared import (
@@ -19,6 +19,7 @@ from src.logic.dungeon_objects import (
     reveal_room_trap,
 )
 from src.logic.enemy_factory import EnemyFactory
+from src.logic.inspiration import prompt_inspiration_cli, resolve_d20_with_inspiration, try_grant_semantic_inspiration
 from src.logic.progression import (
     award_xp_and_gold,
     calculate_puzzle_reward,
@@ -442,7 +443,9 @@ def start_exploration_loop(
 
         data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 
-    while True:
+    _insp_tok = _INSPIRATION_PROMPTER.set(prompt_inspiration_cli) if _INSPIRATION_PROMPTER.get() is None else None
+    try:
+     while True:
         try:
             if party:
                 player = party[0]
@@ -915,16 +918,39 @@ def start_exploration_loop(
 
                     modifier = player.stats.get(stat_key, 0)
                     roll_val = resolve("random", random).randint(1, 20)
-                    total = roll_val + modifier
+                    raw_res = {
+                        "rolls": [roll_val],
+                        "total": roll_val + modifier,
+                        "is_critical": (roll_val == 20),
+                        "is_fumble": (roll_val == 1),
+                    }
 
                     for idx, a_ln in enumerate(wrap_lines(f'"{reason}"', width=58)):
                         pref = "\n   🎯 [ARBITER] " if idx == 0 else "                "
                         print(f"{pref}{a_ln}")
-                    print(f"   🎲 Roll: d20({roll_val}) + {check_stat}({modifier}) = {total}  vs  DC {modified_dc}")
 
-                    puzzle_ok = True if roll_val == 20 else (False if roll_val == 1 else total >= modified_dc)
+                    insp_pz = resolve_d20_with_inspiration(
+                        player, raw_res, modifier, modified_dc, label=f"Puzzle ({check_stat})",
+                    )
+                    total = insp_pz["total"]
+                    print(f"   🎲 Roll: d20({insp_pz['roll']}) + {check_stat}({modifier}) = {total}  vs  DC {modified_dc}")
+
+                    puzzle_ok = insp_pz["success"]
                     if puzzle_ok:
                         print("   ✅ SUCCESS! You overcome the obstacle!")
+                        try_grant_semantic_inspiration(
+                            player,
+                            worthy=bool(judgment.get("inspiration_worthy", False)),
+                            success=True,
+                            dc=modified_dc,
+                            cooldown_scope="node",
+                            action_text=action_desc,
+                            node=current_node,
+                            allowed=True,
+                            announce=True,
+                            has_synergy_cost=(int(base_dc or 0) >= 13),
+                            inspiration_spent=bool(insp_pz.get("inspiration_spent", False)),
+                        )
                         QuestLoaderCls.mark_cleared(quest_data, current_node.get("node_id", global_state["current_node_id"]))
                         data_manager.save_quest_state(quest_id, quest_data)
 
@@ -987,4 +1013,7 @@ def start_exploration_loop(
             data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
             return "EXIT"
 
-    return "EXIT"
+     return "EXIT"
+    finally:
+        if _insp_tok is not None:
+            _INSPIRATION_PROMPTER.reset(_insp_tok)

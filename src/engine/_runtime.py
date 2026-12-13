@@ -4,7 +4,26 @@ Allows split engine loops (`combat_loop`, `exploration_loop`, `hub_loop`, `share
 to resolve symbols via `src.engine.game_loop` first so `unittest.mock.patch`
 targets on `src.engine.game_loop.<SYMBOL>` work identically across all callers.
 """
+import contextlib
+import contextvars
 import sys
+
+_INSPIRATION_PROMPTER = contextvars.ContextVar("dualpath_inspiration_prompter", default=None)
+
+
+@contextlib.contextmanager
+def active_inspiration_prompter(prompter):
+    """Activates a UI Inspiration reroll prompt callback within a loop scope cleanly."""
+    token = _INSPIRATION_PROMPTER.set(prompter)
+    try:
+        yield
+    finally:
+        _INSPIRATION_PROMPTER.reset(token)
+
+
+def get_inspiration_prompter():
+    """Returns the currently active Inspiration prompt callback (None outside interactive loops)."""
+    return _INSPIRATION_PROMPTER.get()
 
 
 def resolve(name: str, default):

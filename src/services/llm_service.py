@@ -193,6 +193,9 @@ class LLMService:
             global_state=global_state, active_chapter=active_chapter,
         )
 
+    def consume_last_npc_rp_worthy(self) -> bool:
+        return self._narrator.consume_last_npc_rp_worthy()
+
     # ─── Quest Generation ───────────────────────────────────
     def generate_quest_board(
         self, character_toon: str, world_lore: str, bestiary_tags: List[str],

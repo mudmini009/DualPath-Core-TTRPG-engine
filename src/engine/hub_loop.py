@@ -20,6 +20,7 @@ from src.logic.campaign_arcs import (
     match_npc,
     record_npc_met,
 )
+from src.logic.inspiration import try_grant_semantic_inspiration
 from src.logic.merchant import buy_item, get_catalog, list_sellable_items, sell_item
 from src.logic.progression import calculate_quest_bounty
 from src.logic.time_manager import TimeManager
@@ -233,6 +234,22 @@ def _run_hub_npc_talk(
         clear_status_line()
         dm_speech(reply, label=f"{npc['icon']} {npc['name'].upper()}")
         DataManagerCls.append_to_log(f"[{player.name} -> {npc['name']}] {prompt_str}\n[NPC:{npc['name']}] {reply}")
+        consume_worthy = getattr(llm_service, "consume_last_npc_rp_worthy", None)
+        rp_worthy = callable(consume_worthy) and (consume_worthy() is True)
+        if rp_worthy:
+            gain = try_grant_semantic_inspiration(
+                player,
+                worthy=True,
+                success=True,
+                dc=15,
+                cooldown_scope="hub",
+                action_text=prompt_str,
+                global_state=global_state,
+                allowed=True,
+                announce=True,
+            )
+            if gain.get("granted"):
+                data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 
         if npc["id"] == "guildmaster" and active_chapter and any(
             w in low for w in ("mission", "campaign", "chapter", "signet", "report")
@@ -459,6 +476,7 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
 
             elif hub_type == "REST":
                 rest_log = TimeManager.apply_long_rest(party, global_state)
+                global_state["inspiration_combat_awarded"] = False
                 print(f"   💤 [SYSTEM] {rest_log}")
                 DataManagerCls.append_to_log(f"[SYSTEM] {rest_log}")
                 data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)

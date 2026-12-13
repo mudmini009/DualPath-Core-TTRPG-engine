@@ -1,5 +1,6 @@
 from src.models.character import Character, Stat, Zone, Condition
 from src.logic.dice_roller import roll
+from src.logic.inspiration import is_hero_actor, resolve_d20_with_inspiration
 from src.logic.items import use_item as _use_item, resolve_item as _resolve_item
 from src.logic.abilities import (
     apply_heal_and_cure as _apply_heal_and_cure,
@@ -20,7 +21,7 @@ class RulesEngine:
         return _resolve_item(user, item_name, effect_type, target=target, enemies=enemies)
 
     @staticmethod
-    def resolve_escape(player: Character, enemies: list) -> dict:
+    def resolve_escape(player: Character, enemies: list, inspiration_prompt_fn=None) -> dict:
         """
         Resolves a FLEE action using contested 1d20 + PHYS rolls.
         Proximity penalty is applied to the enemy's roll based on Zone distance.
@@ -65,23 +66,42 @@ class RulesEngine:
         enemy_result = roll(f"1d20{enemy_hit_bonus:+}")
         enemy_total = enemy_result['total']
 
-        success = player_total > enemy_total
+        insp_res = resolve_d20_with_inspiration(
+            player if is_hero_actor(player) else None,
+            player_result,
+            player_bonus,
+            0,
+            label="Flee Escape",
+            prompt_fn=inspiration_prompt_fn,
+            is_contested=True,
+            opponent_total=enemy_total,
+        )
+        success = insp_res["success"]
+        player_total = insp_res["total"]
 
         return {
             'success': success,
             'player_total': player_total,
-            'player_roll': player_result['rolls'][0],
+            'player_roll': insp_res['roll'],
             'player_bonus': player_bonus,
             'enemy_total': enemy_total,
             'enemy_roll': enemy_result['rolls'][0],
             'enemy_bonus': enemy_bonus,
             'proximity_modifier': proximity_modifier,
             'distance': closest_distance,
-            'closest_enemy_name': closest_enemy.name
+            'closest_enemy_name': closest_enemy.name,
+            'inspiration_spent': insp_res['inspiration_spent'],
+            'inspiration_granted': insp_res['inspiration_granted'],
         }
 
     @staticmethod
-    def resolve_attack(attacker: Character, target: Character, attack_type: str = 'melee', ability_name: str = None) -> dict:
+    def resolve_attack(
+        attacker: Character,
+        target: Character,
+        attack_type: str = 'melee',
+        ability_name: str = None,
+        inspiration_prompt_fn=None,
+    ) -> dict:
         # Step 1: Validate Attacker & Target
         if attacker.condition in [Condition.STUNNED, Condition.UNCONSCIOUS, Condition.DEAD]:
             return {
@@ -192,12 +212,20 @@ class RulesEngine:
             if roll2['total'] < roll1['total']:
                 final_roll = roll2
         
-        d20_roll = final_roll['rolls'][0] # The raw die result
-        attack_total = final_roll['total']
-        is_crit = final_roll['is_critical']
-        
-        # Determine Hit (Natural 20 always hits; Natural 1 always misses)
-        is_hit = is_crit or (not final_roll.get('is_fumble', False) and attack_total >= effective_ac)
+        # Evaluate Hit (+ Nat 20 Heroic Inspiration & optional reroll on miss)
+        insp_res = resolve_d20_with_inspiration(
+            attacker if is_hero_actor(attacker) else None,
+            final_roll,
+            total_hit_bonus,
+            effective_ac,
+            label=f"Attack vs {target.name}",
+            prompt_fn=inspiration_prompt_fn,
+            target_kind="AC",
+        )
+        d20_roll = insp_res['roll']
+        attack_total = insp_res['total']
+        is_crit = insp_res['is_crit']
+        is_hit = insp_res['success']
 
         # Step 6: Apply Damage
         damage = 0
@@ -228,13 +256,15 @@ class RulesEngine:
         return {
             'is_hit': is_hit,
             'roll': d20_roll,
-            'raw_rolls': final_roll['rolls'], # Added raw rolls for transparency
+            'raw_rolls': insp_res['raw_rolls'],
             'total': attack_total,
             'attack_stat': attack_stat.name,
             'total_bonus': total_hit_bonus,
             'damage': damage,
             'is_crit': is_crit,
             'disadvantage': has_disadvantage,
+            'inspiration_spent': insp_res['inspiration_spent'],
+            'inspiration_granted': insp_res['inspiration_granted'],
             'message': None,
             'attacker_name': attacker.name,
             'target_name': target.name
@@ -273,7 +303,13 @@ class RulesEngine:
         return _resolve_ability(user, target, ability_name, enemies=enemies)
 
     @staticmethod
-    def resolve_spell(caster: Character, target: Character, spell_name: str, empowered: bool = False) -> dict:
+    def resolve_spell(
+        caster: Character,
+        target: Character,
+        spell_name: str,
+        empowered: bool = False,
+        inspiration_prompt_fn=None,
+    ) -> dict:
         """
         Resolves a spell attack, using MENT stat and applying Far-range Disadvantage (2+ zones away).
         When `empowered=True` (spending a `Spells` slot), deals 2d8 (4d8 crit); cantrips deal 1d10.
@@ -321,11 +357,21 @@ class RulesEngine:
             if roll2['total'] < roll1['total']:
                 final_roll = roll2
 
-        d20_roll = final_roll['rolls'][0]
-        attack_total = final_roll['total']
-        is_crit = final_roll['is_critical']
-        
-        is_hit = is_crit or (not final_roll.get('is_fumble', False) and attack_total >= effective_ac)
+        # Evaluate Spell Hit (+ Nat 20 Heroic Inspiration & optional reroll on miss)
+        total_spell_bonus = stat_bonus + spell_bonus + temp_atk + tactical_bonus
+        insp_res = resolve_d20_with_inspiration(
+            caster if is_hero_actor(caster) else None,
+            final_roll,
+            total_spell_bonus,
+            effective_ac,
+            label=f"{spell_name} vs {target.name}",
+            prompt_fn=inspiration_prompt_fn,
+            target_kind="AC",
+        )
+        d20_roll = insp_res['roll']
+        attack_total = insp_res['total']
+        is_crit = insp_res['is_crit']
+        is_hit = insp_res['success']
 
         damage = 0
         
@@ -347,11 +393,13 @@ class RulesEngine:
         return {
             'is_hit': is_hit,
             'roll': d20_roll,
-            'raw_rolls': final_roll['rolls'],
+            'raw_rolls': insp_res['raw_rolls'],
             'total': attack_total,
             'damage': damage,
             'is_crit': is_crit,
             'disadvantage': has_disadvantage,
+            'inspiration_spent': insp_res['inspiration_spent'],
+            'inspiration_granted': insp_res['inspiration_granted'],
             'message': None,
             'attacker_name': caster.name,
             'target_name': target.name,
@@ -359,19 +407,31 @@ class RulesEngine:
         }
 
     @staticmethod
-    def resolve_check(actor: Character, stat: Stat, dc: int) -> dict:
+    def resolve_check(
+        actor: Character,
+        stat: Stat,
+        dc: int,
+        label: str = "Skill Check",
+        inspiration_prompt_fn=None,
+    ) -> dict:
         bonus = actor.stats.get(stat, 0)
-        # Roll 1d20 + bonus honoring Lite 5e Nat 20/1 rules
         result = roll(f"1d20{bonus:+}")
-        is_crit = bool(result.get('is_critical', False))
-        is_fumble = bool(result.get('is_fumble', False))
-        success = True if is_crit else (False if is_fumble else result['total'] >= dc)
+        insp_res = resolve_d20_with_inspiration(
+            actor if is_hero_actor(actor) else None,
+            result,
+            bonus,
+            dc,
+            label=label,
+            prompt_fn=inspiration_prompt_fn,
+        )
         return {
-            'success': success,
-            'total': result['total'],
-            'raw_rolls': result['rolls'],
-            'is_critical': is_crit,
-            'is_fumble': is_fumble,
+            'success': insp_res['success'],
+            'total': insp_res['total'],
+            'raw_rolls': insp_res['raw_rolls'],
+            'is_critical': insp_res['is_crit'],
+            'is_fumble': insp_res['is_fumble'],
+            'inspiration_spent': insp_res['inspiration_spent'],
+            'inspiration_granted': insp_res['inspiration_granted'],
         }
 
     @staticmethod
@@ -383,6 +443,7 @@ class RulesEngine:
         half_on_save: bool = True,
         on_fail_condition: Condition = None,
         source_name: str = "Hazard",
+        inspiration_prompt_fn=None,
     ) -> dict:
         """
         Resolves a D&D-style Saving Throw (1d20 + Stat vs DC).
@@ -413,12 +474,19 @@ class RulesEngine:
         temp_save = int((getattr(target, "temp_buffs", None) or {}).get("save_bonus", 0))
         stat_bonus = target.stats.get(stat, 0) + temp_save
         r = roll(f"1d20{stat_bonus:+}")
-        raw_d20 = r["rolls"][0]
-        total = r["total"]
-        is_crit = r["is_critical"]
-        is_fumble = r["is_fumble"]
-
-        success = True if is_crit else (False if is_fumble else total >= safe_dc)
+        insp_res = resolve_d20_with_inspiration(
+            target if is_hero_actor(target) else None,
+            r,
+            stat_bonus,
+            safe_dc,
+            label=f"{source_name} ({stat.name} Save)",
+            prompt_fn=inspiration_prompt_fn,
+        )
+        raw_d20 = insp_res["roll"]
+        total = insp_res["total"]
+        is_crit = insp_res["is_crit"]
+        is_fumble = insp_res["is_fumble"]
+        success = insp_res["success"]
         damage_taken = (base_damage // 2 if half_on_save else 0) if success else base_damage
         if damage_taken > 0:
             target.take_damage(damage_taken)
@@ -458,7 +526,7 @@ class RulesEngine:
         }
 
     @staticmethod
-    def resolve_last_stand(character: Character, dc: int = 10) -> dict:
+    def resolve_last_stand(character: Character, dc: int = 10, inspiration_prompt_fn=None) -> dict:
         """
         Solo Death Save ('Last Stand'): once per combat when dropping to 0 HP,
         roll flat 1d20 vs DC (10+). Success rallies at 1 HP; failure collapses.
@@ -493,10 +561,19 @@ class RulesEngine:
 
         character.used_last_stand = True
         r = roll("1d20")
-        raw_d20 = r["rolls"][0]
-        is_crit = r["is_critical"]
-        is_fumble = r["is_fumble"]
-        success = True if is_crit else (False if is_fumble else raw_d20 >= safe_dc)
+        insp_res = resolve_d20_with_inspiration(
+            character if is_hero_actor(character) else None,
+            r,
+            0,
+            safe_dc,
+            label="Last Stand",
+            prompt_fn=inspiration_prompt_fn,
+            allow_unconscious=True,
+        )
+        raw_d20 = insp_res["roll"]
+        is_crit = insp_res["is_crit"]
+        is_fumble = insp_res["is_fumble"]
+        success = insp_res["success"]
 
         if success:
             character.hp = 1

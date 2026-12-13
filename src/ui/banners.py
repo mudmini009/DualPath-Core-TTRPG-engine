@@ -162,13 +162,16 @@ def render_pre_combat_panel(
     phys_mod, scout_perk = get_pre_combat_bonus(player, "PHYS", "AMBUSH")
     soc_mod, rep_perk = get_pre_combat_bonus(player, "SOC", "PARLEY")
     perk_parts = [p for p in (scout_perk, rep_perk) if p]
-    perk_txt = f"  ({', '.join(perk_parts)})" if perk_parts else ""
     lvl = getattr(player, "level", 1)
     gold_val = getattr(player, "gold", 0)
+    p_disp = (player.name[:11] + "…") if len(player.name) > 12 else player.name
+    role_disp = (player.role[:11] + "…") if len(player.role) > 12 else player.role
     lines.append(
-        f"⚔️  {c(player.name[:14], 'white', 'bold')} [Lv.{lvl} {player.role}]  "
-        f"PHYS {phys_mod:+} · SOC {soc_mod:+} · 🪙{gold_val}g{c(perk_txt, 'emerald')}"
+        f"⚔️  {c(p_disp, 'white', 'bold')} [Lv.{lvl} {role_disp}]  "
+        f"PHYS {phys_mod:+} · SOC {soc_mod:+} · 🪙{gold_val}g"
     )
+    if perk_parts:
+        lines.append(f"    ✨ Perks: {c(', '.join(perk_parts), 'emerald')}")
     lines.append("---")
 
     lines.append(f"  {c('[1]', 'gold', 'bold')} ⚔️  Charge In     — Roll Initiative immediately (no check)")
@@ -203,7 +206,7 @@ def render_pre_combat_panel(
             )
         else:
             lines.append(
-                f"  {c('[3]', 'gold', 'bold')} 🤝 Parley/Bluff  (SOC vs DC {par_dc}) · Defy or bargain (+50% XP)"
+                f"  {c('[3]', 'gold', 'bold')} 🤝 Parley/Bluff (SOC vs DC {par_dc}) · Defy or offer (+50% XP)"
             )
 
     if previous_room_name:

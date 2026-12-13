@@ -1,10 +1,11 @@
 """Turn-based DualPath Combat Loop (Path A Fixed Rules & Path B Creative Arbiter)."""
 import re
-from src.engine._runtime import debug_print, is_debug_mode, resolve, set_debug_mode
+from src.engine._runtime import _INSPIRATION_PROMPTER, debug_print, is_debug_mode, resolve, set_debug_mode
 from src.engine.shared import _print_inventory_panel as _default_print_inv
 from src.engine.shared import _print_status_panel as _default_print_status
 from src.logic.combat_manager import InitiativeQueue
 from src.logic.enemy_ai import EnemyAI as _DefaultEnemyAI
+from src.logic.inspiration import prompt_inspiration_cli
 from src.logic.progression import award_xp_and_gold, calculate_encounter_rewards, get_last_stand_dc
 from src.logic.rules_engine import RulesEngine
 from src.logic.time_manager import TimeManager
@@ -93,6 +94,9 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
         enemy_init_bonus=enemy_init_bonus,
     )
     dashboard_shown_for_turn = False
+    if not global_state.get("is_in_combat"):
+        global_state["inspiration_combat_awarded"] = False
+    global_state["is_in_combat"] = True
 
     def _finalize_victory() -> str:
         looted_items = []
@@ -167,10 +171,13 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                 p.temp_buffs.pop("surprise_advantage", None)
         enemies.clear()
         global_state["is_in_combat"] = False
+        global_state["inspiration_combat_awarded"] = False
         data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
         return "VICTORY"
 
-    while True:
+    _insp_tok = _INSPIRATION_PROMPTER.set(prompt_inspiration_cli) if _INSPIRATION_PROMPTER.get() is None else None
+    try:
+     while True:
         try:
             if queue.is_combat_over():
                 living_players = [p for p in party if p.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]]
@@ -326,6 +333,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                         DataManagerCls.append_to_log(f"[STORY SUMMARY] {summary}\n")
                         story_memory.append(summary)
                         combat_memory.clear()
+                    global_state["inspiration_combat_awarded"] = False
                     data_manager.save_game(party, [], combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
                     return "FLED"
 
@@ -473,4 +481,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
             print("\nShutting down...")
             break
 
-    return "EXIT"
+     return "EXIT"
+    finally:
+        if _insp_tok is not None:
+            _INSPIRATION_PROMPTER.reset(_insp_tok)

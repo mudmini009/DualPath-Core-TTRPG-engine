@@ -203,24 +203,25 @@ def resolve_pre_combat_roll(
     safe_dc = max(5, min(20, int(dc)))
 
     total_mod, perk_note = get_pre_combat_bonus(player, stat_key, mode)
+    from src.logic.inspiration import resolve_d20_with_inspiration
     r = roll(f"1d20{total_mod:+}")
-    raw_d20 = r["rolls"][0]
-    total = r["total"]
-    is_crit = bool(r["is_critical"])
-    is_fumble = bool(r["is_fumble"])
-    success = True if is_crit else (False if is_fumble else total >= safe_dc)
+    insp_res = resolve_d20_with_inspiration(
+        player, r, total_mod, safe_dc, label=f"Pre-Combat {mode}",
+    )
 
     return {
         "outcome_mode": mode,
         "stat": stat_key,
-        "roll": raw_d20,
+        "roll": insp_res["roll"],
         "modifier": total_mod,
         "perk_note": perk_note,
-        "total": total,
+        "total": insp_res["total"],
         "dc": safe_dc,
-        "is_crit": is_crit,
-        "is_fumble": is_fumble,
-        "success": success,
+        "is_crit": insp_res["is_crit"],
+        "is_fumble": insp_res["is_fumble"],
+        "success": insp_res["success"],
+        "inspiration_spent": insp_res["inspiration_spent"],
+        "inspiration_granted": insp_res["inspiration_granted"],
     }
 
 

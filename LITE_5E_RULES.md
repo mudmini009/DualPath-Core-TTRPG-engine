@@ -182,6 +182,20 @@ To flee from combat, a player must declare their intent to escape (e.g., "I run 
 
 ---
 
+## Heroic Inspiration (Rewarding Creative Play & Roleplay)
+
+Heroes carry at most **1** binary token (`✦ Inspiration: Ready` on Hub, Exploration, Pre-Combat, Status, and Combat HUDs — non-stacking). It is saved across sessions and carries between Hub and dungeon delves:
+
+- **How You Earn Inspiration (Automatic — Engine-Gated):**
+  - **Natural 20:** Rolling a natural `20` on any hero d20 roll (`Attack`, `Spell`, `Pray`, `Flee`, `Saving Throw`, `Last Stand`, `Pre-Combat`, `Trap Perception/Disarm`, `Locked Chest`, or `Puzzle`).
+  - **Clever Path-B Stunts, Gambits & Puzzles:** Succeeding on an `ArbiterAgent`-judged creative combat stunt (`Creative`), creative Pre-Combat gambit, or dungeon Puzzle marked `inspiration_worthy` at **DC 12+** (or **DC 10+** when paying an inventory item / gold synergy cost or tackling a `base_dc >= 13` puzzle) — limited to **once per combat or once per dungeon node**, with **no same-action self-refund** when Inspiration was just spent on that roll.
+  - **Thoughtful Hub Roleplay:** Speaking meaningfully in character with `Guildmaster Varek`, `Quartermaster Bram`, or `Archivist Lyra` (referencing world lore, oaths, or campaign deeds; not plain `?` questions or meta-requests asking for inspiration) — capped at **once per Quest / Hub-Rescue cycle**.
+- **How You Spend Inspiration (Keep-Higher Advantage Reroll):**
+  - Whenever you carry `✦ Inspiration: Ready` and miss or fail a d20 roll (`Attack`, `Spell`, `Pray`, `Flee`, `Creative`, `Saving Throw`, `Last Stand`, `Pre-Combat`, `Trap Disarm`, `Locked Chest`, or `Puzzle`), the engine prompts **`Spend ✦ Inspiration to reroll? [y/N]:`** (pressing Enter defaults safely to `No`).
+  - Choosing `y` spends your token immediately and rolls a second `d20`, taking the **higher of the two rolls** (`max(old, new)`). Failing to spend preserves your token for a clutch save later!
+
+---
+
 ## Items & Inventory
 
 Throughout the adventure, characters will acquire and use items. Our system enforces specific rules for **Consumable Items**:

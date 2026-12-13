@@ -313,6 +313,8 @@ def apply_hub_rescue(
         global_state["current_quest_id"] = "hub"
         global_state["current_node_id"] = "hub_main"
         global_state["is_in_combat"] = False
+        global_state["inspiration_hub_awarded"] = False
+        global_state["inspiration_combat_awarded"] = False
 
     return {
         "gold_lost": gold_lost,

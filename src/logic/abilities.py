@@ -185,8 +185,11 @@ def resolve_ability(user: Character, target: Character, ability_name: str, enemi
         if not is_hostile and target.hp >= target.max_hp:
             return {'is_hit': False, 'refund_charge': True, 'message': f"{target.name} is already at full HP ({target.hp}/{target.max_hp})!"}
         ment_mod = user.stats.get(Stat.MENT, 0)
-        pray_roll = _roll(f"1d20{ment_mod:+}")['total']
-        if pray_roll >= 13:
+        from src.logic.inspiration import resolve_d20_with_inspiration
+        pray_roll_res = _roll(f"1d20{ment_mod:+}")
+        insp_pray = resolve_d20_with_inspiration(user, pray_roll_res, ment_mod, 13, label="Cleric Pray")
+        pray_roll = insp_pray['total']
+        if insp_pray['success']:
             amount = max(1, _roll("1d8")['total'] + ment_mod)
             if not is_hostile:
                 actual_heal = apply_heal_and_cure(target, amount)

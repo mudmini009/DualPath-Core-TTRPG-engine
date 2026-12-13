@@ -178,8 +178,9 @@ def test_combat_last_stand_rally_and_hub_rescue_on_quest_defeat(tmp_path, capsys
     orig_roll = __import__("src.logic.rules_engine", fromlist=["roll"]).roll
 
     def deterministic_roll(expr: str):
-        if expr == "1d20":
-            return {"rolls": [15], "modifier": 0, "total": 15, "is_critical": False, "is_fumble": False}
+        if expr == "1d20" or expr.startswith(("1d20+", "1d20-")):
+            mod = int(expr[4:]) if len(expr) > 4 else 0
+            return {"rolls": [15], "modifier": mod, "total": 15 + mod, "is_critical": False, "is_fumble": False}
         return orig_roll(expr)
 
     with patch("src.engine.game_loop.LLMService", return_value=mock_llm), \

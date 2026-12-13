@@ -218,6 +218,12 @@ def check_trap_on_entry(player: Character, node: dict) -> Optional[Dict[str, Any
     detect_dc = max(5, min(25, int(trap.get("detect_dc", 12))))
     spot = roll(f"1d20{notice_bonus:+}")
     spotted = spot["is_critical"] or (not spot["is_fumble"] and spot["total"] >= detect_dc)
+    if spot["is_critical"]:
+        from src.engine._runtime import get_inspiration_prompter
+        from src.logic.inspiration import try_grant_nat20_inspiration
+        try_grant_nat20_inspiration(
+            player, source_label="Trap Perception", announce=bool(get_inspiration_prompter())
+        )
 
     trap["detected"] = True
     if spotted:
@@ -275,8 +281,10 @@ def disarm_trap(player: Character, node: dict) -> Dict[str, Any]:
 
     bonus = max(player.stats.get(Stat.PHYS, 0), player.stats.get(Stat.MENT, 0))
     disarm_dc = max(5, min(25, int(trap.get("disarm_dc", 12))))
+    from src.logic.inspiration import resolve_d20_with_inspiration
     r = roll(f"1d20{bonus:+}")
-    success = r["is_critical"] or (not r["is_fumble"] and r["total"] >= disarm_dc)
+    insp_res = resolve_d20_with_inspiration(player, r, bonus, disarm_dc, label=f"Disarm {trap.get('name', 'Trap')}")
+    success = insp_res["success"]
 
     trap["detected"] = True
     if success:
@@ -287,8 +295,8 @@ def disarm_trap(player: Character, node: dict) -> Dict[str, Any]:
         return {
             "ok": True,
             "outcome": "disarmed",
-            "roll": r["rolls"][0],
-            "total": r["total"],
+            "roll": insp_res["roll"],
+            "total": insp_res["total"],
             "dc": disarm_dc,
             "xp": xp,
             "gold": gold,
@@ -313,8 +321,8 @@ def disarm_trap(player: Character, node: dict) -> Dict[str, Any]:
     return {
         "ok": False,
         "outcome": "triggered",
-        "roll": r["rolls"][0],
-        "total": r["total"],
+        "roll": insp_res["roll"],
+        "total": insp_res["total"],
         "dc": disarm_dc,
         "save_result": save_res,
         "trap": trap,
@@ -354,8 +362,12 @@ def interact_chest(player: Character, chest: dict, mode: str = "pick") -> Dict[s
             stat_lbl = "MENT" if ment_b >= soc_b else "SOC"
         dc = max(5, min(25, int(chest.get("lock_dc", 12))))
 
+    from src.logic.inspiration import resolve_d20_with_inspiration
     r = roll(f"1d20{bonus:+}")
-    success = r["is_critical"] or (not r["is_fumble"] and r["total"] >= dc)
+    insp_res = resolve_d20_with_inspiration(
+        player, r, bonus, dc, label=f"{mode_key.title()} {chest.get('name', 'Chest')}",
+    )
+    success = insp_res["success"]
     if success:
         chest["opened"] = True
         loot_items = list(chest.get("loot_items") or [])
@@ -368,8 +380,8 @@ def interact_chest(player: Character, chest: dict, mode: str = "pick") -> Dict[s
             "ok": True,
             "mode": mode_key,
             "stat": stat_lbl,
-            "roll": r["rolls"][0],
-            "total": r["total"],
+            "roll": insp_res["roll"],
+            "total": insp_res["total"],
             "dc": dc,
             "loot_items": loot_items,
             "loot_gold": loot_gold,
@@ -399,8 +411,8 @@ def interact_chest(player: Character, chest: dict, mode: str = "pick") -> Dict[s
         "ok": False,
         "mode": mode_key,
         "stat": stat_lbl,
-        "roll": r["rolls"][0],
-        "total": r["total"],
+        "roll": insp_res["roll"],
+        "total": insp_res["total"],
         "dc": dc,
         "jammed": bool(chest.get("broken")),
         "attempts": chest["attempts"],

@@ -55,7 +55,7 @@ def render_hub_dashboard(
         next_xp = xp_for_next_level(lvl)
         xp_txt = f"{xp_val}/{next_xp}" if next_xp is not None else f"{xp_val} (MAX)"
         gold_val = getattr(p, "gold", 0)
-        bar = hp_bar(p.hp, p.max_hp, width=12)
+        bar = hp_bar(p.hp, p.max_hp, width=10)
         stats = (
             f"PHYS:{p.stats.get(Stat.PHYS, 0):+d} "
             f"MENT:{p.stats.get(Stat.MENT, 0):+d} "
@@ -69,13 +69,20 @@ def render_hub_dashboard(
         if spl_b > 0:
             gear_bits.append(f"MAG:+{spl_b}")
         gear_str = f"🔱 Gear: {c('  '.join(gear_bits), 'emerald')}" if gear_bits else ""
+        p_disp = (p.name[:13] + "…") if len(p.name) > 14 else p.name
+        role_disp = (p.role[:11] + "…") if len(p.role) > 12 else p.role
         lines.append(
-            f"👤 {c(p.name, 'white', 'bold')} [Lv.{c(str(lvl), 'gold', 'bold')} {c(p.role, 'cyan')}]  "
+            f"👤 {c(p_disp, 'white', 'bold')} [Lv.{c(str(lvl), 'gold', 'bold')} {c(role_disp, 'cyan')}]  "
             f"AC:{c(str(p.ac), 'gold', 'bold')}  🪙{c(f'{gold_val}g', 'gold', 'bold')}  🎒{len(p.inventory or [])}"
         )
-        lines.append(f"   HP: {bar} {p.hp}/{p.max_hp}  XP: {c(xp_txt, 'cyan')} | {c(stats, 'slate')}")
-        if gear_str:
+        insp_tag = c("✦ Inspiration: Ready", "gold", "bold") if getattr(p, "has_inspiration", False) else ""
+        lines.append(f"   HP: {bar} {p.hp}/{p.max_hp} XP: {c(xp_txt, 'cyan')} | {c(stats, 'slate')}")
+        if gear_str and insp_tag:
+            lines.append(f"   {gear_str}  {insp_tag}")
+        elif gear_str:
             lines.append(f"   {gear_str}")
+        elif insp_tag:
+            lines.append(f"   {insp_tag}")
         if p.abilities:
             ab_parts = [f"{a.name} ({a.current_uses}/{a.max_uses})" for a in p.abilities]
             for idx, ab_ln in enumerate(wrap_lines(" | ".join(ab_parts), width=52)):

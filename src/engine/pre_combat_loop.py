@@ -1,9 +1,10 @@
 """Pre-Combat Encounter Standoff Loop (Charge, Ambush, Sneak Past, Parley & Custom Speech)."""
 import re
 from typing import Any, Dict, Optional
-from src.engine._runtime import debug_print, is_debug_mode, resolve, set_debug_mode
+from src.engine._runtime import _INSPIRATION_PROMPTER, debug_print, is_debug_mode, resolve, set_debug_mode
 from src.engine.shared import _print_inventory_panel as _default_print_inv
 from src.engine.shared import _print_status_panel as _default_print_status
+from src.logic.inspiration import prompt_inspiration_cli, try_grant_semantic_inspiration
 from src.logic.pre_combat import (
     apply_pre_combat_outcome,
     compute_pre_combat_dcs,
@@ -57,8 +58,10 @@ def run_pre_combat_encounter(
     prev_name = prev_node.get("name", "") if prev_node else ""
 
     render_pre_combat_panel(player, enemies, node, dcs, previous_room_name=prev_name)
+    _insp_tok = _INSPIRATION_PROMPTER.set(prompt_inspiration_cli) if _INSPIRATION_PROMPTER.get() is None else None
 
-    while True:
+    try:
+     while True:
         print(f"   {c('Approach >', 'gold', 'bold')} ", end="", flush=True)
         try:
             user_input = input()
@@ -112,7 +115,10 @@ def run_pre_combat_encounter(
         check_stat = "PHYS"
         dc = dcs["ambush_dc"]
         consumed_item = None
+        consumed_item = None
         consumed_gold = 0
+        used_arbiter_custom = False
+        arbiter_insp_worthy = False
 
         if shortcut == "RETREAT":
             if not previous_node_id:
@@ -139,6 +145,7 @@ def run_pre_combat_encounter(
                 continue
             outcome_mode, check_stat, dc = "PARLEY", "SOC", dcs["parley_dc"]
         else:
+            used_arbiter_custom = True
             # Pass 2: Natural-language Arbiter evaluation
             print(f"   {c('🔮 Arbiter evaluating approach...', 'slate')}", end="\r", flush=True)
             judgment = llm_service.judge_pre_combat_approach(
@@ -185,6 +192,7 @@ def run_pre_combat_encounter(
                 consumed_gold = max(0, int(judgment.get("consumed_gold") or 0))
             except (ValueError, TypeError):
                 consumed_gold = 0
+            arbiter_insp_worthy = bool(judgment.get("inspiration_worthy", False))
 
             for idx, a_ln in enumerate(wrap_lines(f'"{reason}"', width=58)):
                 pref = "\n   🎯 [ARBITER] " if idx == 0 else "                "
@@ -199,6 +207,20 @@ def run_pre_combat_encounter(
 
         dbg(f"   🎲 [Pre-Combat] mode={outcome_mode} stat={check_stat} dc={dc}")
         roll_res = resolve_pre_combat_roll(player, outcome_mode, check_stat, dc)
+        if used_arbiter_custom and roll_res.get("success"):
+            try_grant_semantic_inspiration(
+                player,
+                worthy=arbiter_insp_worthy,
+                success=True,
+                dc=dc,
+                cooldown_scope="node",
+                action_text=raw,
+                node=node,
+                allowed=True,
+                announce=True,
+                has_synergy_cost=bool(consumed_item or consumed_gold > 0),
+                inspiration_spent=bool(roll_res.get("inspiration_spent", False)),
+            )
         out = apply_pre_combat_outcome(
             outcome_mode,
             roll_res["success"],
@@ -224,3 +246,6 @@ def run_pre_combat_encounter(
             return {"status": "NODE_CLEARED", "roll_res": roll_res, **out}
 
         return {"status": "START_COMBAT", "roll_res": roll_res, **out}
+    finally:
+        if _insp_tok is not None:
+            _INSPIRATION_PROMPTER.reset(_insp_tok)

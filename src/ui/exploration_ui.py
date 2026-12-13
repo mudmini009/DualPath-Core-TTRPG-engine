@@ -60,12 +60,14 @@ def _format_party_line(p: Character) -> str:
 
     lvl = getattr(p, "level", 1)
     gold_val = getattr(p, "gold", 0)
-    bar = hp_bar(p.hp, p.max_hp, width=10)
+    bar = hp_bar(p.hp, p.max_hp, width=6)
     ac_str = c(f"AC:{p.ac}", "gold")
     gold_str = c(f"🪙{gold_val}g", "gold")
     bag_str = c(f"🎒{len(p.inventory or [])}", "cyan")
-    p_disp = (p.name[:13] + "…") if len(p.name) > 14 else p.name
-    return f"{status_icon} {c(p_disp, 'white', 'bold')} [Lv.{lvl} {p.role}] {bar} {p.hp}/{p.max_hp} {ac_str} {gold_str} {bag_str}"
+    insp_str = c(" ✦Insp", "gold", "bold") if getattr(p, "has_inspiration", False) else ""
+    p_disp = (p.name[:7] + "…") if len(p.name) > 8 else p.name
+    role_disp = (p.role[:7] + "…") if len(p.role) > 8 else p.role
+    return f"{status_icon} {c(p_disp, 'white', 'bold')} [L{lvl} {role_disp}] {bar} {p.hp}/{p.max_hp} {ac_str} {gold_str} {bag_str}{insp_str}"
 
 
 def _exit_status_tag(
@@ -206,12 +208,13 @@ def render_exploration_dashboard(
         for idx, nid in enumerate(connected, 1):
             t_node = quest_data.get("nodes", {}).get(nid) if quest_data else None
             t_name = t_node.get("name", nid) if t_node else nid
+            t_disp = (t_name[:22] + "…") if len(t_name) > 23 else t_name
             status_tag = _exit_status_tag(t_node, nid, quest_data, hero_inv, previous_node_id=previous_node_id)
-            lines.append(f"  {c(f'[{idx}]', 'gold', 'bold')} {pad_right(t_name, 26)} {status_tag}")
+            lines.append(f"  {c(f'[{idx}]', 'gold', 'bold')} {pad_right(t_disp, 24)} {status_tag}")
         ent_id = quest_data.get("entrance_node", "") if quest_data else ""
         ent_node = (quest_data.get("nodes") or {}).get(ent_id) if (quest_data and ent_id) else None
         if ent_node is node:
-            lines.append(f"  {c('[0]', 'slate', 'bold')} {pad_right('Return to Guildhall', 26)} {c('🏠 Safe Haven', 'slate')}")
+            lines.append(f"  {c('[0]', 'slate', 'bold')} {pad_right('Return to Guildhall', 24)} {c('🏠 Safe Haven', 'slate')}")
     else:
         lines.append(c("🚪 Exits: None — you are at a dead end.", "amber"))
 

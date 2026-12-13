@@ -34,7 +34,8 @@ def test_cleric_ability_pray_charges():
     }
 
     assert player.abilities[0].current_uses == 3
-    success, log_msg = execute_fixed_action('ABILITY', decision, player, [enemy], debug_print_mock)
+    with patch("src.logic.dice_roller.random.randint", return_value=14):
+        success, log_msg = execute_fixed_action('ABILITY', decision, player, [enemy], debug_print_mock)
     assert success is True
     assert player.abilities[0].current_uses == 2
     assert "used Pray" in log_msg

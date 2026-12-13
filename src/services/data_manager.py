@@ -26,6 +26,8 @@ class DataManager:
             "current_node_id": None,
             "prologue_summary": "",
             "purchased_upgrades": [],
+            "inspiration_hub_awarded": False,
+            "inspiration_combat_awarded": False,
             "campaign_arc": {
                 "arc_id": "shattered_signet",
                 "arc_name": "The Shattered Signet Conspiracy",
@@ -97,6 +99,8 @@ class DataManager:
                 global_state["prologue_summary"] = pinned
             if not isinstance(global_state.get("purchased_upgrades"), list):
                 global_state["purchased_upgrades"] = []
+            global_state.setdefault("inspiration_hub_awarded", False)
+            global_state.setdefault("inspiration_combat_awarded", False)
             if not isinstance(global_state.get("campaign_arc"), dict):
                 global_state["campaign_arc"] = dict(self._default_global_state()["campaign_arc"])
             else:
@@ -483,6 +487,7 @@ class DataManager:
             attack_bonus=self._safe_int(data.get("attack_bonus"), 0, lo=0),
             spell_bonus=self._safe_int(data.get("spell_bonus"), 0, lo=0),
             used_last_stand=bool(data.get("used_last_stand", False)),
+            has_inspiration=bool(data.get("has_inspiration", False)),
             temp_buffs=temp_buffs,
             lore=str(data.get("lore") or ""),
             title=str(data.get("title") or ""),

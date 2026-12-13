@@ -1,6 +1,7 @@
 """Path B (Creative Action) Arbiter judgment, condition/item validation & DM narration."""
 import re
 from typing import Any, Deque, Dict, List, Optional, Tuple
+from src.logic.inspiration import try_grant_semantic_inspiration
 from src.logic.pre_combat import spend_action_costs
 from src.logic.rules_engine import RulesEngine
 from src.models.character import Character, Condition, Stat
@@ -56,7 +57,7 @@ def handle_creative_intent(
 
         debug_print(f"   🎲 Rolling Check: {target_stat.value} (DC {dc})")
 
-        check_result = RulesEngine.resolve_check(player, target_stat, dc)
+        check_result = RulesEngine.resolve_check(player, target_stat, dc, label="Creative Stunt")
         success = check_result['success']
 
         outcome_text = "PASSED" if success else "FAILED"
@@ -116,6 +117,22 @@ def handle_creative_intent(
             gold_msg = f"Spent {costs['spent_gold']}g (Purse: {player.gold}g)."
             print(f"   🪙 [SYSTEM] {gold_msg}")
             log_msg += f" | {gold_msg}"
+
+        insp_gain = try_grant_semantic_inspiration(
+            player,
+            worthy=bool(judgment.get("inspiration_worthy", False)),
+            success=bool(success),
+            dc=dc,
+            cooldown_scope="combat",
+            action_text=user_input,
+            global_state=global_state,
+            allowed=True,
+            announce=True,
+            has_synergy_cost=bool(costs["spent_item"] or costs["spent_gold"] > 0),
+            inspiration_spent=bool(check_result.get("inspiration_spent", False)),
+        )
+        if insp_gain.get("granted"):
+            log_msg += " | Earned Heroic Inspiration"
 
         narration_desc = description
         for ch in party + enemies:

@@ -13,6 +13,15 @@ from src.services.data_manager import DataManager
 
 
 class NarratorAgent(BaseLLMProvider):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._last_npc_rp_worthy: bool = False
+
+    def consume_last_npc_rp_worthy(self) -> bool:
+        """Reads and resets the advisory Hub RP merit flag from the last NPC reply."""
+        val = bool(getattr(self, "_last_npc_rp_worthy", False))
+        self._last_npc_rp_worthy = False
+        return val
 
     @staticmethod
     def _build_context_block(
@@ -522,10 +531,16 @@ class NarratorAgent(BaseLLMProvider):
         1. Respond in character in 2-3 vivid, grounded sentences (in quotes).
         2. Reference real events from the story history above (completed quests, defeats/rescues, traps, shrines, level-ups) ONLY if present — NEVER invent unlogged victories, gold, or free items.
         3. If relevant to {npc_name}'s role, naturally mention the active Campaign Chapter or Shop/Lore tips without quoting game mechanics, HP, or DC numbers.
+        4. HEROIC ROLEPLAY CHECK: Append `[INSPIRATION_WORTHY]` at the very end whenever the player engages in thoughtful, in-character roleplay referencing world lore, NPC feelings, oaths, faction stakes, or past campaign deeds. Omit the tag for plain greetings, menu/shop questions, short transactional queries, or meta-requests asking for inspiration/bonuses.
         """
+        self._last_npc_rp_worthy = False
         try:
             response = self.narrator_model.generate_content(prompt)
-            text = response.text.strip()
-            return text or fallback
+            raw_text = response.text.strip()
+            import re
+            if re.search(r"\[INSPIRATION_WORTHY\]", raw_text, re.IGNORECASE):
+                self._last_npc_rp_worthy = True
+                raw_text = re.sub(r"\s*\[INSPIRATION_WORTHY\]\s*", " ", raw_text, flags=re.IGNORECASE).strip()
+            return raw_text or fallback
         except Exception:
             return fallback

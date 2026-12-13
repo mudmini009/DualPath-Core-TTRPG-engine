@@ -64,10 +64,13 @@ def _print_status_panel(player) -> None:
         if getattr(player, "abilities", None)
         else "None"
     )
+    name_disp = (player.name[:17] + "…") if len(player.name) > 18 else player.name
+    insp_val = c("✦ Ready (reroll failed d20)", "gold", "bold") if getattr(player, "has_inspiration", False) else c("None (earn via Nat 20 / clever play)", "slate")
     lines = [
-        f"HERO    {c(player.name, 'white', 'bold')} [Lv.{lvl} {player.role}]   ·   AC {c(str(player.ac), 'gold', 'bold')}   ·   🪙 {c(f'{gold_val}g', 'gold', 'bold')}",
+        f"HERO    {c(name_disp, 'white', 'bold')} [Lv.{lvl} {player.role}]  ·  AC {c(str(player.ac), 'gold', 'bold')}  ·  🪙 {c(f'{gold_val}g', 'gold', 'bold')}",
         f"HP      {bar} {c(f'{player.hp}/{player.max_hp}', 'emerald', 'bold')}   ·   XP {c(xp_txt, 'cyan')}",
         f"STATS   {c(stats, 'slate')}",
+        f"INSPIRE {insp_val}",
     ]
     if gear_line:
         lines.append(gear_line)
@@ -310,6 +313,8 @@ def _finalize_quest_victory(
     global_state["current_quest_id"] = "hub"
     global_state["current_node_id"] = "hub_main"
     global_state["is_in_combat"] = False
+    global_state["inspiration_hub_awarded"] = False
+    global_state["inspiration_combat_awarded"] = False
     enemies = []
     for p in party:
         p.zone = Zone.NEAR

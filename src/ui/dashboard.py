@@ -37,25 +37,32 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
         stats += f" MAG:+{spl_b}"
     inv_items = player.inventory or []
     inventory = " | ".join(inv_items) if inv_items else "Empty"
-    p_bar = hp_bar(player.hp, player.max_hp, width=10)
+    p_bar = hp_bar(player.hp, player.max_hp, width=6)
 
     last_stand_badge = (
         c("⚡ Last Stand: Ready", "emerald")
         if not getattr(player, "used_last_stand", False)
         else c("💀 Last Stand: Spent", "amber")
     )
+    insp_badge = (
+        c("✦ Inspiration: Ready", "gold", "bold")
+        if getattr(player, "has_inspiration", False)
+        else c("✦ Insp: —", "slate")
+    )
     ac_bonus = int((getattr(player, "temp_buffs", None) or {}).get("ac_bonus", 0))
     ac_txt = f"{player.ac}(+{ac_bonus})" if ac_bonus > 0 else str(player.ac)
     buff_str = format_temp_buffs(player)
 
-    p_disp = (player.name[:11] + "…") if len(player.name) > 12 else player.name
+    p_disp = (player.name[:5] + "…") if len(player.name) > 6 else player.name
+    role_disp = (player.role[:7] + "…") if len(player.role) > 8 else player.role
     lines: List[str] = [
         (
-            f"⚡ {c(p_disp.upper(), 'white', 'bold')} [Lv.{getattr(player, 'level', 1)} {player.role}] "
+            f"⚡ {c(p_disp.upper(), 'white', 'bold')} [L{getattr(player, 'level', 1)} {role_disp}] "
             f"{p_bar} {player.hp}/{player.max_hp} AC:{c(ac_txt, 'gold', 'bold')} "
             f"{zone_badge(player.zone.name)} {player.condition.name}"
         ),
-        f"  📊 {c(stats, 'slate')}  |  {last_stand_badge}",
+        f"   📊 {c(stats, 'slate')}",
+        f"   {last_stand_badge}  |  {insp_badge}",
     ]
     if buff_str:
         lines.append(f"   ✨ Blessings: {c(buff_str, 'emerald', 'bold')}")
@@ -96,7 +103,7 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
             role_low = (e.role or "").lower()
             status_icon = "👑" if role_low == "boss" else ("👹" if role_low in ("monster", "minion", "skirmisher", "brute", "enemy", "villain") else "👽")
             health_status = e.get_health_status()
-            e_bar = hp_bar(e.hp, e.max_hp, width=8) if e.max_hp > 0 else hp_bar(0, 1, width=8)
+            e_bar = hp_bar(e.hp, e.max_hp, width=6) if e.max_hp > 0 else hp_bar(0, 1, width=6)
             cond_tag = (
                 f" {c(e.condition.name, 'amber', 'bold')}"
                 if e.condition not in (Condition.NORMAL, Condition.UNCONSCIOUS)
@@ -104,9 +111,9 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
             )
             rng_tag = _distance_label(player.zone, e.zone) if e.condition != Condition.UNCONSCIOUS else c("Down", "slate")
             id_label = c(f"[{e.id}]", "cyan", "bold")
-            disp_name = (e.name[:17] + "…") if len(e.name) > 18 else e.name
+            disp_name = (e.name[:9] + "…") if len(e.name) > 10 else e.name
             lines.append(
-                f" {status_icon} {id_label} {pad_right(disp_name, 18)} {e_bar} {health_status:<11} {pad_right(zone_badge(e.zone.name), 7)} {rng_tag}{cond_tag}"
+                f" {status_icon} {id_label} {pad_right(disp_name, 10)} {e_bar} {health_status:<9} {pad_right(zone_badge(e.zone.name), 6)} {rng_tag}{cond_tag}"
             )
 
     lines.append("---")

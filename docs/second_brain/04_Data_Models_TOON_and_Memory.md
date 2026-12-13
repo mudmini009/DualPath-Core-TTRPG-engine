@@ -70,6 +70,7 @@ classDiagram
         +bool has_acted
         +bool has_moved
         +bool used_last_stand
+        +bool has_inspiration
         +Dict~str,int~ temp_buffs
         +reset_turn()
         +take_damage(amount)
@@ -123,7 +124,7 @@ Parses `1`-line LLM outputs from Routers, Arbiter, Character, Campaign, and Ques
 1. **`combat_memory` (`collections.deque(maxlen=25)`):** Holds raw recent combat events during an encounter. Flushed upon `VICTORY` or `FLED` via **Context Collapse** (`NarratorAgent.summarize_combat`).
 2. **`story_memory` (`collections.deque(maxlen=30)`):** Stores episodic milestones across all phases (`[QUEST]`, `[ITEM]`, `[PUZZLE]`, `[STORY SUMMARY]`, `[QUEST COMPLETE]`), while **`global_state["prologue_summary"]`** permanently pins the opening prologue even after 30+ beats wrap.
 3. **Static World Bible + Scoped Quest Clues:** [world_lore.txt](../../data/active/world_lore.txt) remains clean as the base setting bible, while [QuestLoader.get_discovered_lore()](../../src/services/quest_loader.py) supplies room `lore_fragment` clues strictly from **visited nodes of the active quest** (avoiding cross-dungeon bloat and removing the old `world_lore[:500]` puzzle cliff).
-4. **Condition, Null-JSON & Progression Persistence:** `DataManager._create_char()` and `load_game()` safely coalesce `None` / null fields and restore `Condition`, `level`, `xp`, `gold`, `attack_bonus`, `spell_bonus`, `temp_buffs`, and `used_last_stand` cleanly (with safe defaults for legacy saves), and `load_game()` ensures `global_state["purchased_upgrades"]` and `global_state["campaign_arc"]` (`{arc_id, arc_name, current_stage, completed_stages, completed, npc_met}`) exist for legacy save migration. `_finalize_quest_victory()` deletes `quest_states[quest_id]` on completion, and `save_game(..., clear_quest_states=True)` resets stale `quest_states` on New Game.
+4. **Condition, Null-JSON & Progression Persistence:** `DataManager._create_char()` and `load_game()` safely coalesce `None` / null fields and restore `Condition`, `level`, `xp`, `gold`, `attack_bonus`, `spell_bonus`, `temp_buffs`, `used_last_stand`, and `has_inspiration` cleanly (with safe defaults for legacy saves), and `load_game()` ensures `global_state["purchased_upgrades"]`, `global_state["campaign_arc"]` (`{arc_id, arc_name, current_stage, completed_stages, completed, npc_met}`), `global_state["inspiration_hub_awarded"]`, and `global_state["inspiration_combat_awarded"]` exist for legacy save migration. `_finalize_quest_victory()` deletes `quest_states[quest_id]` on completion (and resets `inspiration_hub_awarded`/`inspiration_combat_awarded`), and `save_game(..., clear_quest_states=True)` resets stale `quest_states` on New Game.
 
 ### Atomic Parity & Log Isolation (`save_game` + `flush_log`)
 - `DataManager.__init__(data_path)` derives `self.log_path` in the same directory as `data_path` (so test runs writing to temporary directories flush logs beside their temp save and never pollute [campaign_log.txt](../../data/active/campaign_log.txt)).

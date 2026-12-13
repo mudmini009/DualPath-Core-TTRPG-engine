@@ -19,6 +19,12 @@ class ArbiterAgent(BaseLLMProvider):
 
     _ALLOWED_CREATIVE_CONDITIONS = {"RESTRAINED", "PRONE", "BLINDED", "STUNNED", "PACIFIED"}
 
+    @staticmethod
+    def _coerce_bool(val: Any) -> bool:
+        if isinstance(val, bool):
+            return val
+        return str(val or "").strip().lower() in ("true", "1", "yes")
+
     def get_creative_judgment(
         self,
         party_state: List[Character],
@@ -71,10 +77,11 @@ class ArbiterAgent(BaseLLMProvider):
         4. Determine Side Effects: If the action succeeds, does the target suffer a Condition? (RESTRAINED, PRONE, BLINDED, STUNNED, PACIFIED). When enemies are listed in `valid_enemy_ids` / `enemies[N]`, set `target_name_guess` to the exact short ID (e.g., `e1`, `e2`) rather than inventing names!
         5. Check Damage & Consumption: Set `on_success_damage` (`0` for pure social/distraction/control stunts, or `1`..`8` ONLY if the stunt physically impacts/burns a foe). If the player uses an item in a way that destroys or consumes it (throwing a flask, spending coins), set `consumed_item` or `consumed_gold` (else `null`/`0`).
         6. ACTION ECONOMY: A turn is only 6 seconds. A player can do at most ONE Move and ONE Major Action. If they attempt multiple major actions, set allowed:false.
+        7. HEROIC INSPIRATION MERIT: Set `inspiration_worthy:true` ONLY if the stunt shows genuine tactical creativity, clever environment/item synergy, or standout roleplay. NEVER set `inspiration_worthy:true` if the player merely strikes a dramatic pose, asks/demands inspiration or bonuses, or describes pure fluff without tactical substance (e.g., "I pose dramatically and demand heroic inspiration" -> `inspiration_worthy:false`).
 
         OUTPUT FORMAT (TOON SYNTAX ONLY - 1 LINE STRICT):
         For this performance upgrade, you MUST NOT output JSON. You must output a single line of pipe-separated key:value pairs.
-        Example: allowed:true|reason:Target is distracted|check_stat:PHYS|dc:12|on_success_condition:PRONE|on_success_damage:0|target_name_guess:e1|consumed_item:null|consumed_gold:0
+        Example: allowed:true|reason:Target is distracted|check_stat:PHYS|dc:12|on_success_condition:PRONE|on_success_damage:0|target_name_guess:e1|consumed_item:null|consumed_gold:0|inspiration_worthy:true
         """
 
         try:
@@ -96,6 +103,7 @@ class ArbiterAgent(BaseLLMProvider):
             except (ValueError, TypeError):
                 raw_dmg = 0
             data["on_success_damage"] = max(0, min(8, raw_dmg))
+            data["inspiration_worthy"] = self._coerce_bool(data.get("inspiration_worthy", False))
             if "target_name_guess" not in data: data["target_name_guess"] = None
             if "consumed_item" not in data: data["consumed_item"] = None
 
@@ -111,6 +119,7 @@ class ArbiterAgent(BaseLLMProvider):
                 "check_stat": "PHYS",
                 "dc": 99,
                 "on_success_condition": None,
+                "inspiration_worthy": False,
                 "target_name_guess": None,
                 "consumed_item": None,
             }
@@ -222,9 +231,10 @@ RULES:
    - Mental solutions (magic, puzzles, mechanisms) → MENT
    - Social solutions (negotiation, deception, performance) → SOC
 4. DC RANGE: Modified DC must be between 5 (very easy) and 20 (nearly impossible).
+5. HEROIC INSPIRATION MERIT: Set `inspiration_worthy:true` ONLY for truly clever problem-solving, lore synergy, or heroic roleplay (NEVER if routine or begging for inspiration/bonuses).
 
 OUTPUT FORMAT (TOON SYNTAX ONLY - 1 LINE STRICT):
-allowed:true|check_stat:MENT|modified_dc:10|reason:Wind magic directly counters gas cloud. Mage synergy lowers DC."""
+allowed:true|check_stat:MENT|modified_dc:12|reason:Wind magic directly counters gas cloud. Mage synergy lowers DC.|inspiration_worthy:true"""
 
         try:
             response = self.model.generate_content(prompt)
@@ -245,6 +255,7 @@ allowed:true|check_stat:MENT|modified_dc:10|reason:Wind magic directly counters 
                 data["modified_dc"] = max(5, min(20, int(data["modified_dc"])))
             except (ValueError, TypeError):
                 data["modified_dc"] = base_dc
+            data["inspiration_worthy"] = self._coerce_bool(data.get("inspiration_worthy", False))
 
             return data
 
@@ -349,10 +360,10 @@ RULES:
    - `CHARGE`: Noisy direct assault with zero finesse (`dc:5`).
 2. LORE & ITEM SYNERGY: If the hero's class, title, backstory, clues, gold offer, or carried items (e.g., Smoke Bomb, Lockpicks, Oil) directly support the stunt, lower `dc` by 2–5 below the baseline DC and cite it concisely in `reason`.
 3. ANTI-EXPLOIT: Any item named in `consumed_item` MUST exist in TOON `items`; any gold offered MUST NOT exceed TOON `gold`. Put spent coin amount in `consumed_gold` (integer >= 0).
-4. `check_stat` must be `PHYS`, `MENT`, or `SOC`; clamp `dc` strictly to 5..20.
+4. `check_stat` must be `PHYS`, `MENT`, or `SOC`; clamp `dc` strictly to 5..20. Set `inspiration_worthy:true` ONLY for genuinely clever/dramatic approaches (never for begging/meta requests).
 
 OUTPUT FORMAT (STRICT 1-LINE TOON, NO MARKDOWN):
-allowed:true|outcome_mode:PARLEY|check_stat:SOC|dc:10|consumed_item:null|consumed_gold:15|reason:Offering 15g appeals directly to the goblin smugglers' greed."""
+allowed:true|outcome_mode:PARLEY|check_stat:SOC|dc:10|consumed_item:null|consumed_gold:15|reason:Offering 15g appeals directly to the goblin smugglers' greed.|inspiration_worthy:false"""
 
         try:
             response = self.model.generate_content(prompt)
@@ -378,6 +389,7 @@ allowed:true|outcome_mode:PARLEY|check_stat:SOC|dc:10|consumed_item:null|consume
 
             if "consumed_item" not in data:
                 data["consumed_item"] = None
+            data["inspiration_worthy"] = self._coerce_bool(data.get("inspiration_worthy", False))
             if not data.get("reason"):
                 data["reason"] = "The Arbiter weighs your opening move."
 
