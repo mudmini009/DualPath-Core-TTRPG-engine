@@ -107,23 +107,45 @@ class QuestLoader:
         return len(QuestLoader.list_available_quests())
 
     @staticmethod
-    def save_generated_quest(quest_id: str, quest_data: dict):
+    def save_generated_quest(quest_id: str, quest_data: dict) -> bool:
         """
-        Writes a procedurally generated quest to data/quests/{quest_id}.json.
-        These files are disposable templates — they can be deleted on completion.
+        Writes a procedurally generated quest atomically to data/quests/{quest_id}.json.
+        Rejects unsafe IDs and protected hand-crafted templates.
         """
         if not QuestLoader._is_safe_quest_id(quest_id):
             print(f"❌ Unsafe quest_id rejected: '{quest_id}'")
-            return
+            return False
+        if quest_id in QuestLoader._PROTECTED_QUESTS:
+            print(f"❌ Cannot overwrite protected quest template '{quest_id}'")
+            return False
+        import tempfile
+        payload_dict = dict(quest_data) if isinstance(quest_data, dict) else {}
+        meta = dict(payload_dict.get("_meta") or {})
+        meta["_generated"] = True
+        payload_dict["_meta"] = meta
         os.makedirs(QUEST_DIR, exist_ok=True)
         path = os.path.join(QUEST_DIR, f"{quest_id}.json")
+        tmp_path = None
         try:
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(quest_data, f, indent=4, ensure_ascii=False)
-                f.flush()
-                os.fsync(f.fileno())
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=os.path.abspath(QUEST_DIR), prefix=".tmp_", suffix=".json", delete=False
+            ) as tmp:
+                tmp_path = tmp.name
+                json.dump(payload_dict, tmp, indent=4, ensure_ascii=False)
+                tmp.flush()
+                os.fsync(tmp.fileno())
+            os.replace(tmp_path, path)
+            tmp_path = None
+            return True
         except Exception as e:
             print(f"\u274c Error saving generated quest '{quest_id}': {e}")
+            return False
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
 
     @staticmethod
     def delete_quest(quest_id: str):

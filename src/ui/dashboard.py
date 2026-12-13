@@ -97,12 +97,16 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
             status_icon = "👑" if role_low == "boss" else ("👹" if role_low in ("monster", "minion", "skirmisher", "brute", "enemy", "villain") else "👽")
             health_status = e.get_health_status()
             e_bar = hp_bar(e.hp, e.max_hp, width=8) if e.max_hp > 0 else hp_bar(0, 1, width=8)
-            cond_tag = f" {c(e.condition.name, 'amber', 'bold')}" if e.condition != Condition.NORMAL else ""
+            cond_tag = (
+                f" {c(e.condition.name, 'amber', 'bold')}"
+                if e.condition not in (Condition.NORMAL, Condition.UNCONSCIOUS)
+                else ""
+            )
             rng_tag = _distance_label(player.zone, e.zone) if e.condition != Condition.UNCONSCIOUS else c("Down", "slate")
             id_label = c(f"[{e.id}]", "cyan", "bold")
             disp_name = (e.name[:17] + "…") if len(e.name) > 18 else e.name
             lines.append(
-                f" {status_icon} {id_label} {pad_right(disp_name, 18)} {e_bar} {health_status:<10} {pad_right(zone_badge(e.zone.name), 7)} {rng_tag}{cond_tag}"
+                f" {status_icon} {id_label} {pad_right(disp_name, 18)} {e_bar} {health_status:<11} {pad_right(zone_badge(e.zone.name), 7)} {rng_tag}{cond_tag}"
             )
 
     lines.append("---")

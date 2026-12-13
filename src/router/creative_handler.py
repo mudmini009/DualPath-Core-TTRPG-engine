@@ -1,6 +1,7 @@
 """Path B (Creative Action) Arbiter judgment, condition/item validation & DM narration."""
 import re
 from typing import Any, Deque, Dict, List, Optional, Tuple
+from src.logic.pre_combat import spend_action_costs
 from src.logic.rules_engine import RulesEngine
 from src.models.character import Character, Condition, Stat
 from src.router.target_matching import _find_target, _match_inventory_item
@@ -66,33 +67,55 @@ def handle_creative_intent(
 
         log_msg = f"{player.name} attempted: {description}. Result: {outcome_text} (DC {dc})"
 
+        dealt_damage = 0
         if success:
             condition_str = judgment.get('on_success_condition')
             target_name = judgment.get('target_name_guess')
+            found_target = _find_target(target_name, party + enemies, settings=settings) if target_name else None
 
-            if condition_str and target_name:
-                found_target = _find_target(target_name, party + enemies, settings=settings)
+            if condition_str and found_target:
+                cond_key = str(condition_str).strip().upper()
+                if cond_key in _ALLOWED_CREATIVE_CONDITIONS:
+                    new_condition = Condition[cond_key]
+                    found_target.condition = new_condition
+                    status_msg = f"{found_target.name} is now {new_condition.name}!"
+                    print(f"   ⚠️ STATUS UPDATE: {status_msg}")
+                    log_msg += f" | {status_msg}"
+                else:
+                    debug_print(f"   ⚠️ Warning: Arbiter returned disallowed condition '{condition_str}'")
 
-                if found_target:
-                    cond_key = str(condition_str).strip().upper()
-                    if cond_key in _ALLOWED_CREATIVE_CONDITIONS:
-                        new_condition = Condition[cond_key]
-                        found_target.condition = new_condition
-                        status_msg = f"{found_target.name} is now {new_condition.name}!"
-                        print(f"   ⚠️ STATUS UPDATE: {status_msg}")
-                        log_msg += f" | {status_msg}"
-                    else:
-                        debug_print(f"   ⚠️ Warning: Arbiter returned disallowed condition '{condition_str}'")
+            try:
+                raw_dmg = int(judgment.get("on_success_damage") or 0)
+            except (ValueError, TypeError):
+                raw_dmg = 0
+            clamped_dmg = max(0, min(8, raw_dmg))
+            if clamped_dmg > 0 and enemies:
+                dmg_target = found_target if (found_target in enemies) else next(
+                    (e for e in enemies if e.condition not in (Condition.DEAD, Condition.UNCONSCIOUS, Condition.PACIFIED)),
+                    None,
+                )
+                if dmg_target is not None:
+                    dmg_target.take_damage(clamped_dmg)
+                    dealt_damage = clamped_dmg
+                    print(f"   🩸 [CREATIVE HIT] {dmg_target.name} takes {clamped_dmg} damage! ({dmg_target.get_health_status()})")
+                    log_msg += f" | Dealt {clamped_dmg} damage to {dmg_target.name}."
 
-        # Handle Item Consumption (Path B)
-        consumed_item = judgment.get('consumed_item')
-        if consumed_item and player.inventory:
-            item_to_remove = _match_inventory_item(consumed_item, player.inventory, settings=settings)
-            if item_to_remove:
-                player.inventory.remove(item_to_remove)
-                consume_msg = f"'{item_to_remove}' was consumed/lost."
-                print(f"   🔥 [SYSTEM] {consume_msg}")
-                log_msg += f" | {consume_msg}"
+        # Handle Item & Gold Consumption (Path B — unified with Pre-Combat cost logic)
+        costs = spend_action_costs(
+            player,
+            consumed_item=judgment.get('consumed_item'),
+            consumed_gold=judgment.get('consumed_gold') or 0,
+            spend_gold=True,
+            settings=settings,
+        )
+        if costs["spent_item"]:
+            consume_msg = f"'{costs['spent_item']}' was consumed/lost."
+            print(f"   🔥 [SYSTEM] {consume_msg}")
+            log_msg += f" | {consume_msg}"
+        if costs["spent_gold"] > 0:
+            gold_msg = f"Spent {costs['spent_gold']}g (Purse: {player.gold}g)."
+            print(f"   🪙 [SYSTEM] {gold_msg}")
+            log_msg += f" | {gold_msg}"
 
         narration_desc = description
         for ch in party + enemies:
@@ -100,6 +123,8 @@ def handle_creative_intent(
             cname = str(getattr(ch, "name", "") or "").strip()
             if cid and cname:
                 narration_desc = re.sub(rf"\b{re.escape(cid)}\b", cname, narration_desc, flags=re.IGNORECASE)
+        if dealt_damage > 0:
+            narration_desc += f" (damage_dealt: {dealt_damage})"
 
         narration = llm_service.narrate_result(narration_desc, "Hidden", dc, success)
         dm_speech(narration, label="DM — CREATIVE ACTION")

@@ -103,6 +103,11 @@ def run_pre_combat_encounter(
         DataManagerCls.append_to_log(f"[{player.name} Pre-Combat] {raw}")
         shortcut = match_pre_combat_shortcut(raw, is_boss=bool(dcs["is_boss"]))
 
+        if shortcut is None and raw.isascii() and raw.isdigit():
+            valid_keys = "1-3 or 0" if dcs["is_boss"] else "1-4 or 0"
+            print(f"   {c(f'⚠️ Invalid choice #{raw}. Enter {valid_keys}, or describe your action.', 'amber')}")
+            continue
+
         outcome_mode = ""
         check_stat = "PHYS"
         dc = dcs["ambush_dc"]
@@ -188,7 +193,7 @@ def run_pre_combat_encounter(
             if outcome_mode == "CHARGE":
                 out = apply_pre_combat_outcome(
                     "CHARGE", True, player, enemies, node,
-                    difficulty=dcs["difficulty"], consumed_item=consumed_item,
+                    difficulty=dcs["difficulty"], consumed_item=consumed_item, consumed_gold=consumed_gold,
                 )
                 return {"status": "START_COMBAT", **out}
 

@@ -1,5 +1,6 @@
 import os
 import sys
+from unittest.mock import patch
 
 # Setup paths
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -17,7 +18,7 @@ def test_cleric_ability_pray_charges():
     pray_ability = Ability(name="Pray", recharge_type=RechargeType.SHORT_REST, max_uses=3, current_uses=3)
     player = Character(
         id="p1", name="Inquisitor Valerius", role="Cleric", 
-        stats={Stat.PHYS: 1, Stat.MENT: 20, Stat.SOC: 2}, hp=20, max_hp=20, ac=15, 
+        stats={Stat.PHYS: 1, Stat.MENT: 20, Stat.SOC: 2}, hp=10, max_hp=20, ac=15, 
         zone=Zone.NEAR, inventory=[], abilities=[pray_ability]
     )
     enemy = Character(
@@ -44,7 +45,7 @@ def test_cleric_combo_pray_attack_charges():
     pray_ability = Ability(name="Pray", recharge_type=RechargeType.SHORT_REST, max_uses=3, current_uses=3)
     player = Character(
         id="p1", name="Inquisitor Valerius", role="Cleric", 
-        stats={Stat.PHYS: 1, Stat.MENT: 20, Stat.SOC: 2}, hp=20, max_hp=20, ac=15, 
+        stats={Stat.PHYS: 1, Stat.MENT: 20, Stat.SOC: 2}, hp=10, max_hp=20, ac=15, 
         zone=Zone.NEAR, inventory=[], abilities=[pray_ability]
     )
     enemy = Character(
@@ -98,7 +99,8 @@ def test_paladin_combo_smite_attack_charges():
     }
 
     assert player.abilities[0].current_uses == 2
-    success, log_msg = execute_fixed_action('ATTACK', decision, player, [enemy], debug_print_mock)
+    with patch("src.logic.dice_roller.random.randint", return_value=12):
+        success, log_msg = execute_fixed_action('ATTACK', decision, player, [enemy], debug_print_mock)
     assert success is True
     assert player.abilities[0].current_uses == 1
     assert "attacked" in log_msg

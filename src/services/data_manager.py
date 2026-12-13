@@ -38,6 +38,8 @@ class DataManager:
 
     def __init__(self, data_path: str = "data/active/campaign_active.json"):
         self.data_path = data_path
+        data_dir = os.path.dirname(data_path)
+        self.log_path = os.path.join(data_dir, "campaign_log.txt") if data_dir else "campaign_log.txt"
 
     def load_game(self, settings: Optional[Dict[str, Any]] = None) -> Tuple[List[Character], List[Character], Deque[str], Deque[str], Dict[str, Any]]:
         """
@@ -163,8 +165,8 @@ class DataManager:
             payload = json.dumps(data, indent=4)
             self._atomic_write_text(self.data_path, payload)
 
-            # Atomic Sync: Flush log text alongside JSON state
-            DataManager.flush_log()
+            # Atomic Sync: Flush log text alongside JSON state to the save's sibling log path
+            DataManager.flush_log(log_path=self.log_path)
         except Exception as e:
             print(f"\u274c Error saving game data: {e}")
 
@@ -240,6 +242,7 @@ class DataManager:
         if not DataManager._log_buffer:
             return
         try:
+            os.makedirs(os.path.dirname(os.path.abspath(log_path)) or ".", exist_ok=True)
             with open(log_path, 'a', encoding="utf-8") as f:
                 for text in DataManager._log_buffer:
                     f.write(text + "\n")
@@ -254,11 +257,12 @@ class DataManager:
         """Erases the continuous campaign log when starting a New Game/Resetting."""
         DataManager._log_buffer.clear()
         try:
+            os.makedirs(os.path.dirname(os.path.abspath(log_path)) or ".", exist_ok=True)
             with open(log_path, 'w', encoding="utf-8") as f:
                 f.write("")
                 f.flush()
                 os.fsync(f.fileno())
-        except Exception as e:
+        except Exception:
             pass
 
     @staticmethod

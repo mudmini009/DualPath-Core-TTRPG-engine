@@ -275,7 +275,7 @@ class RulesEngine:
     @staticmethod
     def resolve_spell(caster: Character, target: Character, spell_name: str, empowered: bool = False) -> dict:
         """
-        Resolves a spell attack, always using MENT stat, with no disadvantage for distance.
+        Resolves a spell attack, using MENT stat and applying Far-range Disadvantage (2+ zones away).
         When `empowered=True` (spending a `Spells` slot), deals 2d8 (4d8 crit); cantrips deal 1d10.
         """
         if caster.condition in [Condition.STUNNED, Condition.UNCONSCIOUS, Condition.DEAD]:
@@ -291,6 +291,10 @@ class RulesEngine:
                 'message': 'Target is already dead!',
                 'roll': 0, 'total': 0, 'damage': 0, 'is_crit': False, 'disadvantage': False
             }
+
+        zones = [Zone.NEAR, Zone.MID, Zone.FAR]
+        distance = abs(zones.index(caster.zone) - zones.index(target.zone))
+        has_disadvantage = distance >= 2
 
         tactical_bonus = 0
         if target.condition in [Condition.STUNNED, Condition.RESTRAINED, Condition.UNCONSCIOUS, Condition.BLINDED, Condition.PRONE]:
@@ -310,8 +314,13 @@ class RulesEngine:
         effective_ac = target.ac + int((getattr(target, "temp_buffs", None) or {}).get("ac_bonus", 0))
 
         hit_expression = f"1d20{stat_bonus + spell_bonus + temp_atk + tactical_bonus:+}"
-        final_roll = roll(hit_expression)
-        
+        roll1 = roll(hit_expression)
+        final_roll = roll1
+        if has_disadvantage:
+            roll2 = roll(hit_expression)
+            if roll2['total'] < roll1['total']:
+                final_roll = roll2
+
         d20_roll = final_roll['rolls'][0]
         attack_total = final_roll['total']
         is_crit = final_roll['is_critical']
@@ -342,7 +351,7 @@ class RulesEngine:
             'total': attack_total,
             'damage': damage,
             'is_crit': is_crit,
-            'disadvantage': False,
+            'disadvantage': has_disadvantage,
             'message': None,
             'attacker_name': caster.name,
             'target_name': target.name,
@@ -352,12 +361,17 @@ class RulesEngine:
     @staticmethod
     def resolve_check(actor: Character, stat: Stat, dc: int) -> dict:
         bonus = actor.stats.get(stat, 0)
-        # Roll 1d20 + bonus
+        # Roll 1d20 + bonus honoring Lite 5e Nat 20/1 rules
         result = roll(f"1d20{bonus:+}")
+        is_crit = bool(result.get('is_critical', False))
+        is_fumble = bool(result.get('is_fumble', False))
+        success = True if is_crit else (False if is_fumble else result['total'] >= dc)
         return {
-            'success': result['total'] >= dc,
+            'success': success,
             'total': result['total'],
-            'raw_rolls': result['rolls']
+            'raw_rolls': result['rolls'],
+            'is_critical': is_crit,
+            'is_fumble': is_fumble,
         }
 
     @staticmethod

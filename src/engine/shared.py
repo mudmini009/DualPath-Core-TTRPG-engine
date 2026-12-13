@@ -134,7 +134,9 @@ def _handle_out_of_combat_use(
         for ab in getattr(player, "abilities", []):
             if ab.name.lower() in heal_ab_names and (ab.name.lower() in q_low or q_low in ab.name.lower()):
                 if ab.current_uses <= 0:
-                    print(f"   {c(f'⚠️ No {ab.name} uses left ({ab.recharge_type.value.replace("_", " ")}).', 'amber')}")
+                    recharge_lbl = ab.recharge_type.value.replace("_", " ")
+                    msg_empty = f"⚠️ No {ab.name} uses left ({recharge_lbl})."
+                    print(f"   {c(msg_empty, 'amber')}")
                     return
                 if player.hp >= player.max_hp and (ab.name.lower() not in ("sacred shield", "sanctuary heal") or player.condition == Condition.NORMAL):
                     print(f"   {c(f'⚠️ {player.name} is already at full HP ({player.hp}/{player.max_hp})!', 'amber')}")
@@ -202,9 +204,31 @@ def ensure_quick_battle_enemies(data_path: str = "data/active/campaign_active.js
         return True
 
     hero = party[0]
-    spawned = [EnemyFactory.create("skirmisher", hero, enemy_index=1, enemy_name="Arena Raider")]
-    if getattr(hero, "level", 1) >= 2:
-        spawned.append(EnemyFactory.create("minion", hero, enemy_index=2, enemy_name="Arena Scrapper"))
+    lv = max(1, int(getattr(hero, "level", 1)))
+    if lv <= 1:
+        spawned = [EnemyFactory.create("skirmisher", hero, enemy_index=1, enemy_name="Arena Raider")]
+    elif lv <= 3:
+        spawned = [
+            EnemyFactory.create("skirmisher", hero, enemy_index=1, enemy_name="Arena Raider"),
+            EnemyFactory.create("minion", hero, enemy_index=2, enemy_name="Arena Scrapper"),
+        ]
+    elif lv <= 5:
+        spawned = [
+            EnemyFactory.create("brute", hero, enemy_index=1, enemy_name="Arena Enforcer"),
+            EnemyFactory.create("skirmisher", hero, enemy_index=2, enemy_name="Arena Raider"),
+        ]
+    elif lv <= 7:
+        spawned = [
+            EnemyFactory.create("brute", hero, enemy_index=1, enemy_name="Arena Enforcer"),
+            EnemyFactory.create("skirmisher", hero, enemy_index=2, enemy_name="Arena Raider"),
+            EnemyFactory.create("minion", hero, enemy_index=3, enemy_name="Arena Scrapper"),
+        ]
+    else:
+        spawned = [
+            EnemyFactory.create("boss", hero, enemy_index=1, enemy_name="Arena Champion"),
+            EnemyFactory.create("brute", hero, enemy_index=2, enemy_name="Arena Guard"),
+            EnemyFactory.create("minion", hero, enemy_index=3, enemy_name="Arena Scrapper"),
+        ]
     for p in party:
         p.zone = Zone.NEAR
         p.reset_turn()

@@ -122,7 +122,7 @@ Attacks are divided into 2 categories based on the weapon:
 
 #### 2. Ranged / Spell Attack
 
-- **Condition:** Can attack across any Zone (Attacking a target 2 zones away incurs **Disadvantage**).
+- **Condition:** Can attack across any Zone (Attacking a target **2 zones away** — Ranged or Spell — incurs **Disadvantage**, rolling 2d20 and taking the lowest).
 - **Roll Formula:** `d20 + MENT` (for Spells) or `d20 + PHYS` (for Bows) vs `AC`
 - **Damage:** `Spell/Weapon Dice + MENT` (for Spells) or `+ PHYS` (for Bows)
 
@@ -160,7 +160,7 @@ To flee from combat, a player must declare their intent to escape (e.g., "I run 
 > ### ☀️ **Cleric** (The Divine Channeler)
 > - **Hit Points (HP):** `18` | **Armor Class (AC):** `18` (Plate + Shield)
 > - **Primary Attack (Melee):** Warhammer $\rightarrow$ `1d8 + PHYS`
-> - **Special Class Ability:** `Pray` (Roll MENT vs DC 13) $\rightarrow$ Choose outcome: Heal an ally (`1d8 + MENT`) or Damage an enemy (`1d8 + MENT` Radiant Dmg)
+> - **Special Class Ability:** `Pray` (**4 uses / Short Rest**, Roll MENT vs DC 13) $\rightarrow$ Heal an injured ally/self (`1d8 + MENT`) or strike a hostile enemy (`1d8 + MENT` Radiant Dmg; hostile creatures are never healed)
 
 > ### 🔮 **Mage** (The Reality Bender)
 > - **Hit Points (HP):** `15` | **Armor Class (AC):** `12` (Robes + Mage Armor)
@@ -172,13 +172,13 @@ To flee from combat, a player must declare their intent to escape (e.g., "I run 
 
 ### Combat Rule Clarifications (Engine-Enforced)
 
-- **Natural 1 always misses** (weapon attacks and spell attacks), regardless of bonuses; a natural 20 always hits and crits.
-- **Spells vs. Cantrips:** A plain `CAST` is an at-will cantrip (`1d10 + MENT`). Spending a `Spells` charge (empowered cast, or `ABILITY Spells`) deals `2d8 + MENT` (`4d8` on a crit).
+- **Natural 1 always misses / fails** and **Natural 20 always hits / succeeds** across weapon attacks, spell attacks, saving throws, ability checks, and dungeon puzzle checks.
+- **Spells vs. Cantrips:** A plain `CAST` is an at-will cantrip (`1d10 + MENT`). Spending a `Spells` charge (empowered cast, or `ABILITY Spells`) deals `2d8 + MENT` (`4d8` on a crit). Both cantrips and spells suffer Far-range Disadvantage when fired from `2` zones away.
 - **Melee skills need melee range:** `Power Strike`, `Action Surge`, `Backstab`, `Assassinate`, and `Quick Slash` require sharing the target's zone. Out of range, the skill is refused **without** spending its charge or your turn. `Shadowstep` teleports you into the target's zone and shakes off `RESTRAINED`/`PRONE`.
 - **Area skills allow Saving Throws:** AoE abilities make each foe roll a Saving Throw (success halves the damage).
-- **Conditions:** `RESTRAINED` wears off after 1 turn; a `PRONE` enemy spends its movement standing up; a `RESTRAINED` enemy cannot change zones; `BLINDED` attackers have their attack bonus halved. Healing abilities (`Lay on Hands`, etc.) cannot target enemies, and a `CURE` item is refused (not consumed) when you have no debuff.
-- **Creative actions are bounded:** The Arbiter's DC is clamped to `5–20`, it can only inflict `RESTRAINED`, `PRONE`, `BLINDED`, `STUNNED`, or `PACIFIED`, and any item or gold it consumes must actually be in your inventory/purse.
-- **Fleeing:** Moving and fleeing in the same turn collapses to a single `FLEE` action. `restart` is only available in the Hub or Quick Battle, never mid-quest.
+- **Conditions:** `RESTRAINED` wears off after 1 turn; a `PRONE` enemy spends its movement standing up; a `RESTRAINED` enemy cannot change zones; `BLINDED` attackers have their attack bonus halved. Healing abilities (`Second Wind`, `Lay on Hands`, `Sacred Shield`, `Sanctuary Heal`, `Hunter's Mend`, allied `Pray`) refuse hostile targets and refuse to waste charges at full HP; `CURE` items are refused when `NORMAL`.
+- **Creative actions are bounded:** The Arbiter's DC is clamped to `5–20`, it can only inflict `RESTRAINED`, `PRONE`, `BLINDED`, `STUNNED`, or `PACIFIED` (pacifying all remaining enemies ends combat cleanly with **Parley-parity rewards**: `50%` XP and no looting), any physical/burning impact is clamped (`0–8` HP), and any item or gold it consumes must actually be in your inventory/purse and is deducted on resolution.
+- **Fleeing:** Moving and fleeing in the same turn collapses to a single `FLEE` action. Moving to the zone you already occupy is a safe no-op (`Move NOT spent`). `restart` is only available in the Hub or Quick Battle, never mid-quest.
 
 ---
 
@@ -188,7 +188,7 @@ Throughout the adventure, characters will acquire and use items. Our system enfo
 
 - **Fixed Mechanical Usage (Path A & Exploration `USE`):** Commands like `"drink healing potion"`, `"use mana potion"`, `"use antidote vial"`, or `"throw bomb at e2"` resolve deterministically against your inventory (`Healing Potion` `+10 HP`, `Greater Healing Potion` `+25 HP`, `Mana Potion` `+1` spent ability/spell charge, `Antidote Vial` cures debuffs, `Alchemist Firebomb` `15` AoE fire dmg). Potions refuse to waste charges when you are already at full HP or full ability charges.
 - **Creative Improvised Usage (Path B):** If you narratively repurpose an item or offer gold (tracked in TOON via `gold`) during combat, the AI Arbiter evaluates whether it succeeds and if any item is **consumed**.
-- **Starter Gear & Upgrades:** Starter weapons/armor (e.g., `Longsword`, `Chainmail`, `Twin Daggers`, `Longbow`) cannot be sold at the Quartermaster. The 16-item catalog includes 5 consumables (incl. `Mana Potion` 30g) and Tier-1/2/3 gear (Tier-3 `Mythril Edge (+3)` 360g, `Astral Conduit (+3)` 360g, `Dragonscale Ward (+3 AC)` 400g at Lv.6; `Heartstone Amulet (+10 Max HP)` 280g at Lv.5). Trading up within a gear line credits the tier you actually own.
+- **Starter Gear, Class-Gated Focus & Upgrades:** Starter weapons/armor (e.g., `Longsword`, `Chainmail`, `Twin Daggers`, `Longbow`) cannot be sold at the Quartermaster. The 16-item catalog includes 5 consumables (incl. `Mana Potion` 30g) and Tier-1/2/3 gear (Tier-3 `Mythril Edge (+3)` 360g, `Astral Conduit (+3)` 360g, `Dragonscale Ward (+3 AC)` 400g at Lv.6; `Heartstone Amulet (+10 Max HP)` 280g at Lv.5). Arcane `focus` upgrades are restricted to spellcasting classes (`Mage`, `Cleric`, `Paladin`), and trading up within a gear line credits the tier you actually own.
 
 *Note: You cannot use or interact with items that do not currently exist within your inventory array.*
 
@@ -199,7 +199,7 @@ Throughout the adventure, characters will acquire and use items. Our system enfo
 Our streamlined system simplifies resting and sleeping to prioritize smooth pacing:
 
 ### Short Rest (Dungeon Safe Rooms — Camp Supplies)
-- **Duration & Limit:** **1 Hour**, usable only in cleared or safe rooms (capped at **2 Short Rests per dungeon delve**, or **3** on `deadly` delves).
+- **Duration & Limit:** **1 Hour**, usable in safe rooms or cleared chambers — including **cleared puzzle rooms** (`cleared=True`), capped at **2 Short Rests per dungeon delve** (or **3** on `deadly` delves). Attempting a Short Rest while already at full HP and full short-rest ability charges warns you without spending a camp supply.
 - **Effect:** Restores **50% of Max HP**, clears non-dead debuffs/unconsciousness, and refreshes **Short Rest** abilities (e.g., `Second Wind`, `Power Strike`, `Arcane Surge`).
 
 - **Long Rest (Adventurer's Guildhall):**
@@ -243,7 +243,7 @@ While resting or preparing in **The Adventurer's Guild** Hub, speak with three l
 
 ## Conditions
 
-- **Unconscious:** `0 HP`; unable to act until rallied (Last Stand), healed, or rescued.
+- **Unconscious:** `0 HP` (`Unconscious` status on Combat HUD); unable to act until rallied (Last Stand), healed, or rescued.
 - **Stunned:** Forfeits 1 turn in the Initiative Queue, then recovers automatically (`NORMAL`).
 - **Prone / Blinded:** Lasts 1 full turn before clearing at the end of the affected combatant's turn (standing up / `MOVE` also clears `Prone` early); grants attackers `+5` Advantage while active (`Blinded` attackers also suffer `-5`).
 - **Restrained:** All d20 rolls suffer Disadvantage (`-5`).

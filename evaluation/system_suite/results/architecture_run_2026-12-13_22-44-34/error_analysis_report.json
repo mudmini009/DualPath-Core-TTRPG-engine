@@ -1,0 +1,20 @@
+{
+    "total_scenarios": 90,
+    "total_errors": 0,
+    "total_passed": 90,
+    "pass_rate": "100.0%",
+    "error_types": {
+        "ROUTING_AMBIGUITY": 0,
+        "SCHEMA_VIOLATION": 0,
+        "STAT_MISMATCH": 0,
+        "ENGINE_SYNC_FAILURE": 0,
+        "DENIAL_FAILURE": 0,
+        "NARRATIVE_FAILURE": 0
+    },
+    "severity_counts": {
+        "CRITICAL": 0,
+        "MODERATE": 0,
+        "LOW": 0
+    },
+    "failed_scenarios": []
+}

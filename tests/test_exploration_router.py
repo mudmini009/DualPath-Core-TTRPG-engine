@@ -197,10 +197,9 @@ class TestRestGuardrails:
         assert msg is None
 
     def test_rest_blocked_in_puzzle_room(self):
-        """Puzzle rooms should block rest."""
-        node = {"event_type": "puzzle", "cleared": True}
-        msg = get_rest_rejection_message(node)
-        assert msg is not None
+        """Uncleared puzzle rooms block rest; cleared puzzles allow short rests."""
+        assert get_rest_rejection_message({"event_type": "puzzle", "cleared": False}) is not None
+        assert get_rest_rejection_message({"event_type": "puzzle", "cleared": True}) is None
 
     def test_rest_blocked_in_boss_room_active(self):
         node = {"event_type": "boss", "cleared": False}

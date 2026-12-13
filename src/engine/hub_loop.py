@@ -169,9 +169,10 @@ def _run_hub_npc_talk(
         met_ids = set(arc_state.get("npc_met", []))
         for idx, entry in enumerate(HUB_NPCS, 1):
             badge = c("Spoken", "emerald") if entry["id"] in met_ids else c("New", "gold")
+            role_label = f"({entry['role']})"
             roster_lines.append(
                 f"  {c(f'[{idx}]', 'cyan', 'bold')} {entry['icon']} {c(entry['name'], 'white', 'bold')} "
-                f"{c(f'({entry['role']})', 'slate')}  [{badge}]"
+                f"{c(role_label, 'slate')}  [{badge}]"
             )
             for sp_ln in wrap_lines(entry['specialty'], width=62):
                 roster_lines.append(f"      {c(sp_ln, 'slate')}")
@@ -571,9 +572,11 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                         diff = q_meta.get("difficulty") or q_meta.get("_meta", {}).get("difficulty", "normal")
                         tag = "⭐ Pre-made" if q["id"] in QuestLoaderCls._PROTECTED_QUESTS else "✨ Generated"
                         tag_col = "slate"
+                    _lvl_rec = {"easy": "Lv.1+", "normal": "Lv.2+", "hard": "Lv.4+", "deadly": "Lv.6+"}
+                    rec_lbl = _lvl_rec.get(str(diff or "normal").strip().lower(), "Lv.2+")
                     b_xp, b_gold = calculate_quest_bounty(diff)
                     board_lines.append(
-                        f"{c(f'[{i}]', 'cyan', 'bold')} {c(q['name'], 'white', 'bold')}  {diff_badge(diff)}"
+                        f"{c(f'[{i}]', 'cyan', 'bold')} {c(q['name'], 'white', 'bold')}  {diff_badge(diff)} {c(rec_lbl, 'slate')}"
                     )
                     board_lines.append(
                         f"    {c(tag, tag_col)}  ·  {c(f'Bounty: +{b_xp} XP / +{b_gold}g', 'gold')}"

@@ -79,7 +79,13 @@ def main_menu() -> str:
 
     while True:
         choice = input(f"  {c('Select an option (1-4):', 'gold')} ").strip()
-        if choice == '1': return 'new'
+        if choice == '1':
+            if has_save:
+                confirm = input(f"  {c('Overwrite current save? (Backup kept) [y/N]:', 'amber')} ").strip().lower()
+                if confirm not in ("y", "yes"):
+                    print(f"  {c('↩️  Kept existing save. Choose 2 to Continue, or 1 then y.', 'slate')}")
+                    continue
+            return 'new'
         if choice == '2': return 'continue'
         if choice == '3': return 'quick_battle'
         if choice == '4': return 'exit'

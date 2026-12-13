@@ -49,6 +49,7 @@ class NarratorAgent(BaseLLMProvider):
         
         Keep it brief, vivid, and second-person ("You ...").
         Never refer to any creature or hero by technical IDs like 'e1', 'e2', or 'p1'; always use their natural name.
+        CRITICAL: Unless `damage_dealt` > 0 is explicitly noted in the Action line, do NOT describe blood, broken bones, or lethal strikes — describe the tactical maneuver, distraction, or footing shift instead.
         """
 
         try:

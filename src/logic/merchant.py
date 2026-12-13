@@ -251,6 +251,9 @@ def _get_item_by_id(catalog_id: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+_FOCUS_CAPABLE_ROLES = {"mage", "cleric", "paladin"}
+
+
 def is_upgrade_owned(
     player: Character,
     item: Dict[str, Any],
@@ -261,14 +264,15 @@ def is_upgrade_owned(
         return False
     purchased = set(global_state.get("purchased_upgrades", [])) if isinstance(global_state, dict) else set()
     inv = list(getattr(player, "inventory", []) or [])
+    inv_low = {str(x).lower() for x in inv}
     group = item.get("upgrade_group")
     tier = int(item.get("tier", 1))
 
-    if item["id"] in purchased or item["name"] in inv:
+    if item["id"] in purchased or item["name"].lower() in inv_low:
         return True
     for other in MERCHANT_CATALOG:
         if other.get("upgrade_group") == group and int(other.get("tier", 0)) >= tier:
-            if other["id"] in purchased or other["name"] in inv:
+            if other["id"] in purchased or other["name"].lower() in inv_low:
                 return True
     if group == "weapon" and getattr(player, "attack_bonus", 0) >= int(item.get("bonus_value", 0)):
         return True
@@ -321,6 +325,17 @@ def buy_item(
             "gold_left": getattr(player, "gold", 0),
         }
 
+    if item.get("upgrade_group") == "focus":
+        role_low = str(getattr(player, "role", "") or "").strip().lower()
+        if role_low not in _FOCUS_CAPABLE_ROLES:
+            return {
+                "ok": False,
+                "reason": "class_locked",
+                "item": item,
+                "message": f"{item['name']} can only be attuned by spellcasters (Mage, Cleric, or Paladin).",
+                "gold_left": getattr(player, "gold", 0),
+            }
+
     if is_upgrade_owned(player, item, global_state=global_state):
         return {
             "ok": False,
@@ -352,20 +367,21 @@ def buy_item(
         if isinstance(global_state, dict):
             purchased_list = list(global_state.get("purchased_upgrades") or [])
         prior_tier_names = {
-            other["name"] for other in MERCHANT_CATALOG
+            other["name"].lower() for other in MERCHANT_CATALOG
             if other.get("upgrade_group") == group and int(other.get("tier", 0)) < int(item.get("tier", 1))
         }
+        inv_low = {str(x).lower() for x in player.inventory}
         prior_owned_bonus = max(
             [
                 int(other.get("bonus_value", 0))
                 for other in MERCHANT_CATALOG
                 if other.get("upgrade_group") == group
                 and int(other.get("tier", 0)) < int(item.get("tier", 1))
-                and (other["id"] in purchased_list or other["name"] in player.inventory)
+                and (other["id"] in purchased_list or other["name"].lower() in inv_low)
             ],
             default=0,
         )
-        player.inventory = [x for x in player.inventory if x not in prior_tier_names]
+        player.inventory = [x for x in player.inventory if str(x).lower() not in prior_tier_names]
         player.inventory.append(item["name"])
 
         if group == "weapon":

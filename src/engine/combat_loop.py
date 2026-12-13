@@ -94,16 +94,89 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
     )
     dashboard_shown_for_turn = False
 
+    def _finalize_victory() -> str:
+        looted_items = []
+        pacified_enemies = [e for e in enemies if e.condition == Condition.PACIFIED]
+        defeated_enemies = [e for e in enemies if e.condition != Condition.PACIFIED]
+        all_pacified = bool(enemies) and not defeated_enemies
+
+        for e in defeated_enemies:
+            if getattr(e, "inventory", None):
+                looted_items.extend(e.inventory)
+                e.inventory = []
+
+        if all_pacified:
+            victory_lines = [c("All remaining foes stand down peacefully!", "emerald", "bold")]
+            panel_title = "🕊️ VICTORY — ENEMIES PACIFIED"
+            global_state["last_combat_cleared_by"] = "parley"
+        else:
+            victory_lines = [c("All enemies in the encounter have been defeated!", "emerald", "bold")]
+            panel_title = "🏆 VICTORY — ENEMIES DEFEATED"
+            global_state["last_combat_cleared_by"] = "combat"
+
+        if looted_items and party:
+            party[0].inventory.extend(looted_items)
+            victory_lines.append(f"💰 Auto-Looted: {', '.join(looted_items)}")
+
+        prog = None
+        if party and enemies:
+            main_player = party[0]
+            q_source = active_qdata or (
+                QuestLoaderCls.load_quest(active_qid) if active_qid and active_qid != "hub" else {}
+            ) or {}
+            q_diff = q_source.get("difficulty") or q_source.get("_meta", {}).get("difficulty", "normal")
+            def_xp, def_gold = calculate_encounter_rewards(defeated_enemies, difficulty=q_diff) if defeated_enemies else (0, 0)
+            if pacified_enemies:
+                raw_pac_xp, _ = calculate_encounter_rewards(pacified_enemies, difficulty=q_diff)
+                pac_xp = max(8, int(round(raw_pac_xp * 0.50))) if all_pacified else int(round(raw_pac_xp * 0.50))
+            else:
+                pac_xp = 0
+            xp_gain = def_xp + pac_xp
+            gold_gain = def_gold
+            prog = award_xp_and_gold(main_player, xp_gain, gold_gain)
+            victory_lines.append(
+                f"✨ Earned: {c(f'+{xp_gain} XP', 'cyan', 'bold')}   ·   🪙 {c(f'+{gold_gain}g', 'gold', 'bold')} (Total: {main_player.gold}g)"
+            )
+            DataManagerCls.append_to_log(f"[REWARD] +{xp_gain} XP, +{gold_gain}g")
+            if prog["leveled_up"]:
+                story_memory.append(f"[LEVEL UP] {main_player.name} reached Level {main_player.level}.")
+                DataManagerCls.append_to_log(
+                    f"[LEVEL UP] {main_player.name} reached Level {main_player.level} ({', '.join(prog['level_events'])})"
+                )
+            data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+
+        if enemies:
+            print("\n" + panel(panel_title, victory_lines, width=STANDARD_PANEL_WIDTH, tone="emerald") + "\n")
+            if prog and prog["leveled_up"] and party:
+                render_level_up_banner(party[0], prog)
+
+        if combat_memory:
+            print("\n   [System] Summarizing combat for Story Memory...")
+            summary = llm_service.summarize_combat(combat_memory)
+            for idx, s_ln in enumerate(wrap_lines(summary, width=52)):
+                pref = "   📖 [STORY MEMORY] " if idx == 0 else "                      "
+                print(f"{pref}{s_ln}")
+            DataManagerCls.append_to_log(f"\n[STORY SUMMARY] {summary}\n")
+            story_memory.append(summary)
+            combat_memory.clear()
+
+        for p in party:
+            p.reset_turn()
+            p.used_last_stand = False
+            if isinstance(getattr(p, "temp_buffs", None), dict):
+                p.temp_buffs.pop("surprise_advantage", None)
+        enemies.clear()
+        global_state["is_in_combat"] = False
+        data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+        return "VICTORY"
+
     while True:
         try:
             if queue.is_combat_over():
                 living_players = [p for p in party if p.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]]
                 if not living_players:
                     return "DEFEAT"
-                enemies.clear()
-                global_state["is_in_combat"] = False
-                data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
-                return "VICTORY"
+                return _finalize_victory()
 
             current_actor = queue.get_current_actor()
 
@@ -307,7 +380,8 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                     DataManagerCls.append_to_log(f"   [SURPRISE] {current_actor.name} is surprised and loses Turn 1.")
                     combat_memory.append(f"{current_actor.name} was surprised by the ambush and lost their opening turn.")
                 else:
-                    print(f"\n  {c(f'⚔️ [{current_actor.name}\'s Turn]', 'crimson', 'bold')}")
+                    turn_header = f"⚔️ [{current_actor.name}'s Turn]"
+                    print(f"\n  {c(turn_header, 'crimson', 'bold')}")
                     enemy_logs = EnemyAICls.take_single_turn(current_actor, party, round_number=queue.round_number)
 
                     if not enemy_logs:
@@ -388,57 +462,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                 return "DEFEAT"
 
             if not active_enemies:
-                looted_items = []
-                for e in enemies:
-                    if getattr(e, 'inventory', None):
-                        looted_items.extend(e.inventory)
-                        e.inventory = []
-
-                victory_lines = [c("All enemies in the encounter have been defeated!", "emerald", "bold")]
-                if looted_items and party:
-                    main_player = party[0]
-                    main_player.inventory.extend(looted_items)
-                    victory_lines.append(f"💰 Auto-Looted: {', '.join(looted_items)}")
-
-                prog = None
-                if party:
-                    main_player = party[0]
-                    q_source = active_qdata or (
-                        QuestLoaderCls.load_quest(active_qid) if active_qid and active_qid != "hub" else {}
-                    ) or {}
-                    q_diff = q_source.get("difficulty") or q_source.get("_meta", {}).get("difficulty", "normal")
-                    xp_gain, gold_gain = calculate_encounter_rewards(enemies, difficulty=q_diff)
-                    prog = award_xp_and_gold(main_player, xp_gain, gold_gain)
-                    victory_lines.append(f"✨ Earned: {c(f'+{xp_gain} XP', 'cyan', 'bold')}   ·   🪙 {c(f'+{gold_gain}g', 'gold', 'bold')} (Total: {main_player.gold}g)")
-                    DataManagerCls.append_to_log(f"[REWARD] +{xp_gain} XP, +{gold_gain}g")
-                    if prog["leveled_up"]:
-                        story_memory.append(f"[LEVEL UP] {main_player.name} reached Level {main_player.level}.")
-                        DataManagerCls.append_to_log(f"[LEVEL UP] {main_player.name} reached Level {main_player.level} ({', '.join(prog['level_events'])})")
-                    data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
-
-                print("\n" + panel("🏆 VICTORY — ENEMIES DEFEATED", victory_lines, width=STANDARD_PANEL_WIDTH, tone="emerald") + "\n")
-                if prog and prog["leveled_up"] and party:
-                    render_level_up_banner(party[0], prog)
-
-                if combat_memory:
-                    print("\n   [System] Summarizing combat for Story Memory...")
-                    summary = llm_service.summarize_combat(combat_memory)
-                    for idx, s_ln in enumerate(wrap_lines(summary, width=52)):
-                        pref = "   📖 [STORY MEMORY] " if idx == 0 else "                      "
-                        print(f"{pref}{s_ln}")
-                    DataManagerCls.append_to_log(f"\n[STORY SUMMARY] {summary}\n")
-                    story_memory.append(summary)
-                    combat_memory.clear()
-
-                for p in party:
-                    p.reset_turn()
-                    p.used_last_stand = False
-                    if isinstance(getattr(p, "temp_buffs", None), dict):
-                        p.temp_buffs.pop("surprise_advantage", None)
-                enemies.clear()
-                global_state["is_in_combat"] = False
-                data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
-                return "VICTORY"
+                return _finalize_victory()
 
             queue.advance_turn()
             dashboard_shown_for_turn = False

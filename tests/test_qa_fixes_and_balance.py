@@ -214,10 +214,12 @@ def test_exploration_back_puzzle_loot_rest_cap_and_use_potion(tmp_path):
     mock_llm.judge_puzzle_attempt.return_value = {"allowed": True, "check_stat": "PHYS", "modified_dc": 10, "reason": "Strong push"}
     mock_llm.narrate_node_cleared.return_value = "Cleared."
 
-    # Sequence 1: use potion in exploration -> enter [1] Searing Vault (Ember Sigil NOT granted yet) ->
-    # type 'back' (retreats without solving puzzle) -> rest x2 -> 3rd rest blocked by 2/delve cap ->
+    # Sequence 1: use potion in exploration (10 -> 20/20, Second Wind still 0/1) ->
+    # enter [1] Searing Vault (Ember Sigil NOT granted yet) ->
+    # type 'back' (retreats without solving puzzle) -> rest #1 recharges Second Wind (2 -> 1) ->
+    # rest #2 blocked because HP & abilities are now full (stays 1) ->
     # 'pry open grate' in safe Entry rejected -> quit
-    cmds1 = iter(["use healing potion", "1", "back", "rest", "rest", "rest", "pry open grate", "quit"])
+    cmds1 = iter(["use healing potion", "1", "back", "rest", "rest", "pry open grate", "quit"])
     with patch("src.engine.game_loop.LLMService", return_value=mock_llm), \
          patch("src.engine.game_loop.QuestLoader.load_quest", return_value=quest), \
          patch("builtins.input", side_effect=lambda *a: next(cmds1)):
@@ -225,8 +227,9 @@ def test_exploration_back_puzzle_loot_rest_cap_and_use_potion(tmp_path):
     assert res1 == "EXIT"
     p_mid, _, _, _, _ = dm.load_game()
     assert p_mid[0].hp == 20 and "Healing Potion" not in p_mid[0].inventory
+    assert p_mid[0].abilities[0].current_uses == 1
     assert "Ember Sigil" not in p_mid[0].inventory
-    assert dm.load_quest_state("qa_crypt")["short_rests_remaining"] == 0
+    assert dm.load_quest_state("qa_crypt")["short_rests_remaining"] == 1
 
     # Sequence 2: move [1] into Searing Vault -> look target -> solve puzzle -> claim Ember Sigil!
     cmds2 = iter(["1", "look behind tapestry", "pry open grate", "quit"])

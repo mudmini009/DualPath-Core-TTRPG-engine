@@ -114,10 +114,12 @@ class Character:
 
     def get_health_status(self) -> str:
         """
-        Returns a narrative description of health for the LLM.
+        Returns a narrative description of health for the LLM and Combat Dashboard.
         """
-        if self.max_hp <= 0 or self.hp <= 0:
+        if self.max_hp <= 0 or self.condition == Condition.DEAD:
             return "Dead"
+        if self.hp <= 0:
+            return "Unconscious" if self.condition == Condition.UNCONSCIOUS else "Dead"
         percent = self.hp / self.max_hp
         if percent >= 1.0: return "Unscathed"
         if percent > 0.75: return "Scratched"

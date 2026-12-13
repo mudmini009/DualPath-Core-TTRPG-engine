@@ -14,6 +14,7 @@ from src.services.data_manager import DataManager
 from src.logic.enemy_ai import EnemyAI
 from src.models.toon_converter import TOONConverter
 from src.logic.combat_manager import InitiativeQueue
+from src.router.local_intent import attach_combo_riders, local_combat_first_pass, offline_combat_fallback
 import difflib
 from typing import Dict, Optional
 
@@ -177,7 +178,7 @@ def _enforce_valid_targets(decision: dict, toon_context: str, user_input: str = 
         tgt = decision.get("target")
         if tgt and valid_map:
             low = str(tgt).strip().lower()
-            self_aliases = {"player1", "self", "me", "myself", "player"}
+            self_aliases = {"player1", "self", "me", "myself", "player", "p1", "p2", "ally", "friend", "companion", "partner"}
             if low not in self_aliases:
                 resolved = _resolve_enemy_id_strict(tgt, valid_map, user_input=user_input)
                 if resolved is not None:
@@ -193,7 +194,7 @@ def _enforce_valid_targets(decision: dict, toon_context: str, user_input: str = 
         order = [str(x).upper() for x in (decision.get("action_order") or [])]
         if "FLEE" in order:
             return {"type": "FIXED", "command": "FLEE"}
-        if "ATTACK" in order or "CAST" in order or decision.get("attack_target"):
+        if "ATTACK" in order or "CAST" in order or "ABILITY" in order or decision.get("attack_target"):
             resolved = _resolve_enemy_id_strict(
                 decision.get("attack_target") or decision.get("target"),
                 valid_map,
@@ -201,38 +202,47 @@ def _enforce_valid_targets(decision: dict, toon_context: str, user_input: str = 
             )
             if resolved is not None:
                 decision["attack_target"] = resolved
+        decision = attach_combo_riders(decision, user_input, toon_context)
     return decision
 
 
 def classify_intent(user_input: str, toon_context: str) -> dict:
     """
-    Classifies the user input into a JSON object using Gemini.
-    Provides the current game state in TOON format to help with context.
+    Two-Pass Combat Intent Classifier:
+      1. Fast deterministic Python parser (`local_combat_first_pass`)
+      2. Gemini Pass-2 (`MODEL_NAME`) + strict target & rider guards
+      3. Graceful offline fallback (`offline_combat_fallback`) on API errors
     """
     if not (user_input or "").strip():
         return {"type": "UNKNOWN", "message": "Empty input."}
-    if not api_key:
-        return {"error": "Missing API Key"}
 
-    genai.configure(api_key=api_key)
-    
-    # Generation Config for plain text output
-    generation_config = {
-        "temperature": 0.1,
-        "response_mime_type": "text/plain",
-    }
-    
-    model = genai.GenerativeModel(
-        model_name=MODEL_NAME,
-        generation_config=generation_config,
-        system_instruction="""
+    local_hit = local_combat_first_pass(user_input, toon_context)
+    if local_hit is not None:
+        return _enforce_valid_targets(local_hit, toon_context, user_input=user_input)
+
+    if not api_key:
+        fallback = offline_combat_fallback(user_input, toon_context)
+        return _enforce_valid_targets(fallback, toon_context, user_input=user_input)
+
+    try:
+        genai.configure(api_key=api_key)
+
+        generation_config = {
+            "temperature": 0.1,
+            "response_mime_type": "text/plain",
+        }
+
+        model = genai.GenerativeModel(
+            model_name=MODEL_NAME,
+            generation_config=generation_config,
+            system_instruction="""
         You are a purely mechanical decision tree for a TTRPG game.
         Your ONLY job is to classify the player's input into one of two paths based on the GAME STATE provided.
         
         PATH A (FIXED ACTION) - Standard Game Mechanics:
         The input matches a standard rule-based action found in a game menu.
-        - Attack (hitting, shooting, slashing, unarmed strike)
-        - Cast Spell (magic, cantrips, scrolls)
+        - Attack (hitting, shooting, stabbing, slashing, cleaving, impaling, smashing, unarmed strike)
+        - Cast Spell (magic, blasts, cantrips, scrolls)
         - Class Ability (e.g., using Second Wind, Praying)
         - Use Item / Consumable (drinking potions/elixirs, using bandages, throwing bombs/grenades, or eating rations — ALWAYS route drink/use/throw consumable commands to USE so Python validates inventory!)
         - Move (running, walking, tactical movement, disengaging)
@@ -275,18 +285,17 @@ def classify_intent(user_input: str, toon_context: str) -> dict:
           - If the player casts free-form magic that consumes an ability charge (like Mage Spells), append `|consume_ability:Spells`.
         STRICT: Output EXACTLY 1 single TOON line, NEVER multiple lines!
         """
-    )
+        )
 
-    prompt = f"GAME STATE (TOON):\n{toon_context}\n\nPLAYER INPUT:\n{user_input}"
-
-    try:
+        prompt = f"GAME STATE (TOON):\n{toon_context}\n\nPLAYER INPUT:\n{user_input}"
         response = model.generate_content(prompt)
         text = response.text.strip()
         debug_print(f"      [LLM TOON Response]: {text}")
         decoded = TOONConverter.decode(text)
         return _enforce_valid_targets(decoded, toon_context, user_input=user_input)
-    except Exception as e:
-        return {"type": "ERROR", "message": f"Decode Error: {str(e)}"}
+    except Exception:
+        fallback = offline_combat_fallback(user_input, toon_context)
+        return _enforce_valid_targets(fallback, toon_context, user_input=user_input)
 
 def _find_target(target_name_or_id: str, enemies: list) -> Character | None:
     """Helper to resolve target ID using 3-tier matching."""

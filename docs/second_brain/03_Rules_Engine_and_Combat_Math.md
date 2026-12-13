@@ -54,17 +54,17 @@ flowchart TD
 - **Gear Weapon Bonus (`attacker.attack_bonus`):** Added cleanly to both `total_hit_bonus` and `total_bonus` damage when purchased from the Hub Merchant.
 
 ### B. Standalone Spell (`RulesEngine.resolve_spell`)
-- Always uses `Stat.MENT`, rolls `1d20 + MENT + spell_bonus + tactical_bonus` against `target.ac` with **no** zone-distance disadvantage, and deals `1d10 + MENT + spell_bonus` (`2d10` on Nat 20 crit) as an at-will cantrip. With `empowered=True` (a `CAST` that spends a `Spells` charge, or `ABILITY Spells` via `resolve_ability`) it deals `2d8 + MENT + spell_bonus` (`4d8` on crit). Shrine `temp_buffs["attack_bonus"]` applies to hit and damage.
-- **Natural 1 auto-miss:** Both `resolve_attack` and `resolve_spell` treat a Nat 1 (`is_fumble`) as a miss regardless of bonuses.
+- Always uses `Stat.MENT`, rolls `1d20 + MENT + spell_bonus + tactical_bonus` against `target.ac` (**with Far-range Disadvantage — rolling twice and taking the lowest when `distance >= 2`**, matching ranged weapon attacks), and deals `1d10 + MENT + spell_bonus` (`2d10` on Nat 20 crit) as an at-will cantrip. With `empowered=True` (a `CAST` that spends a `Spells` charge, or `ABILITY Spells` via `resolve_ability`) it deals `2d8 + MENT + spell_bonus` (`4d8` on crit). Shrine `temp_buffs["attack_bonus"]` applies to hit and damage.
+- **Natural 1 / 20 Rules:** Both `resolve_attack` and `resolve_spell` treat Nat `1` as an auto-miss and Nat `20` as an auto-hit + crit; `resolve_check` likewise enforces Nat `20` auto-success and Nat `1` auto-failure.
 
 ### C. Class Abilities (`RulesEngine.resolve_ability` -> [abilities.py](../../src/logic/abilities.py))
-- **`second wind` (Fighter):** Heals `1d10 + 1` HP (clamped at `user.max_hp`).
-- **`lay on hands` (Paladin):** Heals `max(1, 1d8 + user.MENT)` HP on `target` (clamped at `target.max_hp`).
-- **`pray` (Cleric):** Rolls `1d20 + MENT` vs `DC 13`. If `>= 13`, rolls `max(1, 1d8 + MENT)`: heals non-enemy hero roles or self; otherwise deals radiant damage.
+- **`second wind` (Fighter):** Heals `1d10 + 1` HP (refuses hostile enemies and refuses full-HP waste, refunding charge).
+- **`lay on hands` (Paladin):** Heals `max(1, 1d8 + user.MENT)` HP on self/allies (refuses hostile enemies and full-HP targets, refunding charge).
+- **`pray` (Cleric, `4` uses / Short Rest):** Uses `_is_hostile_target(user, target, enemies)` (`enemies` pool + `_NON_ALLY_ENEMY_ROLES`). Rolls `1d20 + MENT` vs `DC 13`. If `>= 13`, rolls `max(1, 1d8 + MENT)`: heals non-hostile allies (refusing full HP) or deals radiant damage to any hostile enemy (cultists/bandits/undead included).
 - **Unlocked Level 2–5 Class Skills (`progression.py` -> `resolve_ability(..., enemies=...)`):**
   - *Single-Target Damage:* `power strike` (`2d8 + PHYS + atk`), `action surge` (`2d6 + PHYS + atk` + `+5` self-heal), `judgment` (`2d8 + MENT + spell`), `arcane surge` (`2d8 + MENT + spell`), `radiant burst` (`2d6 + MENT + spell`), `backstab` (`2d8 + PHYS + atk`, `+1d6` vs debuffed foes), `shadowstep` (`1d8 + PHYS + atk` + clears `RESTRAINED`/`PRONE`), `assassinate` (`3d8 + PHYS + atk`), `volley` (`2d6 + PHYS + atk`).
   - *Zone AoE Damage:* `meteor shard` (`2d8 + MENT + spell`), `divine wrath` (`2d8 + MENT + spell`), `rain of arrows` (`2d6 + PHYS + atk`) hit every living enemy in `target.zone`.
-  - *Heal & Cleanse:* `sacred shield` (`1d8 + SOC` + cleanses debuffs), `sanctuary heal` (`2d8 + MENT` + cleanses debuffs), `hunter's mend` (`1d10 + MENT`). Self-heal skills refuse enemy targets without spending a charge.
+  - *Heal & Cleanse:* `sacred shield` (`1d8 + SOC` + cleanses debuffs), `sanctuary heal` (`2d8 + MENT` + cleanses debuffs), `hunter's mend` (`1d10 + MENT`). Self/ally heal skills enforce hostile-target and full-HP engine guards in [abilities.py](../../src/logic/abilities.py) (`refund_charge=True`).
 - **Starter skills:** `quick slash` (Rogue) and `aimed shot` (Ranger) deal `1d8 + PHYS + atk + 2`.
 - **Range, teleport & saves:** `power strike`, `action surge`, `backstab`, `assassinate`, `quick slash` return `range_failed` when the user is not in the target's zone; `execute_fixed_action` refunds the charge and the turn. `shadowstep` moves the user into the target's zone. Zone AoE skills call `resolve_saving_throw` per foe (save halves damage). `resolve_ability` adds `temp_buffs["attack_bonus"]` and halves the hit bonus while `BLINDED`.
 
@@ -98,7 +98,7 @@ flowchart TD
    - Offensive skills (`OFFENSIVE_ABILITIES`) auto-target `active_enemies[0]` if target is omitted or self-targeted; healing skills default to `player` and validate explicit targets BEFORE deducting `1` charge (`Smite` deducts `1` charge only when `resolve_attack()` returns `is_hit == True`); `Pray` treats all non-enemy hero roles as allies.
 2. **Action Economy Locks & 1-Turn Condition Decay (`has_moved`, `has_acted`, `STUNNED`/`PRONE`/`BLINDED`):**
    - `STUNNED` combatants skip 1 turn and recover to `NORMAL` afterwards; `PRONE` and `BLINDED` clear at the end of the affected combatant's turn (`MOVE` also stands up from `PRONE`).
-   - `MOVE`: Allowed once per turn (`has_moved`), clamps jump distance cleanly to at most **1 adjacent zone** (`NEAR <-> MID <-> FAR`).
+   - `MOVE`: Allowed once per turn (`has_moved`), clamps jump distance cleanly to at most **1 adjacent zone** (`NEAR <-> MID <-> FAR`), and returns `False, None` without burning `has_moved` when already in the target zone.
    - `ATTACK`, `ABILITY`, `CAST`, `USE`, and `FLEE`: Melee attacking an adjacent enemy (`distance == 1`) auto-advances 1 zone when `!has_moved`; melee from 2 zones away fails **without** spending `has_acted`; invalid/full-capacity `USE` preserves both the item and `has_acted`.
 3. **5-Tier Enemy Target Resolution (`_find_target`, [target_matching.py](../../src/router/target_matching.py)):**
    - Exact ID match (`e1`, `e2`), exact name match, numbered/ordinal match (`"goblin 2"`, `"second goblin"`), substring match, and strict `difflib` typo fallback (`cutoff >= 0.65`). Both `ATTACK` and `FIXED_COMBO` `CAST` resolve `target` / `attack_target`; unmatched explicit targets (`"dragon"`, `"e99"`) return `False`.
@@ -108,9 +108,9 @@ flowchart TD
    - Matches inventory via exact -> substring -> strict token-guarded `difflib` (`>= 0.72`) so phantom items (`"Elixir of Immortality"`) cannot match `"Elixir of Healing"`.
 5. **Path B (`handle_creative_intent`, [creative_handler.py](../../src/router/creative_handler.py)):**
    - Calls `llm_service.get_creative_judgment(...)`.
-   - If `allowed == True`: resolves `1d20 + Stat` vs LLM-supplied `dc` (default `10`), optionally applies valid `Condition[condition_str]` enum to target character, removes fuzzy-matched `consumed_item` if lost, sanitizes short IDs (`e1`, `e2`) into natural enemy names, and calls `llm_service.narrate_result(...)`.
-   - If `allowed == False`: denies action and refunds/preserves consistency without mutating HP or items.
-   - **Guardrails (Arbiter + defense-in-depth here):** `dc` clamped to `5..20`; conditions whitelisted to `RESTRAINED/PRONE/BLINDED/STUNNED/PACIFIED`; a `consumed_item` not in inventory, or a bribe above carried `gold`, is rejected in Python.
+   - If `allowed == True`: resolves `1d20 + Stat` vs LLM-supplied `dc` (default `10`), optionally applies valid `Condition[condition_str]` enum to target character, applies clamped `on_success_damage` (`0..8`) on physical/burning hits, sanitizes short IDs (`e1`, `e2`) into natural enemy names, and calls `llm_service.narrate_result(...)`.
+   - **Shared Cost Deduction (`spend_action_costs` in [pre_combat.py](../../src/logic/pre_combat.py)):** Removes matched `consumed_item` AND actually deducts validated `consumed_gold` bribes (`player.gold`), matching Pre-Combat cost enforcement.
+   - **Guardrails (Arbiter + defense-in-depth here):** `dc` clamped to `5..20`; `on_success_damage` clamped to `0..8`; conditions whitelisted to `RESTRAINED/PRONE/BLINDED/STUNNED/PACIFIED`; a `consumed_item` not in inventory, or a bribe above carried `gold`, is rejected in Python.
 6. **Other combat guards:** `STUNNED` players keep their item on `USE`; `MOVE+FLEE` combos collapse to `FLEE`; `RESTRAINED` decays after 1 turn; `restart` only works in the Hub/Quick Battle; Quick Battle auto-spawns scaled foes via `ensure_quick_battle_enemies`.
 
 ---
@@ -119,10 +119,10 @@ flowchart TD
 
 - **`InitiativeQueue` ([combat_manager.py](../../src/logic/combat_manager.py)):** Rolls `1d20 + PHYS` (`+enemy_init_bonus` when `"enemy_alerted"`, default `+3`) descending at combat start (`get_current_actor()` returns `None` cleanly if all combatants are down). When `surprise_party=True`, conscious party members precede enemies cleanly in Round 1 (`Surprise!`); `advance_turn()` skips `DEAD` / `UNCONSCIOUS` / `PACIFIED` actors and increments `round_number` on wrap.
 - **Pre-Combat Approach & Surprise Math ([pre_combat.py](../../src/logic/pre_combat.py)):**
-  - `classify_encounter_nature()`: classifies foes into `"intelligent"`, `"beast"`, or `"undead"` and flags `is_boss` (`sneak_allowed = not is_boss`, `parley_allowed = nature != "undead"`).
+  - `classify_encounter_nature()`: uses whole-word regex matching (`re.findall(r"[a-z]+", ...)`) to classify foes into `"intelligent"`, `"beast"`, or `"undead"` without substring false positives (`"Pirate"`/`"Battlemage"` != beast) and flags `is_boss` (`sneak_allowed = not is_boss`, `parley_allowed = nature != "undead"`).
   - `compute_pre_combat_dcs()`: scales `ambush_dc` (`8–18`), `sneak_dc` (`8–17`), and `parley_dc` (`9–19`) from max enemy `MENT`/`SOC`, multi-enemy `+1`, Boss (`+2/+3`), Beast (`+1` Parley), and difficulty modifier (`easy:-1 .. deadly:+2`).
   - `get_pre_combat_bonus()` & `resolve_pre_combat_roll()`: grants **Rogue/Ranger `+2 Scout`** on `AMBUSH`/`SNEAK` (`PHYS`) and **`Champion of the Guild` `+1 Guild Rep`** on `PARLEY` (`SOC`), with Nat 20 auto-success / Nat 1 auto-fail.
-  - `apply_pre_combat_outcome()`: `AMBUSH` success grants `ambush_surprise` (Round-1 `temp_buffs["surprise_advantage"]=1`: **`+5` Hit Advantage + `+3` Strike Damage** across `resolve_attack`, `resolve_spell`, and damaging skills; enemies gain `temp_buffs["surprised"]=1` skipping Turn 1); `SNEAK` success clears non-boss nodes (`cleared_by="stealth"`, `40%` XP); `PARLEY` success marks foes `PACIFIED` (`cleared_by="parley"`, `50%` XP, deducts validated gold bribe); any failed roll leaves offered gold unspent and starts combat with `enemy_alerted` (`+3` enemy Initiative).
+  - `apply_pre_combat_outcome()`: `AMBUSH` success grants `ambush_surprise` (Round-1 `temp_buffs["surprise_advantage"]=1`: **`+5` Hit Advantage + `+3` Strike Damage** across `resolve_attack`, `resolve_spell`, and damaging skills; enemies gain `temp_buffs["surprised"]=1` skipping Turn 1); `SNEAK` success clears non-boss nodes (`cleared_by="stealth"`, `40%` XP); `PARLEY` success marks foes `PACIFIED` (`cleared_by="parley"`, `50%` XP, deducts validated gold bribe, refused if unaffordable); any `CHARGE` or Gambit consumes validated items/gold via `spend_action_costs()`; any failed Stealth/Parley leaves offered gold unspent and starts combat with `enemy_alerted` (`+3` enemy Initiative).
 - **`EnemyAI.take_single_turn(..., round_number=1)` ([enemy_ai.py](../../src/logic/enemy_ai.py)):**
   - Skips if enemy is `DEAD`, `UNCONSCIOUS`, `STUNNED` (clears to `NORMAL` afterwards), or `PACIFIED`.
   - Picks valid targets prioritized by **same zone first**, then **lowest HP** (random tiebreak).
@@ -152,7 +152,7 @@ flowchart TD
   - *Puzzle:* `calculate_puzzle_reward(base_dc)` grants `25 + 5 * max(0, dc - 10)` XP and `10 + 2 * max(0, dc - 10)` gold.
   - *Quest Bounty:* `calculate_quest_bounty(difficulty)` awards `easy 50 XP / 35g`, `normal 75 XP / 65g`, `hard 130 XP / 115g`, `deadly 200 XP / 180g`.
 - **Hub Quartermaster (`src/logic/merchant.py`):**
-  - `MERCHANT_CATALOG` (16 items) fixes base prices (`20g–400g`) and level gates (`Lv.1–6`) across 5 consumables (`Healing Potion`, `Greater Healing Potion`, `Antidote Vial`, `Alchemist Firebomb`, `Mana Potion`) and 11 permanent gear upgrades in `weapon`, `focus`, `armor`, `relic_hp` groups (tracked via `global_state["purchased_upgrades"]`), including `Heartstone Amulet (+10 Max HP)` (`280g`, Lv.5) and Tier-3 `Mythril Edge (+3)` / `Astral Conduit (+3)` (`360g`) and `Dragonscale Ward (+3 AC)` (`400g`) at Lv.6. `get_effective_price()` credits only the tier the player actually owns in that group.
+  - `MERCHANT_CATALOG` (16 items) fixes base prices (`20g–400g`) and level gates (`Lv.1–6`) across 5 consumables (`Healing Potion`, `Greater Healing Potion`, `Antidote Vial`, `Alchemist Firebomb`, `Mana Potion`) and 11 permanent gear upgrades in `weapon`, `focus` (**restricted to spellcasters `Mage`, `Cleric`, `Paladin`**), `armor`, `relic_hp` groups (tracked via `global_state["purchased_upgrades"]`), including `Heartstone Amulet (+10 Max HP)` (`280g`, Lv.5) and Tier-3 `Mythril Edge (+3)` / `Astral Conduit (+3)` (`360g`) and `Dragonscale Ward (+3 AC)` (`400g`) at Lv.6. `get_effective_price()` credits only the tier the player actually owns in that group.
   - `sell_item()` computes deterministic resale values while blocking sale of quest key items (`key`, `seal`, `signet`, `sigil`, etc.), permanent upgrades, and starter weapons/armor.
 
 ---

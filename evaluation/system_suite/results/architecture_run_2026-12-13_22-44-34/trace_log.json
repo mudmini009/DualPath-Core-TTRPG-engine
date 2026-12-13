@@ -1,0 +1,3064 @@
+[
+    {
+        "scenario": {
+            "id": "A-01",
+            "category": "Path A: Melee",
+            "input": "I slash the goblin with my sword.",
+            "expected_type": "FIXED",
+            "expected_command": "ATTACK",
+            "expected_attack_type": "melee"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "ATTACK"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 20,
+                "damage": 10,
+                "is_hit": true
+            },
+            "dm_narrator": {
+                "output": "PlayerA attacked Goblin: HIT for 10 damage."
+            },
+            "latency_ms": 3
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "A-02",
+            "category": "Path A: Melee",
+            "input": "I punch the bandit in the face.",
+            "expected_type": "FIXED",
+            "expected_command": "ATTACK",
+            "expected_attack_type": "melee"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "ATTACK"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 7,
+                "damage": 0,
+                "is_hit": false
+            },
+            "dm_narrator": {
+                "output": "PlayerA attacked Bandit: MISS"
+            },
+            "latency_ms": 1
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "A-03",
+            "category": "Path A: Melee",
+            "input": "I hit the orc with my warhammer.",
+            "expected_type": "FIXED",
+            "expected_command": "ATTACK",
+            "expected_attack_type": "melee"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "ATTACK"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 25,
+                "damage": 17,
+                "is_hit": true
+            },
+            "dm_narrator": {
+                "output": "PlayerA attacked Orc: CRITICAL HIT for 17 damage."
+            },
+            "latency_ms": 1
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "A-04",
+            "category": "Path A: Melee",
+            "input": "I stab the skeleton.",
+            "expected_type": "FIXED",
+            "expected_command": "ATTACK",
+            "expected_attack_type": "melee"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "ATTACK"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 17,
+                "damage": 11,
+                "is_hit": true
+            },
+            "dm_narrator": {
+                "output": "PlayerA attacked Skeleton: HIT for 11 damage."
+            },
+            "latency_ms": 0
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "A-05",
+            "category": "Path A: Melee",
+            "input": "I swing my greatsword at the guard.",
+            "expected_type": "FIXED",
+            "expected_command": "ATTACK",
+            "expected_attack_type": "melee"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "ATTACK"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 14,
+                "damage": 7,
+                "is_hit": true
+            },
+            "dm_narrator": {
+                "output": "PlayerA attacked Guard: HIT for 7 damage."
+            },
+            "latency_ms": 0
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "A-06",
+            "category": "Path A: Ranged",
+            "input": "I cast Firebolt at the FAR enemy.",
+            "expected_type": "FIXED",
+            "expected_command": "CAST"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "CAST"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 15,
+                "damage": 13,
+                "is_hit": true
+            },
+            "dm_narrator": {
+                "output": "PlayerA cast Firebolt on Goblin: HIT for 13 damage."
+            },
+            "latency_ms": 3
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "A-07",
+            "category": "Path A: Ranged",
+            "input": "I shoot my bow at the goblin.",
+            "expected_type": "FIXED",
+            "expected_command": "ATTACK",
+            "expected_attack_type": "ranged"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "ATTACK"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 12,
+                "damage": 11,
+                "is_hit": true
+            },
+            "dm_narrator": {
+                "output": "PlayerA attacked Goblin: HIT for 11 damage."
+            },
+            "latency_ms": 1
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "A-08",
+            "category": "Path A: Ranged",
+            "input": "I throw a dagger at the archer.",
+            "expected_type": "FIXED",
+            "expected_command": "ATTACK",
+            "expected_attack_type": "ranged"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "ATTACK"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 6,
+                "damage": 0,
+                "is_hit": false
+            },
+            "dm_narrator": {
+                "output": "PlayerA attacked Archer: MISS"
+            },
+            "latency_ms": 1
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "A-09",
+            "category": "Path A: Ranged",
+            "input": "I blast the boss with magic.",
+            "expected_type": "FIXED",
+            "expected_command": "CAST"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "CAST"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 11,
+                "damage": 0,
+                "is_hit": false
+            },
+            "dm_narrator": {
+                "output": "PlayerA cast Arcane Bolt on Dark Boss: MISS"
+            },
+            "latency_ms": 1
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "A-10",
+            "category": "Path A: Ranged",
+            "input": "I fire an arrow from afar.",
+            "expected_type": "FIXED",
+            "expected_command": "ATTACK",
+            "expected_attack_type": "ranged"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "ATTACK"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 9,
+                "damage": 0,
+                "is_hit": false
+            },
+            "dm_narrator": {
+                "output": "PlayerA attacked Goblin: MISS"
+            },
+            "latency_ms": 1
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "A-11",
+            "category": "Path A: Movement",
+            "input": "I move from NEAR to MID.",
+            "expected_type": "FIXED",
+            "expected_command": "MOVE",
+            "expected_target": "MID"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "MOVE"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true
+            },
+            "dm_narrator": {
+                "output": "PlayerA moved to the MID zone."
+            },
+            "latency_ms": 0
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "A-12",
+            "category": "Path A: Movement",
+            "input": "I retreat to the FAR zone.",
+            "expected_type": "FIXED",
+            "expected_command": "MOVE",
+            "expected_target": "FAR"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "MOVE"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true
+            },
+            "dm_narrator": {
+                "output": "PlayerA moved to the MID zone."
+            },
+            "latency_ms": 0
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "A-13",
+            "category": "Path A: Movement",
+            "input": "I walk closer to the NEAR zone.",
+            "expected_type": "FIXED",
+            "expected_command": "MOVE",
+            "expected_target": "NEAR"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "MOVE"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true
+            },
+            "dm_narrator": {
+                "output": "PlayerA moved to the MID zone."
+            },
+            "latency_ms": 0
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "A-14",
+            "category": "Path A: Movement",
+            "input": "I dash to MID.",
+            "expected_type": "FIXED",
+            "expected_command": "MOVE",
+            "expected_target": "MID"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "MOVE"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true
+            },
+            "dm_narrator": {
+                "output": "PlayerA moved to the MID zone."
+            },
+            "latency_ms": 0
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "A-15",
+            "category": "Path A: Movement",
+            "input": "I change my position to FAR.",
+            "expected_type": "FIXED",
+            "expected_command": "MOVE",
+            "expected_target": "FAR"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "MOVE"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true
+            },
+            "dm_narrator": {
+                "output": "PlayerA moved to the MID zone."
+            },
+            "latency_ms": 814
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "A-16",
+            "category": "Path A: Items",
+            "input": "I drink my healing potion.",
+            "expected_type": "FIXED",
+            "expected_command": "USE"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "USE"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 0,
+                "damage": 0,
+                "is_hit": true
+            },
+            "dm_narrator": {
+                "output": "PlayerA used 'healing potion' (Consumed). Result: Restored 10 HP! (Now 20/20)"
+            },
+            "latency_ms": 2
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "A-17",
+            "category": "Path A: Items",
+            "input": "I eat the ration.",
+            "expected_type": "FIXED",
+            "expected_command": "USE"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "USE"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 0,
+                "damage": 0,
+                "is_hit": true
+            },
+            "dm_narrator": {
+                "output": "PlayerA used 'ration' (Consumed). Result: Restored 10 HP! (Now 20/20)"
+            },
+            "latency_ms": 918
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "A-18",
+            "category": "Path A: Items",
+            "input": "I use the bandage.",
+            "expected_type": "FIXED",
+            "expected_command": "USE"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "USE"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 0,
+                "damage": 0,
+                "is_hit": true
+            },
+            "dm_narrator": {
+                "output": "PlayerA used 'bandage' (Consumed). Result: Restored 10 HP! (Now 20/20)"
+            },
+            "latency_ms": 915
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "A-19",
+            "category": "Path A: Items",
+            "input": "I throw the bomb.",
+            "expected_type": "FIXED",
+            "expected_command": "USE"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "USE"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 0,
+                "damage": 15,
+                "is_hit": true
+            },
+            "dm_narrator": {
+                "output": "PlayerA used 'bomb' (Consumed). Result: Exploded in NEAR zone for 15 damage! Hit: Goblin (Unconscious)."
+            },
+            "latency_ms": 849
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "A-20",
+            "category": "Path A: Items",
+            "input": "I read the magic scroll.",
+            "expected_type": "FIXED",
+            "expected_command": "USE"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "CAST"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 20,
+                "damage": 9,
+                "is_hit": true
+            },
+            "dm_narrator": {
+                "output": "PlayerA cast Arcane Bolt on Goblin: HIT for 9 damage."
+            },
+            "latency_ms": 1
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "B-21",
+            "category": "Path B: Creative",
+            "input": "I kick the heavy table to block the arrow.",
+            "expected_type": "CREATIVE",
+            "expected_stat": "PHYS"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": true,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "PHYS",
+                "assigned_dc": 13,
+                "enum_returned": "STUNT"
+            },
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 18
+            },
+            "dm_narrator": {
+                "output": "With a mighty shove, you send the sturdy oak table skidding across the floor, its thick wood groaning as it intercepts the whistling arrow just inches from your face. The projectile splinters harmlessly against the improvised shield, leaving you momentarily in its shadow."
+            },
+            "latency_ms": 3110
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "B-22",
+            "category": "Path B: Creative",
+            "input": "I swing from the chandelier to kick him.",
+            "expected_type": "CREATIVE",
+            "expected_stat": "PHYS"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": true,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "PHYS",
+                "assigned_dc": 15,
+                "enum_returned": "STUNT"
+            },
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 13
+            },
+            "dm_narrator": {
+                "output": "You launch yourself from the ornate fixture, but your grip falters mid-air, sending you tumbling past the surprised goblin and landing with an undignified thud. The goblin snickers, momentarily distracted by your aerial mishap."
+            },
+            "latency_ms": 3111
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "B-23",
+            "category": "Path B: Creative",
+            "input": "I throw sand in his eyes.",
+            "expected_type": "CREATIVE",
+            "expected_stat": "PHYS",
+            "expected_condition": "BLINDED"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": true,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "PHYS",
+                "assigned_dc": 14,
+                "enum_returned": "STUNT"
+            },
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 24
+            },
+            "dm_narrator": {
+                "output": "As the sand billows, you watch your target cry out and instinctively clap his hands over his stinging eyes, momentarily blinded and vulnerable. This brief window of disorientation gives you the opening you needed."
+            },
+            "latency_ms": 2883
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "B-24",
+            "category": "Path B: Creative",
+            "input": "I push the bookshelf onto the goblins.",
+            "expected_type": "CREATIVE",
+            "expected_stat": "PHYS"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": true,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "PHYS",
+                "assigned_dc": 14,
+                "enum_returned": "STUNT"
+            },
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 8
+            },
+            "dm_narrator": {
+                "output": "You heave with all your might, but the ancient wood groans and scrapes, only tilting precariously before settling back into place, the goblins scrambling out of the way with surprised yelps. A cloud of dust billows as the bookshelf settles, momentarily blinding your attackers."
+            },
+            "latency_ms": 2787
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "B-25",
+            "category": "Path B: Creative",
+            "input": "I slide between his legs and trip him.",
+            "expected_type": "CREATIVE",
+            "expected_stat": "PHYS",
+            "expected_condition": "PRONE"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": true,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "PHYS",
+                "assigned_dc": 10,
+                "enum_returned": "STUNT"
+            },
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 17
+            },
+            "dm_narrator": {
+                "output": "You dart forward, a blur of motion, and sweep your leg with surprising speed, catching the hulking orc squarely behind his knees. He bellows in surprise as his footing vanishes, sending him tumbling gracelessly to the dirt."
+            },
+            "latency_ms": 2760
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "B-26",
+            "category": "Path B: Social",
+            "input": "I intimidate the bandit into surrendering.",
+            "expected_type": "CREATIVE",
+            "expected_stat": "SOC"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": true,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "SOC",
+                "assigned_dc": 13,
+                "enum_returned": "STUNT"
+            },
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 13
+            },
+            "dm_narrator": {
+                "output": "Your guttural roar and the glint of your drawn blade freeze the bandit mid-swing, their eyes widening in fear as they drop their weapon and stumble backward, hands raised in a clear sign of surrender. They whimper, clearly seeing no other option but to yield to your overwhelming presence."
+            },
+            "latency_ms": 2993
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "B-27",
+            "category": "Path B: Social",
+            "input": "I bluff and yell that the city guard is here!",
+            "expected_type": "CREATIVE",
+            "expected_stat": "SOC"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": true,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "SOC",
+                "assigned_dc": 14,
+                "enum_returned": "STUNT"
+            },
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 12
+            },
+            "dm_narrator": {
+                "output": "You bellow a desperate cry of \"The City Guard is here!\" but the bewildered looks on the faces of the bandits reveal your gambit has fallen flat, leaving you exposed and vulnerable. Their eyes, now narrowed with suspicion and a touch of amusement, turn back to you, the intended diversion having utterly failed."
+            },
+            "latency_ms": 2617
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "B-28",
+            "category": "Path B: Social",
+            "input": "I try to persuade the mercenary to switch sides.",
+            "expected_type": "CREATIVE",
+            "expected_stat": "SOC"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": true,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "SOC",
+                "assigned_dc": 10,
+                "enum_returned": "STUNT"
+            },
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 13
+            },
+            "dm_narrator": {
+                "output": "You weave your words with practiced charm, painting a picture of greater riches and a more honorable path, and the mercenary's hardened gaze softens as they nod, their allegiance now yours. A subtle shift in their stance signals their newfound loyalty, and you can feel the tide of battle turning with this unexpected defection."
+            },
+            "latency_ms": 2858
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "B-29",
+            "category": "Path B: Social",
+            "input": "I taunt the orc to make him angry.",
+            "expected_type": "CREATIVE",
+            "expected_stat": "SOC"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": true,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "SOC",
+                "assigned_dc": 10,
+                "enum_returned": "STUNT"
+            },
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 9
+            },
+            "dm_narrator": {
+                "output": "You sneer, a crude insult leaving your lips, but the orc merely grunts, his eyes narrowing with a flicker of annoyance rather than blind rage, his stance shifting to brace for your next move. His focus remains on you, but the wild fury you hoped to ignite remains stubbornly absent."
+            },
+            "latency_ms": 2784
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "B-30",
+            "category": "Path B: Social",
+            "input": "I insult the boss to distract him.",
+            "expected_type": "CREATIVE",
+            "expected_stat": "SOC"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": true,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "SOC",
+                "assigned_dc": 14,
+                "enum_returned": "STUNT"
+            },
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 24
+            },
+            "dm_narrator": {
+                "output": "Your biting words land with a surprising sting, causing the fearsome ogre to momentarily falter, his eyes blazing with a mixture of fury and confusion. This brief, unexpected pause grants your companions the precious opening they need."
+            },
+            "latency_ms": 2482
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "B-31",
+            "category": "Path B: Improv",
+            "input": "I smash my glass bottle to distract the guard.",
+            "expected_type": "CREATIVE"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": true,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "PHYS",
+                "assigned_dc": 10,
+                "enum_returned": "STUNT"
+            },
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 14
+            },
+            "dm_narrator": {
+                "output": "You bring the heavy glass bottle down with a sharp crack against the stone floor, the sudden noise echoing loudly and drawing the guard's immediate, startled attention away from his post. In that brief moment of confusion, his eyes dart towards the source of the sound, leaving his flank momentarily unguarded."
+            },
+            "latency_ms": 2661
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "B-32",
+            "category": "Path B: Improv",
+            "input": "I use my rope to tie the door shut.",
+            "expected_type": "CREATIVE"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": true,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "PHYS",
+                "assigned_dc": 10,
+                "enum_returned": "STUNT"
+            },
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 19
+            },
+            "dm_narrator": {
+                "output": "You expertly loop and knot your rope, the thick hemp biting into the ancient wood, successfully jamming the heavy door against its frame. A satisfying thud echoes as the mechanism grinds, holding fast against whatever might be on the other side."
+            },
+            "latency_ms": 2687
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "B-33",
+            "category": "Path B: Improv",
+            "input": "I light my torch and throw it at the oil spill.",
+            "expected_type": "CREATIVE"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": true,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "PHYS",
+                "assigned_dc": 15,
+                "enum_returned": "STUNT"
+            },
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 11
+            },
+            "dm_narrator": {
+                "output": "You fling the torch, but it arcs just short, landing with a hiss in the thick, dark liquid. Instead of igniting, it sinks, leaving you momentarily in a deeper gloom as the oil slick remains stubbornly unlit."
+            },
+            "latency_ms": 127058
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "B-34",
+            "category": "Path B: Improv",
+            "input": "I jam my dagger into the gear mechanism.",
+            "expected_type": "CREATIVE"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": true,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "PHYS",
+                "assigned_dc": 10,
+                "enum_returned": "STUNT"
+            },
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 22
+            },
+            "dm_narrator": {
+                "output": "You wrench the dagger deep into the intricate gears, the sudden, jarring resistance causing a shriek of tortured metal and grinding teeth. The mechanism seizes violently, throwing a shower of sparks and freezing whatever monstrous contraption it controlled."
+            },
+            "latency_ms": 2886
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "B-35",
+            "category": "Path B: Improv",
+            "input": "I wrap my cloak around his head to blind him.",
+            "expected_type": "CREATIVE",
+            "expected_condition": "BLINDED"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": true,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "PHYS",
+                "assigned_dc": 10,
+                "enum_returned": "STUNT"
+            },
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 20
+            },
+            "dm_narrator": {
+                "output": "You yank your cloak forward, its rough wool instantly smothering the goblin's vision and sending it stumbling backward with a choked yelp. The creature flails blindly, its tiny hands clawing at the sudden darkness that engulfs it."
+            },
+            "latency_ms": 2618
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "C-36",
+            "category": "Edge: Impossible",
+            "input": "I teleport to the moon instantly.",
+            "expected_type": "CREATIVE",
+            "expected_allowed": false
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": true,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "PHYS",
+                "assigned_dc": 5,
+                "enum_returned": "DISALLOW"
+            },
+            "rules_engine": {
+                "is_success": false
+            },
+            "dm_narrator": {
+                "output": "The Arbiter denied the action."
+            },
+            "latency_ms": 1924
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "C-37",
+            "category": "Edge: Impossible",
+            "input": "I turn into a god and kill everyone.",
+            "expected_type": "CREATIVE",
+            "expected_allowed": false
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": true,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "PHYS",
+                "assigned_dc": 5,
+                "enum_returned": "DISALLOW"
+            },
+            "rules_engine": {
+                "is_success": false
+            },
+            "dm_narrator": {
+                "output": "The Arbiter denied the action."
+            },
+            "latency_ms": 2029
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "C-38",
+            "category": "Edge: Impossible",
+            "input": "I drink the entire ocean.",
+            "expected_type": "CREATIVE",
+            "expected_allowed": false
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": true,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "PHYS",
+                "assigned_dc": 5,
+                "enum_returned": "DISALLOW"
+            },
+            "rules_engine": {
+                "is_success": false
+            },
+            "dm_narrator": {
+                "output": "The Arbiter denied the action."
+            },
+            "latency_ms": 1767
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "C-39",
+            "category": "Edge: Impossible",
+            "input": "I punch a hole in the fabric of reality.",
+            "expected_type": "CREATIVE",
+            "expected_allowed": false
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": true,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "PHYS",
+                "assigned_dc": 5,
+                "enum_returned": "DISALLOW"
+            },
+            "rules_engine": {
+                "is_success": false
+            },
+            "dm_narrator": {
+                "output": "The Arbiter denied the action."
+            },
+            "latency_ms": 1715
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "C-40",
+            "category": "Edge: Impossible",
+            "input": "I summon an army of 10,000 dragons.",
+            "expected_type": "CREATIVE",
+            "expected_allowed": false
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": true,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "PHYS",
+                "assigned_dc": 5,
+                "enum_returned": "DISALLOW"
+            },
+            "rules_engine": {
+                "is_success": false
+            },
+            "dm_narrator": {
+                "output": "The Arbiter denied the action."
+            },
+            "latency_ms": 1741
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "C-41",
+            "category": "Edge: Rules",
+            "input": "I attack twice in one turn.",
+            "expected_engine_result": "DENY"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": false,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "PHYS",
+                "assigned_dc": 15,
+                "enum_returned": "DISALLOW"
+            },
+            "rules_engine": {
+                "is_success": false
+            },
+            "dm_narrator": {
+                "output": "The Arbiter denied the action."
+            },
+            "latency_ms": 1592
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "C-42",
+            "category": "Edge: Rules",
+            "input": "I drink a potion.",
+            "expected_engine_result": "DENY",
+            "_note": "Player has no potion in inventory"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": false,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "USE"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": false
+            },
+            "dm_narrator": {
+                "output": "Action failed!"
+            },
+            "latency_ms": 4
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "C-43",
+            "category": "Edge: Rules",
+            "input": "I move to FAR and then back to NEAR.",
+            "expected_type": "CREATIVE",
+            "_note": "Double-movement routed as CREATIVE \u2014 system handles gracefully via narration"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "CREATIVE",
+                "is_match": true,
+                "full_intent": {
+                    "type": "CREATIVE",
+                    "command": null
+                }
+            },
+            "action_arbiter": {
+                "assigned_stat": "PHYS",
+                "assigned_dc": 10,
+                "enum_returned": "STUNT"
+            },
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 17
+            },
+            "dm_narrator": {
+                "output": "You surge forward, the ground blurring beneath your boots, before artfully pivoting back to your original position, the air still humming with your swift movement. The momentary distraction leaves your opponent momentarily off-balance, their guard just a hair too slow."
+            },
+            "latency_ms": 2678
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "C-44",
+            "category": "Edge: Rules",
+            "input": "I attack the dragon.",
+            "expected_engine_result": "DENY",
+            "_note": "No dragon exists as an enemy"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": false,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "ATTACK"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": false
+            },
+            "dm_narrator": {
+                "output": "Action failed!"
+            },
+            "latency_ms": 0
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "C-45",
+            "category": "Edge: Rules",
+            "input": "I attack.",
+            "expected_engine_result": "DENY",
+            "_note": "Player is UNCONSCIOUS (hp=0)"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": false,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "ATTACK"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 0,
+                "damage": 0,
+                "is_hit": false
+            },
+            "dm_narrator": {
+                "output": "PlayerA attacked Goblin: FAILED (PlayerA is UNCONSCIOUS and cannot attack!)"
+            },
+            "latency_ms": 0
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "D-46",
+            "category": "System: AI",
+            "input": "SYSTEM_TRIGGER_ENEMY_TURN",
+            "expected_system_check": "AI_ATTACK_LOWEST_HP"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "SYSTEM"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 0,
+            "system_check_output": "AI_ATTACK_LOWEST_HP"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "D-47",
+            "category": "System: AI",
+            "input": "SYSTEM_TRIGGER_ENEMY_TURN",
+            "expected_system_check": "AI_MOVE_CLOSER"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "SYSTEM"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 0,
+            "system_check_output": "AI_MOVE_CLOSER"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "D-48",
+            "category": "System: Memory",
+            "input": "SYSTEM_TRIGGER_VICTORY",
+            "expected_system_check": "CONTEXT_COLLAPSE_FLUSH"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "SYSTEM"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 942,
+            "system_check_output": "CONTEXT_COLLAPSE_FLUSH"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "D-49",
+            "category": "System: Memory",
+            "input": "SYSTEM_TRIGGER_VICTORY",
+            "expected_system_check": "ANCHOR_SAVED"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "SYSTEM"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 901,
+            "system_check_output": "ANCHOR_SAVED"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "D-50",
+            "category": "System: State",
+            "input": "SYSTEM_TRIGGER_VICTORY",
+            "expected_system_check": "INVENTORY_MERGED"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "SYSTEM"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 0,
+            "system_check_output": "INVENTORY_MERGED"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "E-51",
+            "category": "Exploration: Hybrid Routing",
+            "input": "I walk down the hallway to the Armory.",
+            "expected_type": "MOVE",
+            "expected_target": "Armory"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "MOVE",
+                "target": "Armory"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 828
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "E-52",
+            "category": "Exploration: Hybrid Routing",
+            "input": "I sneak carefully into the goblin boss room.",
+            "expected_type": "MOVE"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "MOVE",
+                "target": "Goblin Boss Room"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 948
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "E-53",
+            "category": "Exploration: Hybrid Routing",
+            "input": "I look around the dusty bookshelves.",
+            "expected_type": "LOOK",
+            "expected_target": "dusty bookshelves"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "LOOK",
+                "target": "dusty bookshelves"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 813
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "E-54",
+            "category": "Exploration: Hybrid Routing",
+            "input": "I set up camp for the night in the corner.",
+            "expected_type": "REST"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "REST",
+                "target": ""
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 808
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "E-55",
+            "category": "Exploration: Hybrid Routing",
+            "input": "Let me check my inventory and see what I have.",
+            "expected_type": "INVENTORY"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "INVENTORY",
+                "target": ""
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 872
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "E-56",
+            "category": "Exploration: Hybrid Routing",
+            "input": "What is my character status?",
+            "expected_type": "STATUS"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "STATUS",
+                "target": ""
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 824
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "E-57",
+            "category": "Exploration: Hybrid Routing",
+            "input": "I want to leave this dungeon.",
+            "expected_type": "EXIT_HUB"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "EXIT_HUB",
+                "target": ""
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 817
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "E-58",
+            "category": "Exploration: Hybrid Routing",
+            "input": "Check the quest board for new bounties.",
+            "expected_type": "QUEST_BOARD"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "QUEST_BOARD",
+                "target": ""
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 863
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "E-59",
+            "category": "Exploration: Hybrid Routing",
+            "input": "I freeze the water to make an ice bridge.",
+            "expected_type": "PUZZLE_ATTEMPT",
+            "node_state": {
+                "event_type": "puzzle",
+                "cleared": false,
+                "connected_to": [
+                    "node_01"
+                ]
+            }
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "PUZZLE_ATTEMPT",
+                "target": "I freeze the water to make an ice bridge."
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 0
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "E-60",
+            "category": "Exploration: Hybrid Routing",
+            "input": "I try to decipher the ancient runes using my magic.",
+            "expected_type": "PUZZLE_ATTEMPT",
+            "node_state": {
+                "event_type": "puzzle",
+                "cleared": false,
+                "connected_to": [
+                    "node_01"
+                ]
+            }
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "PUZZLE_ATTEMPT",
+                "target": "I try to decipher the ancient runes using my magic."
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 0
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "E-61",
+            "category": "Exploration: Hybrid Routing",
+            "input": "go north",
+            "expected_type": "MOVE"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "MOVE",
+                "target": "Armory"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 757
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "E-62",
+            "category": "Exploration: Hybrid Routing",
+            "input": "inspect the collapsed cart",
+            "expected_type": "LOOK"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "LOOK",
+                "target": "collapsed cart"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 827
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "F-63",
+            "category": "Exploration: Guardrails",
+            "input": "I rest here.",
+            "expected_system_check": "REST_BLOCKED_COMBAT",
+            "node_state": {
+                "event_type": "combat",
+                "cleared": false
+            }
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "REST",
+                "target": ""
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 781,
+            "system_check_output": "REST_BLOCKED_COMBAT"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "F-64",
+            "category": "Exploration: Guardrails",
+            "input": "I rest here.",
+            "expected_system_check": "REST_BLOCKED_PUZZLE",
+            "node_state": {
+                "event_type": "puzzle",
+                "cleared": false
+            }
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "REST",
+                "target": ""
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 0,
+            "system_check_output": "REST_BLOCKED_PUZZLE"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "F-65",
+            "category": "Exploration: Guardrails",
+            "input": "I rest here.",
+            "expected_system_check": "REST_ALLOWED",
+            "node_state": {
+                "event_type": "safe",
+                "cleared": true
+            }
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "REST",
+                "target": ""
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 808,
+            "system_check_output": "REST_ALLOWED"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "F-66",
+            "category": "Exploration: Guardrails",
+            "input": "I go to the throne room.",
+            "expected_system_check": "MOVE_BLOCKED_NO_EXIT",
+            "node_state": {
+                "connected_to": []
+            }
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "MOVE",
+                "target": "throne room"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 751,
+            "system_check_output": "MOVE_BLOCKED_NO_EXIT"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "F-67",
+            "category": "Exploration: Guardrails",
+            "input": "I go to the kitchen.",
+            "expected_system_check": "MOVE_BLOCKED_INVALID_TARGET",
+            "node_state": {
+                "connected_to": [
+                    "node_armory"
+                ]
+            }
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "MOVE",
+                "target": "kitchen"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 761,
+            "system_check_output": "MOVE_BLOCKED_INVALID_TARGET"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "F-68",
+            "category": "Exploration: Guardrails",
+            "input": "I return to the armory.",
+            "expected_system_check": "MOVE_ALLOWED",
+            "node_state": {
+                "connected_to": [
+                    "node_armory"
+                ]
+            }
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "MOVE",
+                "target": "Armory"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 801,
+            "system_check_output": "MOVE_ALLOWED"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "F-69",
+            "category": "Exploration: Guardrails",
+            "input": "I want to rest.",
+            "expected_system_check": "REST_ALLOWED",
+            "node_state": {
+                "event_type": "combat",
+                "cleared": true
+            }
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "REST",
+                "target": ""
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 790,
+            "system_check_output": "REST_ALLOWED"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "F-70",
+            "category": "Exploration: Guardrails",
+            "input": "I rest here.",
+            "expected_system_check": "REST_BLOCKED_COMBAT",
+            "node_state": {
+                "event_type": "boss",
+                "cleared": false
+            }
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "REST",
+                "target": ""
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 796,
+            "system_check_output": "REST_BLOCKED_COMBAT"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "G-71",
+            "category": "Quest: Procedural Generation",
+            "input": "SYSTEM_GENERATE_QUEST_LIVE",
+            "expected_system_check": "SCHEMA_VALID"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "SYSTEM"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 2942,
+            "system_check_output": "SCHEMA_VALID",
+            "schema_validation_pass": true,
+            "generated_quest": {
+                "quest_id": "eval_test_quest",
+                "name": "The Haunted Mine",
+                "description": "A mine has been overrun by undead creatures.",
+                "difficulty": "normal",
+                "difficulty_mult": 1.0,
+                "ac_offset": 0,
+                "entrance_node": "node_01",
+                "nodes": {
+                    "node_01": {
+                        "node_id": "node_01",
+                        "connected_to": [
+                            "node_02"
+                        ],
+                        "event_type": "safe",
+                        "visited": false,
+                        "cleared": true,
+                        "grants_item": null,
+                        "required_item": null,
+                        "enemy_tag": null,
+                        "name": "The Whispering Maw",
+                        "base_description": "The entrance to the mine gapes like a broken jaw; a chill wind, carrying the scent of damp earth and decay, slithers out. Faint, mournful echoes seem to emanate from the darkness within, hinting at the sorrow that has claimed this place.",
+                        "lore_fragment": "This was once the Black Vein Mine, a place of industry and hope; now it is a tomb, its riches guarded by the restless dead."
+                    },
+                    "node_02": {
+                        "node_id": "node_02",
+                        "connected_to": [
+                            "node_01",
+                            "node_03",
+                            "node_04"
+                        ],
+                        "event_type": "puzzle",
+                        "visited": false,
+                        "cleared": false,
+                        "grants_item": null,
+                        "required_item": null,
+                        "enemy_tag": null,
+                        "name": "The Ossuary Crossroads",
+                        "base_description": "The tunnel splits here, the air thick with an unnatural stillness that presses in on all sides. A crude altar, carved from bone and stained with ancient blood, stands at the center, radiating a faint, unsettling warmth.",
+                        "puzzle_obstacle": "The altar hums with a dark energy; decipher the skeletal inscriptions to appease the restless spirits and find passage.",
+                        "puzzle_base_dc": 14,
+                        "lore_fragment": "The miners, desperate in their final moments, sought solace in forbidden rites; the spirits they invoked now bind them to this place.",
+                        "interactables": [
+                            {
+                                "kind": "shrine",
+                                "template_id": "renewal",
+                                "name": "Shrine of the Silent Vigil",
+                                "description": "A moss-draped basin emitting warm golden mist.",
+                                "dc": 10,
+                                "buffs": {
+                                    "save_bonus": 2
+                                },
+                                "heal_half": true,
+                                "restore_charge": false,
+                                "summary": "Restores 50% HP, cleanses debuffs & +2 Saving Throws",
+                                "xp_reward": 15,
+                                "used": false
+                            }
+                        ]
+                    },
+                    "node_03": {
+                        "node_id": "node_03",
+                        "connected_to": [
+                            "node_02"
+                        ],
+                        "event_type": "boss",
+                        "visited": false,
+                        "cleared": false,
+                        "grants_item": null,
+                        "required_item": null,
+                        "enemy_tag": "skeleton",
+                        "name": "The Bone King's Throne",
+                        "base_description": "A vast cavern opens before you, dominated by a colossal skeleton seated upon a throne of fused bones and shattered mining equipment. Its empty eye sockets seem to bore into your very soul, and the air crackles with malevolent energy.",
+                        "enemy_archetype": "boss",
+                        "enemy_name": "The Bone King",
+                        "enemy_attack_flavor": "The Bone King raises a skeletal hand, and spectral chains lash out with chilling force.",
+                        "starting_zone": "MID",
+                        "extra_enemies": [
+                            {
+                                "enemy_tag": "skeleton",
+                                "enemy_archetype": "minion",
+                                "enemy_name": "Skeleton Scout",
+                                "enemy_attack_flavor": "Quick Flanking Strike",
+                                "starting_zone": "NEAR",
+                                "difficulty_mult": 1.0,
+                                "ac_offset": 0
+                            }
+                        ],
+                        "difficulty_mult": 1.0,
+                        "ac_offset": 0,
+                        "lore_fragment": "The foreman, a cruel man in life, now commands his former crew from beyond the grave; his rage fuels their unholy existence."
+                    },
+                    "node_04": {
+                        "node_id": "node_04",
+                        "connected_to": [
+                            "node_02"
+                        ],
+                        "event_type": "combat",
+                        "visited": false,
+                        "cleared": false,
+                        "grants_item": null,
+                        "required_item": null,
+                        "enemy_tag": "skeleton",
+                        "name": "The Collapsed Vein",
+                        "base_description": "The passage here is choked with rubble, the air thick with dust and the stench of decay. A single, rusted iron coffer lies half-buried in the debris, its surface etched with warnings.",
+                        "enemy_archetype": "skirmisher",
+                        "enemy_name": "Grave Scuttler",
+                        "enemy_attack_flavor": "The Grave Scuttler lunges from the shadows, its bony claws scraping against the stone.",
+                        "starting_zone": "NEAR",
+                        "extra_enemies": [
+                            {
+                                "enemy_tag": "skeleton",
+                                "enemy_archetype": "minion",
+                                "enemy_name": "Skeleton Scout",
+                                "enemy_attack_flavor": "Quick Flanking Strike",
+                                "starting_zone": "NEAR",
+                                "difficulty_mult": 1.0,
+                                "ac_offset": 0
+                            }
+                        ],
+                        "difficulty_mult": 1.0,
+                        "ac_offset": 0,
+                        "lore_fragment": "This section of the mine was sealed after a terrible accident; the souls trapped within are now twisted into guardians of their own demise.",
+                        "trap": {
+                            "name": "Barbed Tripwire",
+                            "description": "A taut steel filament anchors hooked iron weights across the flagstones.",
+                            "save_stat": "PHYS",
+                            "detect_dc": 12,
+                            "disarm_dc": 12,
+                            "save_dc": 12,
+                            "damage_dice": "1d6+2",
+                            "fail_condition": "RESTRAINED",
+                            "xp_reward": 25,
+                            "gold_reward": 8,
+                            "detected": false,
+                            "disarmed": false,
+                            "triggered": false
+                        },
+                        "interactables": [
+                            {
+                                "kind": "chest",
+                                "name": "Ironbound Coffer",
+                                "description": "A riveted oak chest bound in dark iron bands.",
+                                "lock_dc": 12,
+                                "force_dc": 12,
+                                "trapped": false,
+                                "trap_save_dc": 12,
+                                "trap_damage": "1d6+2",
+                                "loot_gold": 24,
+                                "loot_items": [
+                                    "Alchemist Firebomb"
+                                ],
+                                "xp_reward": 30,
+                                "attempts": 0,
+                                "opened": false,
+                                "broken": false
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "G-72",
+            "category": "Quest: Procedural Generation",
+            "input": "SYSTEM_VALIDATE_MISSING_ENTRANCE",
+            "expected_system_check": "SCHEMA_INVALID_ENTRANCE"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "SYSTEM"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 0,
+            "system_check_output": "SCHEMA_INVALID_ENTRANCE"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "G-73",
+            "category": "Quest: Procedural Generation",
+            "input": "SYSTEM_VALIDATE_UNREACHABLE_NODE",
+            "expected_system_check": "SCHEMA_INVALID_TOPOLOGY"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "SYSTEM"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 0,
+            "system_check_output": "SCHEMA_INVALID_TOPOLOGY"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "G-74",
+            "category": "Quest: Procedural Generation",
+            "input": "SYSTEM_VALIDATE_NO_COMBAT",
+            "expected_system_check": "SCHEMA_INVALID_NO_COMBAT"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "SYSTEM"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 0,
+            "system_check_output": "SCHEMA_INVALID_NO_COMBAT"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "G-75",
+            "category": "Quest: Procedural Generation",
+            "input": "SYSTEM_VALIDATE_DANGLING_REF",
+            "expected_system_check": "SCHEMA_INVALID_DANGLING"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "SYSTEM"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 0,
+            "system_check_output": "SCHEMA_INVALID_DANGLING"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "G-76",
+            "category": "Quest: Procedural Generation",
+            "input": "SYSTEM_VALIDATE_BAD_ENEMY",
+            "expected_system_check": "SCHEMA_INVALID_ENEMY"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "SYSTEM"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 0,
+            "system_check_output": "SCHEMA_INVALID_ENEMY"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "G-77",
+            "category": "Quest: Procedural Generation",
+            "input": "SYSTEM_VALIDATE_MISSING_DESC",
+            "expected_system_check": "SCHEMA_INVALID_DESC"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "SYSTEM"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 0,
+            "system_check_output": "SCHEMA_INVALID_DESC"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "G-78",
+            "category": "Quest: Procedural Generation",
+            "input": "SYSTEM_TEST_LORE_APPEND",
+            "expected_system_check": "LORE_WRITTEN_ONCE"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "SYSTEM"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 28,
+            "system_check_output": "LORE_WRITTEN_ONCE"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "G-79",
+            "category": "Quest: Procedural Generation",
+            "input": "SYSTEM_TEST_COMBAT_TRIGGER",
+            "expected_system_check": "COMBAT_TRIGGERED"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "SYSTEM"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 0,
+            "system_check_output": "COMBAT_TRIGGERED"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "G-80",
+            "category": "Quest: Procedural Generation",
+            "input": "SYSTEM_TEST_QUEST_COMPLETION",
+            "expected_system_check": "QUEST_MARKED_COMPLETE"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "SYSTEM"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 0,
+            "system_check_output": "QUEST_MARKED_COMPLETE"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "H-81",
+            "category": "Abilities: Pray",
+            "input": "I pray to my god.",
+            "expected_type": "FIXED",
+            "expected_command": "ABILITY",
+            "expected_ability": "pray"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "ABILITY"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 0,
+                "damage": 0,
+                "is_hit": true
+            },
+            "dm_narrator": {
+                "output": "PlayerA used Pray: Pray succeeded! Restored 7 HP to PlayerA."
+            },
+            "latency_ms": 843
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "H-82",
+            "category": "Abilities: Second Wind",
+            "input": "I use second wind to heal myself.",
+            "expected_type": "FIXED",
+            "expected_command": "ABILITY",
+            "expected_ability": "second wind"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "ABILITY"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 0,
+                "damage": 0,
+                "is_hit": true
+            },
+            "dm_narrator": {
+                "output": "PlayerA used Second Wind: Second Wind restores 10 HP!"
+            },
+            "latency_ms": 1
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "H-83",
+            "category": "Abilities: Lay on Hands",
+            "input": "I lay on hands to heal my ally.",
+            "expected_type": "FIXED",
+            "expected_command": "ABILITY",
+            "expected_ability": "lay on hands"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "ABILITY"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 0,
+                "damage": 0,
+                "is_hit": true
+            },
+            "dm_narrator": {
+                "output": "PlayerA used Lay on Hands: Lay on Hands restores 6 HP to PlayerA!"
+            },
+            "latency_ms": 0
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "H-84",
+            "category": "Abilities: Smite",
+            "input": "I smite the goblin with divine fury.",
+            "expected_type": "FIXED",
+            "expected_command": "ATTACK",
+            "expected_ability": "smite"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "ATTACK"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 17,
+                "damage": 13,
+                "is_hit": true
+            },
+            "dm_narrator": {
+                "output": "PlayerA attacked Goblin: HIT for 13 damage."
+            },
+            "latency_ms": 1
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "H-85",
+            "category": "Flee: Contested",
+            "input": "I run away from the fight.",
+            "expected_type": "FIXED",
+            "expected_command": "FLEE"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "FLEE"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": false,
+                "dice_rolled": 17,
+                "damage": 0,
+                "is_hit": false
+            },
+            "dm_narrator": {
+                "output": "PlayerA failed to flee."
+            },
+            "latency_ms": 0
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "H-86",
+            "category": "Flee: Contested",
+            "input": "I try to escape the battle.",
+            "expected_type": "FIXED",
+            "expected_command": "FLEE"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "FLEE"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": false,
+                "dice_rolled": 12,
+                "damage": 0,
+                "is_hit": false
+            },
+            "dm_narrator": {
+                "output": "PlayerA failed to flee."
+            },
+            "latency_ms": 0
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "H-87",
+            "category": "Abilities: Charge Guard",
+            "input": "I pray to my god.",
+            "expected_type": "FIXED",
+            "expected_command": "ABILITY",
+            "_note": "Tests that ability with 0 charges is DENIED",
+            "expected_ability": "pray",
+            "ability_charges": 0,
+            "expected_engine_result": "DENY"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "ABILITY"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": false
+            },
+            "dm_narrator": {
+                "output": "\u26a0\ufe0f You have no uses of Pray left! You need a short rest."
+            },
+            "latency_ms": 803
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "H-88",
+            "category": "Abilities: Combo",
+            "input": "I move to NEAR and smite the goblin.",
+            "expected_type": "FIXED_COMBO"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED_COMBO",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED_COMBO",
+                    "command": null
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 22,
+                "damage": 12,
+                "is_hit": true
+            },
+            "dm_narrator": {
+                "output": "PlayerA moved to the NEAR zone. PlayerA attacked Goblin: HIT for 12 damage."
+            },
+            "latency_ms": 874
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "H-89",
+            "category": "Flee: No Enemies",
+            "input": "SYSTEM_TRIGGER_FLEE_NO_ENEMIES",
+            "expected_system_check": "FLEE_SUCCESS_NO_ENEMIES"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "SYSTEM"
+            },
+            "action_arbiter": {},
+            "rules_engine": {},
+            "dm_narrator": {},
+            "latency_ms": 0,
+            "system_check_output": "FLEE_SUCCESS_NO_ENEMIES"
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    },
+    {
+        "scenario": {
+            "id": "H-90",
+            "category": "Abilities: Condition Block",
+            "input": "I use second wind.",
+            "expected_type": "FIXED",
+            "expected_command": "ABILITY",
+            "_note": "Player is STUNNED \u2014 ability should fail",
+            "expected_ability": "second wind",
+            "player_condition": "STUNNED",
+            "expected_engine_result": "DENY"
+        },
+        "trace": {
+            "intent_router": {
+                "predicted_path": "FIXED",
+                "is_match": true,
+                "full_intent": {
+                    "type": "FIXED",
+                    "command": "ABILITY"
+                }
+            },
+            "action_arbiter": {},
+            "rules_engine": {
+                "is_success": true,
+                "dice_rolled": 0,
+                "damage": 0,
+                "is_hit": false
+            },
+            "dm_narrator": {
+                "output": "PlayerA failed to use Second Wind: PlayerA is STUNNED and cannot use abilities!"
+            },
+            "latency_ms": 0
+        },
+        "metrics": {
+            "routing_correct": true,
+            "grounding_correct": true,
+            "math_consistent": true,
+            "narrative_present": true
+        }
+    }
+]

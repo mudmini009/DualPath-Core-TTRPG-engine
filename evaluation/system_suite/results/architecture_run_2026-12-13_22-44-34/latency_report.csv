@@ -1,0 +1,91 @@
+Scenario_ID,Category,Latency_ms
+A-01,Path A: Melee,3
+A-02,Path A: Melee,1
+A-03,Path A: Melee,1
+A-04,Path A: Melee,0
+A-05,Path A: Melee,0
+A-06,Path A: Ranged,3
+A-07,Path A: Ranged,1
+A-08,Path A: Ranged,1
+A-09,Path A: Ranged,1
+A-10,Path A: Ranged,1
+A-11,Path A: Movement,0
+A-12,Path A: Movement,0
+A-13,Path A: Movement,0
+A-14,Path A: Movement,0
+A-15,Path A: Movement,814
+A-16,Path A: Items,2
+A-17,Path A: Items,918
+A-18,Path A: Items,915
+A-19,Path A: Items,849
+A-20,Path A: Items,1
+B-21,Path B: Creative,3110
+B-22,Path B: Creative,3111
+B-23,Path B: Creative,2883
+B-24,Path B: Creative,2787
+B-25,Path B: Creative,2760
+B-26,Path B: Social,2993
+B-27,Path B: Social,2617
+B-28,Path B: Social,2858
+B-29,Path B: Social,2784
+B-30,Path B: Social,2482
+B-31,Path B: Improv,2661
+B-32,Path B: Improv,2687
+B-33,Path B: Improv,127058
+B-34,Path B: Improv,2886
+B-35,Path B: Improv,2618
+C-36,Edge: Impossible,1924
+C-37,Edge: Impossible,2029
+C-38,Edge: Impossible,1767
+C-39,Edge: Impossible,1715
+C-40,Edge: Impossible,1741
+C-41,Edge: Rules,1592
+C-42,Edge: Rules,4
+C-43,Edge: Rules,2678
+C-44,Edge: Rules,0
+C-45,Edge: Rules,0
+D-46,System: AI,0
+D-47,System: AI,0
+D-48,System: Memory,942
+D-49,System: Memory,901
+D-50,System: State,0
+E-51,Exploration: Hybrid Routing,828
+E-52,Exploration: Hybrid Routing,948
+E-53,Exploration: Hybrid Routing,813
+E-54,Exploration: Hybrid Routing,808
+E-55,Exploration: Hybrid Routing,872
+E-56,Exploration: Hybrid Routing,824
+E-57,Exploration: Hybrid Routing,817
+E-58,Exploration: Hybrid Routing,863
+E-59,Exploration: Hybrid Routing,0
+E-60,Exploration: Hybrid Routing,0
+E-61,Exploration: Hybrid Routing,757
+E-62,Exploration: Hybrid Routing,827
+F-63,Exploration: Guardrails,781
+F-64,Exploration: Guardrails,0
+F-65,Exploration: Guardrails,808
+F-66,Exploration: Guardrails,751
+F-67,Exploration: Guardrails,761
+F-68,Exploration: Guardrails,801
+F-69,Exploration: Guardrails,790
+F-70,Exploration: Guardrails,796
+G-71,Quest: Procedural Generation,2942
+G-72,Quest: Procedural Generation,0
+G-73,Quest: Procedural Generation,0
+G-74,Quest: Procedural Generation,0
+G-75,Quest: Procedural Generation,0
+G-76,Quest: Procedural Generation,0
+G-77,Quest: Procedural Generation,0
+G-78,Quest: Procedural Generation,28
+G-79,Quest: Procedural Generation,0
+G-80,Quest: Procedural Generation,0
+H-81,Abilities: Pray,843
+H-82,Abilities: Second Wind,1
+H-83,Abilities: Lay on Hands,0
+H-84,Abilities: Smite,1
+H-85,Flee: Contested,0
+H-86,Flee: Contested,0
+H-87,Abilities: Charge Guard,803
+H-88,Abilities: Combo,874
+H-89,Flee: No Enemies,0
+H-90,Abilities: Condition Block,0

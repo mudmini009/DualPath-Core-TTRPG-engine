@@ -29,7 +29,7 @@ HARDCODED_ARCHETYPES = {
         "hp": 18, "max_hp": 18, "ac": 18,
         "stats": {Stat.PHYS: 1, Stat.MENT: 3, Stat.SOC: 0},
         "inventory": ["Warhammer", "Plate", "Shield", "Holy Symbol"],
-        "abilities": [{"name": "Pray", "recharge_type": "short_rest", "max_uses": 99, "current_uses": 99}],
+        "abilities": [{"name": "Pray", "recharge_type": "short_rest", "max_uses": 4, "current_uses": 4}],
     },
     "ranger": {
         "hp": 17, "max_hp": 17, "ac": 14,

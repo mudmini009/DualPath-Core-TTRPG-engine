@@ -13,8 +13,8 @@
         {
             "name": "Pray",
             "recharge_type": "short_rest",
-            "max_uses": 99,
-            "current_uses": 99
+            "max_uses": 4,
+            "current_uses": 4
         }
     ],
     "lore": "A divine healer clad in heavy plate armor, wielding a warhammer and channeling the power of their deity."

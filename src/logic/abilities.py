@@ -22,6 +22,23 @@ def _rules_engine_cls():
     return RulesEngine
 
 
+_NON_ALLY_ENEMY_ROLES = {
+    "monster", "villain", "enemy", "minion", "skirmisher", "brute", "boss",
+    "robotics engineer", "cultist", "bandit", "undead", "skeleton", "goblin",
+    "wolf", "orc", "zombie", "raider",
+}
+
+
+def _is_hostile_target(user: Character, target: Character, enemies: list = None) -> bool:
+    """Determines hostility from explicit `enemies` membership first, falling back to enemy roles."""
+    if target is None or target is user:
+        return False
+    if enemies is not None and any(target is e or (getattr(target, "id", None) and target.id == getattr(e, "id", None)) for e in enemies):
+        return True
+    role_low = str(getattr(target, "role", "") or "").strip().lower()
+    return role_low in _NON_ALLY_ENEMY_ROLES
+
+
 def apply_heal_and_cure(target: Character, amount: int, clear_debuffs: bool = False) -> int:
     """Restores HP (minimum 1 point rolled) and optionally clears non-fatal debuffs."""
     old_hp = target.hp
@@ -120,6 +137,10 @@ def resolve_ability(user: Character, target: Character, ability_name: str, enemi
     spl_bonus = getattr(user, "spell_bonus", 0) + temp_atk
 
     if ab_key == "second wind":
+        if target is not None and _is_hostile_target(user, target, enemies):
+            return {'is_hit': False, 'refund_charge': True, 'message': "Second Wind cannot target hostile enemies!"}
+        if user.hp >= user.max_hp:
+            return {'is_hit': False, 'refund_charge': True, 'message': f"{user.name} is already at full HP ({user.hp}/{user.max_hp})!"}
         heal = _roll("1d10")['total'] + 1
         actual_heal = apply_heal_and_cure(user, heal)
         return {'is_hit': True, 'message': f"Second Wind restores {actual_heal} HP!"}
@@ -151,36 +172,49 @@ def resolve_ability(user: Character, target: Character, ability_name: str, enemi
             }
 
     if ab_key == "lay on hands":
+        if _is_hostile_target(user, target, enemies):
+            return {'is_hit': False, 'refund_charge': True, 'message': "Lay on Hands cannot heal hostile enemies!"}
+        if target.hp >= target.max_hp:
+            return {'is_hit': False, 'refund_charge': True, 'message': f"{target.name} is already at full HP ({target.hp}/{target.max_hp})!"}
         heal = max(1, _roll("1d8")['total'] + user.stats.get(Stat.MENT, 0))
         actual_heal = apply_heal_and_cure(target, heal)
         return {'is_hit': True, 'message': f"Lay on Hands restores {actual_heal} HP to {target.name}!"}
 
     if ab_key == "pray":
+        is_hostile = _is_hostile_target(user, target, enemies)
+        if not is_hostile and target.hp >= target.max_hp:
+            return {'is_hit': False, 'refund_charge': True, 'message': f"{target.name} is already at full HP ({target.hp}/{target.max_hp})!"}
         ment_mod = user.stats.get(Stat.MENT, 0)
         pray_roll = _roll(f"1d20{ment_mod:+}")['total']
         if pray_roll >= 13:
             amount = max(1, _roll("1d8")['total'] + ment_mod)
-            enemy_roles = {"monster", "villain", "enemy", "minion", "skirmisher", "brute", "boss", "robotics engineer"}
-            is_ally = (target == user) or (getattr(target, 'role', '').lower() not in enemy_roles)
-            if is_ally:
+            if not is_hostile:
                 actual_heal = apply_heal_and_cure(target, amount)
-                return {'is_hit': True, 'message': f"Pray succeeded! Restored {actual_heal} HP to {target.name}."}
+                return {'is_hit': True, 'damage': 0, 'message': f"Pray succeeded! Restored {actual_heal} HP to {target.name}."}
             target.take_damage(amount)
-            return {'is_hit': True, 'message': f"Pray succeeded! Dealt {amount} radiant damage to {target.name}."}
-        return {'is_hit': False, 'message': f"Pray failed! Rolled {pray_roll} vs DC 13."}
+            return {'is_hit': True, 'damage': amount, 'message': f"Pray succeeded! Dealt {amount} radiant damage to {target.name}."}
+        return {'is_hit': False, 'damage': 0, 'message': f"Pray failed! Rolled {pray_roll} vs DC 13."}
 
     # Unlocked Defensive / Healing Class Skills
     if ab_key == "sacred shield":
+        if _is_hostile_target(user, target, enemies):
+            return {'is_hit': False, 'refund_charge': True, 'message': "Sacred Shield cannot heal hostile enemies!"}
         heal = max(2, _roll("1d8")['total'] + user.stats.get(Stat.SOC, 0))
         actual = apply_heal_and_cure(target, heal, clear_debuffs=True)
         return {'is_hit': True, 'message': f"Sacred Shield restores {actual} HP to {target.name} and steadies their stance!"}
 
     if ab_key == "sanctuary heal":
+        if _is_hostile_target(user, target, enemies):
+            return {'is_hit': False, 'refund_charge': True, 'message': "Sanctuary Heal cannot heal hostile enemies!"}
         heal = max(4, _roll("2d8")['total'] + user.stats.get(Stat.MENT, 0))
         actual = apply_heal_and_cure(target, heal, clear_debuffs=True)
         return {'is_hit': True, 'message': f"Sanctuary Heal restores {actual} HP and cleanses debuffs!"}
 
     if ab_key == "hunter's mend":
+        if _is_hostile_target(user, target, enemies):
+            return {'is_hit': False, 'refund_charge': True, 'message': "Hunter's Mend cannot heal hostile enemies!"}
+        if target.hp >= target.max_hp:
+            return {'is_hit': False, 'refund_charge': True, 'message': f"{target.name} is already at full HP ({target.hp}/{target.max_hp})!"}
         heal = max(3, _roll("1d10")['total'] + user.stats.get(Stat.MENT, 0))
         actual = apply_heal_and_cure(target, heal)
         return {'is_hit': True, 'message': f"Hunter's Mend restores {actual} HP to {target.name}!"}

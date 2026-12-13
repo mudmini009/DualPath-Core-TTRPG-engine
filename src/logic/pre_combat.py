@@ -75,12 +75,13 @@ def classify_encounter_nature(enemies: list, node: Optional[dict] = None) -> Dic
     for e in (enemies or []):
         tokens.append(str(getattr(e, "name", "") or "").lower())
         tokens.append(str(getattr(e, "role", "") or "").lower())
-    blob = " ".join(tokens)
+    word_tokens = set(re.findall(r"[a-z]+", " ".join(tokens)))
+    phrase_blob = " ".join(tokens)
 
-    if any(kw in blob for kw in _UNDEAD_KEYWORDS):
+    if any(tok in word_tokens for tok in _UNDEAD_KEYWORDS) or "ash-warden" in phrase_blob or "ashen sentinel" in phrase_blob:
         nature = "undead"
         disp_label = "Mindless Undead" if not is_boss else "Undead Overlord"
-    elif any(kw in blob for kw in _BEAST_KEYWORDS):
+    elif any(tok in word_tokens for tok in _BEAST_KEYWORDS):
         nature = "beast"
         disp_label = "Territorial Beasts" if not is_boss else "Alpha Beast"
     else:
@@ -223,6 +224,42 @@ def resolve_pre_combat_roll(
     }
 
 
+def spend_action_costs(
+    player: Character,
+    consumed_item: Optional[str] = None,
+    consumed_gold: int = 0,
+    spend_gold: bool = True,
+    settings: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Shared pure-Python cost enforcer for Path B creative stunts and Pre-Combat approaches.
+    Consumes validated inventory items and/or gold without ever going negative.
+    """
+    spent_item = None
+    if consumed_item and getattr(player, "inventory", None):
+        from src.router.target_matching import _match_inventory_item
+
+        matched = _match_inventory_item(str(consumed_item), player.inventory, settings=settings)
+        if matched and matched in player.inventory:
+            player.inventory.remove(matched)
+            spent_item = matched
+
+    try:
+        req_gold = max(0, int(consumed_gold or 0))
+    except (ValueError, TypeError):
+        req_gold = 0
+    cur_gold = max(0, int(getattr(player, "gold", 0)))
+    if req_gold > cur_gold:
+        return {"affordable": False, "spent_item": spent_item, "spent_gold": 0, "required_gold": req_gold}
+
+    spent_gold = 0
+    if req_gold > 0 and spend_gold:
+        player.gold = cur_gold - req_gold
+        spent_gold = req_gold
+
+    return {"affordable": True, "spent_item": spent_item, "spent_gold": spent_gold, "required_gold": req_gold}
+
+
 def apply_pre_combat_outcome(
     outcome_mode: str,
     success: bool,
@@ -238,23 +275,23 @@ def apply_pre_combat_outcome(
     if mode not in _ALLOWED_OUTCOME_MODES:
         mode = "CHARGE"
 
-    spent_item = None
-    if consumed_item and mode != "CHARGE":
-        inv = getattr(player, "inventory", None) or []
-        from src.router.target_matching import _match_inventory_item
+    # Defense-in-depth: an unaffordable PARLEY bribe can NEVER clear a node
+    try:
+        req_gold = max(0, int(consumed_gold or 0))
+    except (ValueError, TypeError):
+        req_gold = 0
+    cur_gold = max(0, int(getattr(player, "gold", 0)))
+    if mode == "PARLEY" and success and req_gold > cur_gold:
+        success = False
 
-        matched = _match_inventory_item(str(consumed_item), inv)
-        if matched and matched in inv:
-            inv.remove(matched)
-            spent_item = matched
-
-    spent_gold = 0
-    if consumed_gold and success and mode == "PARLEY":
-        req = max(0, int(consumed_gold))
-        cur_gold = max(0, int(getattr(player, "gold", 0)))
-        if req <= cur_gold and req > 0:
-            player.gold = cur_gold - req
-            spent_gold = req
+    costs = spend_action_costs(
+        player,
+        consumed_item=consumed_item,
+        consumed_gold=consumed_gold,
+        spend_gold=(mode != "PARLEY" or success),
+    )
+    spent_item = costs["spent_item"]
+    spent_gold = costs["spent_gold"]
 
     if mode == "CHARGE":
         return {

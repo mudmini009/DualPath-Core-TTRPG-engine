@@ -176,14 +176,17 @@ def start_exploration_loop(
         resolved_node = QuestLoaderCls.get_node(quest_data, active_node_id) or {}
         if combat_res == "VICTORY":
             enemies = []
+            cleared_by = str(global_state.pop("last_combat_cleared_by", "") or "combat")
             QuestLoaderCls.mark_cleared(quest_data, active_node_id)
+            if resolved_node:
+                resolved_node["cleared_by"] = cleared_by
             data_manager.save_quest_state(quest_id, quest_data)
 
             world_lore = data_manager.load_lore()
             clues = QuestLoaderCls.get_discovered_lore(quest_data)
             print("   Narrating aftermath...", end="\r")
             cleared_narration = llm_service.narrate_node_cleared(
-                resolved_node, world_lore,
+                resolved_node, world_lore, cleared_by=cleared_by,
                 story_memory=story_memory, active_clues=clues, global_state=global_state,
             )
             clear_status_line()
@@ -568,7 +571,15 @@ def start_exploration_loop(
                 else:
                     max_r = int(quest_data.get("short_rests_max", 2))
                     rests_left = int(quest_data.get("short_rests_remaining", max_r))
-                    if rests_left <= 0:
+                    needs_rest = any(
+                        p.condition == Condition.UNCONSCIOUS
+                        or (p.condition != Condition.DEAD and (p.hp < p.max_hp or p.condition != Condition.NORMAL))
+                        or any(a.recharge_type == RechargeType.SHORT_REST and a.current_uses < a.max_uses for a in (getattr(p, "abilities", []) or []))
+                        for p in party
+                    )
+                    if not needs_rest:
+                        print("   💤 [SYSTEM] You are already at full strength — camp supply was NOT spent.")
+                    elif rests_left <= 0:
                         msg = f"🛑 [SYSTEM] No camp supplies left for this delve ({max_r}/{max_r} Short Rests used). Drink potions, use skills, or return to the Guild for a Long Rest."
                         print(f"   {msg}")
                         DataManagerCls.append_to_log(f"[SYSTEM] {msg}")
@@ -911,7 +922,8 @@ def start_exploration_loop(
                         print(f"{pref}{a_ln}")
                     print(f"   🎲 Roll: d20({roll_val}) + {check_stat}({modifier}) = {total}  vs  DC {modified_dc}")
 
-                    if total >= modified_dc:
+                    puzzle_ok = True if roll_val == 20 else (False if roll_val == 1 else total >= modified_dc)
+                    if puzzle_ok:
                         print("   ✅ SUCCESS! You overcome the obstacle!")
                         QuestLoaderCls.mark_cleared(quest_data, current_node.get("node_id", global_state["current_node_id"]))
                         data_manager.save_quest_state(quest_id, quest_data)

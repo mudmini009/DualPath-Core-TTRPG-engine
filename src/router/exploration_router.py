@@ -539,7 +539,7 @@ def get_rest_rejection_message(node: dict) -> Optional[str]:
 
     if event_type in ("combat", "boss") and not cleared:
         return "🛑 [SYSTEM] You cannot rest while enemies are in the room! Defeat them first."
-    if event_type == "puzzle":
+    if event_type == "puzzle" and not cleared:
         return "🛑 [SYSTEM] You can't rest here — the room feels dangerous. Find somewhere safer."
     return None  # REST is allowed
 

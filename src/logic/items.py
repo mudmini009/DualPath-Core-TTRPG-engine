@@ -10,6 +10,8 @@ def use_item(user: Character, item_name: str, effect_type: str, target: Characte
     """
     if effect_type in ("SMALL_HEAL", "HEAL"):
         recipient = target if (target is not None and target not in (enemies or [])) else user
+        if recipient.hp >= recipient.max_hp:
+            return {"success": False, "message": f"{recipient.name} is already at full HP ({recipient.hp}/{recipient.max_hp})!", "damage": 0}
         value = 10
         old_hp = recipient.hp
         recipient.hp = min(recipient.hp + value, recipient.max_hp)
@@ -21,6 +23,8 @@ def use_item(user: Character, item_name: str, effect_type: str, target: Characte
 
     elif effect_type == "BIG_HEAL":
         recipient = target if (target is not None and target not in (enemies or [])) else user
+        if recipient.hp >= recipient.max_hp:
+            return {"success": False, "message": f"{recipient.name} is already at full HP ({recipient.hp}/{recipient.max_hp})!", "damage": 0}
         value = 25
         old_hp = recipient.hp
         recipient.hp = min(recipient.hp + value, recipient.max_hp)
@@ -32,6 +36,8 @@ def use_item(user: Character, item_name: str, effect_type: str, target: Characte
 
     elif effect_type == "CURE":
         recipient = target if (target is not None and target not in (enemies or [])) else user
+        if recipient.condition == Condition.NORMAL:
+            return {"success": False, "message": f"{recipient.name} has no debuff to cure.", "damage": 0}
         if recipient.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]:
             old_cond = recipient.condition
             recipient.condition = Condition.NORMAL

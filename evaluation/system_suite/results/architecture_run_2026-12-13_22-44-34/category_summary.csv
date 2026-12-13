@@ -1,0 +1,25 @@
+Category,Count,A_route_%,P_ground_%,S_sync_%,C_narr_%,Avg_Latency_ms
+Abilities: Charge Guard,1,100%,100%,100%,100%,803
+Abilities: Combo,1,100%,100%,100%,100%,874
+Abilities: Condition Block,1,100%,100%,100%,100%,0
+Abilities: Lay on Hands,1,100%,100%,100%,100%,0
+Abilities: Pray,1,100%,100%,100%,100%,843
+Abilities: Second Wind,1,100%,100%,100%,100%,1
+Abilities: Smite,1,100%,100%,100%,100%,1
+Edge: Impossible,5,100%,100%,100%,100%,1835
+Edge: Rules,5,100%,100%,100%,100%,855
+Exploration: Guardrails,8,100%,100%,100%,100%,686
+Exploration: Hybrid Routing,12,100%,100%,100%,100%,696
+Flee: Contested,2,100%,100%,100%,100%,0
+Flee: No Enemies,1,100%,100%,100%,100%,0
+Path A: Items,5,100%,100%,100%,100%,537
+Path A: Melee,5,100%,100%,100%,100%,1
+Path A: Movement,5,100%,100%,100%,100%,163
+Path A: Ranged,5,100%,100%,100%,100%,1
+Path B: Creative,5,100%,100%,100%,100%,2930
+Path B: Improv,5,100%,100%,100%,100%,27582
+Path B: Social,5,100%,100%,100%,100%,2747
+Quest: Procedural Generation,10,100%,100%,100%,100%,297
+System: AI,2,100%,100%,100%,100%,0
+System: Memory,2,100%,100%,100%,100%,922
+System: State,1,100%,100%,100%,100%,0

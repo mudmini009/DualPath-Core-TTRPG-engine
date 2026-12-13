@@ -84,7 +84,7 @@ classDiagram
 ```
 
 - **`take_damage(amount)` (`lines 69–75`):** Clamps `hp >= 0`. Transitions `condition` to `UNCONSCIOUS` when `hp == 0` unless already `DEAD`.
-- **`get_health_status()` (`lines 101–111`):** Masks exact enemy HP for the HUD and Narrator (`Unscathed` `100%`, `Scratched` `>75%`, `Injured` `>50%`, `Wounded` `>25%`, `Critical` `>0%`, `Dead` `0%`).
+- **`get_health_status()` (`lines 115–129`):** Masks exact enemy HP for the HUD and Narrator (`Unscathed` `100%`, `Scratched` `>75%`, `Injured` `>50%`, `Wounded` `>25%`, `Critical` `>0%`, `Unconscious` when `0 HP` and `Condition.UNCONSCIOUS`, `Dead` when `max_hp <= 0` or `Condition.DEAD`).
 - **`GameState` ([game_state.py](../../src/models/game_state.py)):** Lightweight dataclass holding `players`, `enemies`, `turn_count`, and `logs` (live runtime loops manage `global_state` dicts + memory deques via `DataManager`).
 
 ---
@@ -125,15 +125,16 @@ Parses `1`-line LLM outputs from Routers, Arbiter, Character, Campaign, and Ques
 3. **Static World Bible + Scoped Quest Clues:** [world_lore.txt](../../data/active/world_lore.txt) remains clean as the base setting bible, while [QuestLoader.get_discovered_lore()](../../src/services/quest_loader.py) supplies room `lore_fragment` clues strictly from **visited nodes of the active quest** (avoiding cross-dungeon bloat and removing the old `world_lore[:500]` puzzle cliff).
 4. **Condition, Null-JSON & Progression Persistence:** `DataManager._create_char()` and `load_game()` safely coalesce `None` / null fields and restore `Condition`, `level`, `xp`, `gold`, `attack_bonus`, `spell_bonus`, `temp_buffs`, and `used_last_stand` cleanly (with safe defaults for legacy saves), and `load_game()` ensures `global_state["purchased_upgrades"]` and `global_state["campaign_arc"]` (`{arc_id, arc_name, current_stage, completed_stages, completed, npc_met}`) exist for legacy save migration. `_finalize_quest_victory()` deletes `quest_states[quest_id]` on completion, and `save_game(..., clear_quest_states=True)` resets stale `quest_states` on New Game.
 
-### Atomic Parity (`save_game` + `flush_log`)
+### Atomic Parity & Log Isolation (`save_game` + `flush_log`)
+- `DataManager.__init__(data_path)` derives `self.log_path` in the same directory as `data_path` (so test runs writing to temporary directories flush logs beside their temp save and never pollute [campaign_log.txt](../../data/active/campaign_log.txt)).
 - `DataManager.append_to_log()` and `append_phase_header()` buffer log lines in `DataManager._log_buffer`.
-- `save_game()`, `save_quest_state()`, and `delete_quest_state()` pre-serialize `json.dumps(data, indent=4)` in memory, then write via `DataManager._atomic_write_text()` (temp file in the same directory + `os.fsync` + `os.replace()`), so [campaign_active.json](../../data/active/campaign_active.json) is never left half-written. Malformed numeric fields in old saves are coerced safely on load. `save_game()` immediately calls `flush_log()` (also `os.fsync`-ed) to guarantee **100% atomic parity** with [campaign_log.txt](../../data/active/campaign_log.txt).
+- `save_game()`, `save_quest_state()`, and `delete_quest_state()` pre-serialize `json.dumps(data, indent=4)` in memory, then write via `DataManager._atomic_write_text()` (temp file in the same directory + `os.fsync` + `os.replace()`), so [campaign_active.json](../../data/active/campaign_active.json) is never left half-written. Malformed numeric fields in old saves are coerced safely on load. `save_game()` immediately calls `DataManager.flush_log(log_path=self.log_path)` (also `os.fsync`-ed) to guarantee **100% atomic parity** with the active campaign log.
 - **Backward Compatibility:** `load_game()` injects missing `global_state` keys (`current_phase`, `current_quest_id`, `current_node_id`, `campaign_arc`) for legacy saves.
 
 ### Template-vs-Instance Quest Separation ([quest_loader.py](../../src/services/quest_loader.py))
 - Master templates under [data/quests/](../../data/quests) are **read-only during exploration**.
 - Player progress (`visited`, `cleared`) lives strictly inside `campaign_active.json["quest_states"][quest_id]` via `save_quest_state()` / `load_quest_state()`.
-- Protected quests (`sample_dungeon`, `crypt_of_embers`, `hub`, `_fallback_template`) cannot be deleted by `QuestLoader.delete_quest()`; underscore files (`_fallback_template.json`, `hub`) are excluded from `list_available_quests()`.
+- Protected quests (`sample_dungeon`, `crypt_of_embers`, `hub`, `_fallback_template`) cannot be overwritten by `QuestLoader.save_generated_quest()` (which writes atomically and tags `_meta._generated = True`) or deleted by `QuestLoader.delete_quest()`; underscore files (`_fallback_template.json`, `hub`) are excluded from `list_available_quests()`.
 
 ---
 

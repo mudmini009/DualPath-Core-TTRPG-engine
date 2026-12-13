@@ -46,8 +46,29 @@ def _load_cinematic_setting() -> bool:
         return True
 
 
+_RESERVED_STARTING_TITLES = {"champion of the guild", "guild champion"}
+
+
+def _backup_active_campaign() -> None:
+    """Snapshots existing active save and campaign log before starting a New Campaign."""
+    import shutil
+    backup_dir = os.path.join("data", "active", "backup_latest")
+    files_to_copy = [(ACTIVE_FILE, "campaign_active.json"), (LOG_FILE, "campaign_log.txt"), (ACTIVE_LORE_FILE, "world_lore.txt")]
+    copied_any = False
+    for src_path, dst_name in files_to_copy:
+        if os.path.exists(src_path) and os.path.getsize(src_path) > 0:
+            if not copied_any:
+                os.makedirs(backup_dir, exist_ok=True)
+                copied_any = True
+            try:
+                shutil.copy2(src_path, os.path.join(backup_dir, dst_name))
+            except Exception:
+                pass
+
+
 def initialize_new_game(llm_service: LLMService) -> bool:
-    # ── STEP 0: CLEAN UP OLD GENERATED QUESTS ─────────────────
+    # ── STEP 0: CLEAN UP OLD GENERATED QUESTS & SNAPSHOT EXISTING SAVE ──
+    _backup_active_campaign()
     _KEEP_QUESTS = {"sample_dungeon.json", "crypt_of_embers.json", "hub.json", "_fallback_template.json"}
     quest_dir = "data/quests"
     if os.path.exists(quest_dir):
@@ -93,7 +114,8 @@ def initialize_new_game(llm_service: LLMService) -> bool:
 
     # ── STEP 3: BUILD PLAYER CHARACTER (Hybrid Merge) ─────────
     lore_str = narrative_profile.get("lore", base_stats.get("lore", ""))
-    title_str = narrative_profile.get("dynamic_title", "")
+    raw_title = str(narrative_profile.get("dynamic_title", "") or "").strip()
+    title_str = "" if raw_title.lower() in _RESERVED_STARTING_TITLES else raw_title
     stat_just_str = narrative_profile.get("stat_justification", "")
     trinkets = _parse_trinkets(narrative_profile.get("flavor_trinkets", "") if narrative_profile else "")
 
@@ -227,7 +249,8 @@ def initialize_new_game(llm_service: LLMService) -> bool:
             print(c("  ║ ", "gold") + c(ln, "white"))
     print(c("  ╚" + "═" * (outer_w - 3), "gold"))
     print()
-    input(f"  {c('[Press ENTER to step into the Adventurer\'s Guild]', 'emerald', 'bold')}")
+    enter_prompt = "[Press ENTER to step into the Adventurer's Guild]"
+    input(f"  {c(enter_prompt, 'emerald', 'bold')}")
     return True
 
 

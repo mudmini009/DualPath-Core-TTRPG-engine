@@ -59,7 +59,7 @@ def mock_scenario_state(scenario: Dict[str, Any]) -> tuple:
     player_a = Character(
         id="p1", name="PlayerA", role="Cleric",
         stats={Stat.PHYS: 5, Stat.SOC: 5, Stat.MENT: 5},
-        hp=20, max_hp=20, ac=15, zone=Zone.NEAR,
+        hp=10, max_hp=20, ac=15, zone=Zone.NEAR,
         inventory=["bomb", "healing potion", "ration", "bandage", "rope",
                     "glass bottle", "torch", "dagger", "cloak", "magic scroll"],
         abilities=abilities,
@@ -74,6 +74,23 @@ def mock_scenario_state(scenario: Dict[str, Any]) -> tuple:
     sid = scenario.get("id", "")
     party = [player_a]
     enemies = [enemy_a]
+
+    # Align enemy names with Path A target-matching scenarios
+    _scenario_enemy_map = {
+        "A-02": ("Bandit", "Monster"),
+        "A-03": ("Orc", "Monster"),
+        "A-04": ("Skeleton", "Undead"),
+        "A-05": ("Guard", "Guard"),
+        "A-08": ("Archer", "Monster"),
+        "A-09": ("Dark Boss", "Boss"),
+    }
+    if sid in _scenario_enemy_map:
+        enemy_a.name, enemy_a.role = _scenario_enemy_map[sid]
+
+    if sid == "A-13":
+        player_a.zone = Zone.FAR
+    if sid == "H-88":
+        player_a.zone = Zone.MID
 
     # Scenario-specific state mutations
     if sid == "C-42":
@@ -121,6 +138,10 @@ def mock_scenario_state(scenario: Dict[str, Any]) -> tuple:
     if "Lay on Hands" in cat or scenario.get("expected_ability") == "lay on hands":
         player_a.role = "Paladin"
         player_a.abilities = [Ability(name="Lay on Hands", recharge_type=RechargeType.SHORT_REST, max_uses=3, current_uses=3)]
+        party.append(Character(
+            id="p2", name="Ally", role="Fighter",
+            stats={Stat.PHYS: 2}, hp=8, max_hp=15, ac=14, zone=Zone.NEAR, inventory=[],
+        ))
 
     if "Smite" in cat or scenario.get("expected_ability") == "smite":
         player_a.role = "Paladin"
@@ -617,8 +638,23 @@ def run_single_scenario(scenario: Dict[str, Any]) -> dict:
              patch.object(RulesEngine, 'resolve_ability', side_effect=se_ability), \
              patch.object(RulesEngine, 'resolve_escape', side_effect=se_escape):
             try:
-                cmd = intent.get("command", "USE")
-                success, msg = execute_fixed_action(cmd, intent, player, enemies, lambda *x: None, settings=settings)
+                if intent.get("type") == "FIXED_COMBO":
+                    action_order = [str(a).upper() for a in intent.get("action_order", ["MOVE", "ATTACK"])]
+                    if "FLEE" in action_order and "MOVE" in action_order:
+                        action_order = ["FLEE"]
+                    success, msg = False, ""
+                    msgs = []
+                    for action in action_order:
+                        step_ok, step_msg = execute_fixed_action(action, intent, player, enemies, lambda *x: None, settings=settings)
+                        if step_msg:
+                            msgs.append(step_msg)
+                        success = step_ok
+                        if not step_ok:
+                            break
+                    msg = " ".join(msgs)
+                else:
+                    cmd = intent.get("command", "USE")
+                    success, msg = execute_fixed_action(cmd, intent, player, enemies, lambda *x: None, settings=settings)
             except Exception as e:
                 success, msg = False, str(e)
 

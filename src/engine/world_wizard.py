@@ -118,7 +118,8 @@ def _generate_custom_lore(llm_service: LLMService) -> str:
             edit_instructions = ""
             continue
         elif action == "3":
-            print(f"   {c('e.g. \"Make it more cyberpunk\" or \"Add Thai mythology\"', 'slate')}")
+            refine_example = 'e.g. "Make it more cyberpunk" or "Add Thai mythology"'
+            print(f"   {c(refine_example, 'slate')}")
             edit_instructions = input(f"\n   {c('Refinement >', 'amber', 'bold')} ").strip()
             continue
         elif action == "4":

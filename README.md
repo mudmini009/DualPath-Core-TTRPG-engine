@@ -59,8 +59,8 @@ Across our **90-scenario automated benchmark (360 metric evaluations)**, DUALPAT
 ## Core Architecture
 
 1. **Two-Path Orchestrator (`src/router/` & `src/logic/`):**
-   - **Path A (Symbolic Rules Engine):** Standard mechanics (`ATTACK`, `MOVE`, `USE_ITEM`, `REST`, zone tactical modifiers across `NEAR / MID / FAR`, `d20 + Stat` **Saving Throws** with half/full damage & condition evasion, and 1x/combat solo **Last Stand** death saves) execute deterministically in `RulesEngine` and `DiceRoller` with zero LLM arithmetic.
-   - **Path B (Creative LLM Arbitration):** Unscripted stunts and open-ended social/environmental actions are routed to `ArbiterAgent`, which returns strictly bounded Difficulty Classes (`DC`), target attributes (`PHYS / MENT / SOC`), and enum conditions before converging on Python validation.
+   - **Path A (Symbolic Rules Engine):** Deterministic Pass-1 parser (`local_intent.py`) handles unambiguous single actions (`ATTACK`, `CAST`, `ABILITY`, `MOVE`, `USE`, `FLEE`) at zero tokens before Pass-2 Gemini classification (`attach_combo_riders()` + `offline_combat_fallback()` resilience). Standard mechanics (`d20 + Stat` checks with Nat 20/1 rules, **Far-range Disadvantage** on both ranged weapons and spells, zone tactical modifiers across `NEAR / MID / FAR`, **Saving Throws**, and 1x/combat solo **Last Stand** death saves) execute deterministically in `RulesEngine` and `DiceRoller` with zero LLM arithmetic.
+   - **Path B (Creative LLM Arbitration):** Unscripted stunts and open-ended social/environmental actions are routed to `ArbiterAgent`, which returns strictly bounded Difficulty Classes (`DC 5–20`), target attributes (`PHYS / MENT / SOC`), clamped impact damage (`0–8` HP), and enum conditions (`RESTRAINED`, `PRONE`, `BLINDED`, `STUNNED`, `PACIFIED` with Parley-parity rewards) before Python deducts validated item/gold costs (`spend_action_costs()`).
 2. **Resolver-Mutator Decoupling & Guardrails:**
    - Pre-execution guardrails enforce `has_acted` and `has_moved` turn-economy locks (including misses and `FIXED_COMBO` `FLEE`), status blocks (`UNCONSCIOUS`, `STUNNED`, `DEAD`), strict `valid_enemy_ids` short-ID targeting (`e1`, `e2`), inventory grounding via `_match_inventory_item()`, uncleared puzzle forward-movement gates, solo **Guild Hub Rescue** (reviving defeated quest heroes back at the Guildhall for a bounded gold fee instead of harsh solo Game Over), and non-negative HP clamping (`HP_new = max(0, HP_current - Damage)`).
 3. **Task-Calibrated Runtime Sub-Agents & Session Initializers (`src/agents/`, `src/router/`):**
@@ -102,6 +102,8 @@ Evaluated across 8 orthogonal functional categories (`Cat A`–`Cat H`, 360 tota
 
 *\*Baseline $S_{\text{sync}}$ evaluated across 74 applicable gameplay scenarios (7/74); 16 internal unit-trigger tests are N/A for a standalone single prompt.*
 
+> **Latest Codebase Verification (`2026-12-13`, `gemini-2.5-flash-lite` + deterministic `comprehensive_runner.py` harness & `pytest`):** **184/184 `pytest` tests passing** (`0` failures), and **100.0% across all 90 evaluation scenarios (`360/360` checks: `100.0%` $A_{\text{route}}$, `100.0%` $P_{\text{ground}}$, `100.0%` $S_{\text{sync}}$, `100.0%` $C_{\text{narr}}$, `0` errors)** in [architecture_run_2026-12-13_22-44-34](./evaluation/system_suite/results/architecture_run_2026-12-13_22-44-34).
+
 ### Blind A/B Human Pilot Study (`N = 6`, `playtest/`)
 Conducted with 6 participants across **Casual**, **Tactician**, and **Veteran** personas (10–25 min blind sessions, 5-point Likert scale):
 
@@ -120,7 +122,7 @@ Conducted with 6 participants across **Casual**, **Tactician**, and **Veteran** 
 ## Quick Start
 
 ### Prerequisites
-- Python **3.10+**
+- Python **3.10+** (verified on **3.13.18**; codebase avoids PEP-701 f-string syntax incompatibilities for 3.10/3.11)
 - A Google Gemini API key (`GEMINI_API_KEY`)
 
 ### Installation & Run
@@ -214,10 +216,11 @@ DualPath-Core-TTRPG-engine/
 │   │   ├── game_state.py           # GameState dataclass container
 │   │   └── toon_converter.py       # Bidirectional TOON serialization / deserialization
 │   ├── router/
-│   │   ├── intent_router.py        # Combat Two-Pass intent classifier
+│   │   ├── intent_router.py        # Combat Two-Pass intent classifier & Pass-2 target enforcer
+│   │   ├── local_intent.py         # Deterministic Pass-1 combat parser, combo rider guard & offline fallback
 │   │   ├── intents.py              # Fixed Path-A executor & backward-compatible router facade
 │   │   ├── target_matching.py      # 5-tier enemy target resolution & difflib inventory matching
-│   │   ├── creative_handler.py     # Path-B creative stunt arbitration & guardrail execution
+│   │   ├── creative_handler.py     # Path-B creative stunt arbitration, gold/item cost & damage execution
 │   │   └── exploration_router.py   # Pass-1 Regex + Pass-2 LLM exploration router
 │   ├── services/
 │   │   ├── llm_service.py          # Backward-compatible facade over src/agents/*

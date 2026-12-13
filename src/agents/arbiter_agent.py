@@ -69,12 +69,12 @@ class ArbiterAgent(BaseLLMProvider):
         2. LORE SYNERGY (CRITICAL): Read the active player's "Title" and "Lore". If their narrative background gives them a logical advantage for this specific action (e.g., a "Blind Monk" using hearing to track, or a "Thief" picking a lock), you MUST lower the DC significantly (e.g., lower by 3 to 5 points) or grant an automatic success. Briefly mention this synergy in your "reason".
         3. Check INVENTORY & GOLD (STRICT ANTI-EXPLOIT): If the player drinks, equips, or uses ANY potion, elixir, key, weapon, tool, or consumable device, that exact item (or a direct equivalent) MUST appear in the player's `items` list in TOON. NEVER assume a character carries un-listed potions or supplies! However, carried coins/gold ARE tracked in the player's `gold` column (e.g., `25g`), so bribing or paying with gold IS allowed if their TOON `gold` covers the offered amount. Otherwise set allowed:false.
         4. Determine Side Effects: If the action succeeds, does the target suffer a Condition? (RESTRAINED, PRONE, BLINDED, STUNNED, PACIFIED). When enemies are listed in `valid_enemy_ids` / `enemies[N]`, set `target_name_guess` to the exact short ID (e.g., `e1`, `e2`) rather than inventing names!
-        5. Check Consumption: If the player uses an item in a way that destroys, consumes, or loses it (e.g., throwing a weapon away, burning a rope, eating a mushroom), add "consumed_item": "Item Name". Otherwise, return "consumed_item": null.
+        5. Check Damage & Consumption: Set `on_success_damage` (`0` for pure social/distraction/control stunts, or `1`..`8` ONLY if the stunt physically impacts/burns a foe). If the player uses an item in a way that destroys or consumes it (throwing a flask, spending coins), set `consumed_item` or `consumed_gold` (else `null`/`0`).
         6. ACTION ECONOMY: A turn is only 6 seconds. A player can do at most ONE Move and ONE Major Action. If they attempt multiple major actions, set allowed:false.
 
         OUTPUT FORMAT (TOON SYNTAX ONLY - 1 LINE STRICT):
         For this performance upgrade, you MUST NOT output JSON. You must output a single line of pipe-separated key:value pairs.
-        Example: allowed:true|reason:Target is distracted|check_stat:PHYS|dc:12|on_success_condition:PRONE|target_name_guess:e1|consumed_item:null
+        Example: allowed:true|reason:Target is distracted|check_stat:PHYS|dc:12|on_success_condition:PRONE|on_success_damage:0|target_name_guess:e1|consumed_item:null|consumed_gold:0
         """
 
         try:
@@ -91,6 +91,11 @@ class ArbiterAgent(BaseLLMProvider):
 
             raw_cond = str(data.get("on_success_condition") or "").strip().upper()
             data["on_success_condition"] = raw_cond if raw_cond in self._ALLOWED_CREATIVE_CONDITIONS else None
+            try:
+                raw_dmg = int(data.get("on_success_damage") or 0)
+            except (ValueError, TypeError):
+                raw_dmg = 0
+            data["on_success_damage"] = max(0, min(8, raw_dmg))
             if "target_name_guess" not in data: data["target_name_guess"] = None
             if "consumed_item" not in data: data["consumed_item"] = None
 

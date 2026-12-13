@@ -71,9 +71,8 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
                 target_zone = zones[current_idx + step]
                 print(f"   ⚠️ You can only move 1 zone per turn. Moving you to {target_zone.name} instead.")
             elif current_idx == target_idx:
-                print(f"   🏃 You are already in the {target_zone.name} zone.")
-                player.has_moved = True
-                return True, f"{player.name} is in the {target_zone.name} zone."
+                print(f"   🏃 You are already in the {target_zone.name} zone (Move NOT spent).")
+                return False, None
                 
             if player.condition == Condition.PRONE:
                 player.condition = Condition.NORMAL
@@ -185,7 +184,11 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
         active_enemies = [e for e in enemies if e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]]
         target_name = decision.get('target')
         tgt_low = str(target_name or "").lower().strip()
-        generic_self = {"self", "me", "myself", "player1", "player", player.name.lower(), player.id.lower()}
+        generic_self = {
+            "self", "me", "myself", "player1", "player", "p1", "p2",
+            "ally", "friend", "companion", "partner",
+            player.name.lower(), player.id.lower(),
+        }
         generic_enemy = {"", "none", "null", "enemy", "monster", "target", "closest"}
         target = None
         if ab_lower in _SELF_HEAL_ABILITIES:
@@ -339,7 +342,7 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
         # ── Resolve optional target character (self or enemy eN) ───
         self_aliases = {"self", "me", "myself", "player1", "player", player.name.lower(), player.id.lower()}
         use_target_char = None
-        if raw_target:
+        if raw_target and str(raw_target).strip().lower() != str(raw_item or "").strip().lower():
             rt_low = str(raw_target).strip().lower()
             if rt_low in self_aliases:
                 use_target_char = player
@@ -426,6 +429,14 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
                  log_msg = f"{player.name} interacted with '{found_item}'."
             
         return True, log_msg
+
+    elif action_type == 'FLEE':
+        result = RulesEngine.resolve_escape(player, enemies)
+        if not result.get("success", False):
+            if player.condition not in [Condition.STUNNED, Condition.UNCONSCIOUS, Condition.DEAD]:
+                player.has_acted = True
+            return False, result.get("message", f"{player.name} failed to flee.")
+        return True, f"{player.name} successfully fled from combat."
 
     else:
         print(f"   ⚙️ Processing {action_type}... (To be implemented)")
