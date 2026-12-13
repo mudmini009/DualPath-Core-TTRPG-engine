@@ -23,7 +23,7 @@ Linked Suites: [evaluation/](../../evaluation) &bull; [tests/](../../tests) &bul
 - **Models (`src/models/`):** [character.py](../../src/models/character.py) &bull; [game_state.py](../../src/models/game_state.py) &bull; [toon_converter.py](../../src/models/toon_converter.py)
 - **Router (`src/router/`):** [intent_router.py](../../src/router/intent_router.py) &bull; [local_intent.py](../../src/router/local_intent.py) &bull; [intents.py](../../src/router/intents.py) &bull; [target_matching.py](../../src/router/target_matching.py) &bull; [creative_handler.py](../../src/router/creative_handler.py) &bull; [exploration_router.py](../../src/router/exploration_router.py)
 - **Services (`src/services/`):** [llm_service.py](../../src/services/llm_service.py) &bull; [data_manager.py](../../src/services/data_manager.py) &bull; [quest_loader.py](../../src/services/quest_loader.py)
-- **UI (`src/ui/`):** [theme.py](../../src/ui/theme.py) &bull; [menu.py](../../src/ui/menu.py) &bull; [dashboard.py](../../src/ui/dashboard.py) &bull; [exploration_ui.py](../../src/ui/exploration_ui.py) &bull; [banners.py](../../src/ui/banners.py) &bull; [hub_ui.py](../../src/ui/hub_ui.py) &bull; [codex_ui.py](../../src/ui/codex_ui.py) &bull; [character_sheet.py](../../src/ui/character_sheet.py)
+- **UI (`src/ui/`):** [theme.py](../../src/ui/theme.py) &bull; [menu.py](../../src/ui/menu.py) &bull; [dashboard.py](../../src/ui/dashboard.py) &bull; [exploration_ui.py](../../src/ui/exploration_ui.py) &bull; [banners.py](../../src/ui/banners.py) &bull; [hub_ui.py](../../src/ui/hub_ui.py) &bull; [codex_ui.py](../../src/ui/codex_ui.py) &bull; [nl_choice.py](../../src/ui/nl_choice.py) &bull; [character_sheet.py](../../src/ui/character_sheet.py)
 
 ### Data Assets (`data/`)
 - **Active State:** [campaign_active.json](../../data/active/campaign_active.json) &bull; [campaign_log.txt](../../data/active/campaign_log.txt) &bull; [world_lore.txt](../../data/active/world_lore.txt)
@@ -58,7 +58,7 @@ Linked Suites: [evaluation/](../../evaluation) &bull; [tests/](../../tests) &bul
 
 ---
 
-## 3. Automated Test Suite (`tests/`, 188 `pytest` Cases)
+## 3. Automated Test Suite (`tests/`, 192 `pytest` Cases)
 
 Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 
@@ -78,6 +78,7 @@ Run inside `.venv`: `source .venv/bin/activate && pytest tests -q`
 | [test_flee.py](../../tests/test_flee.py) | Contested `Flee` roll & zone proximity bonuses |
 | [test_heroic_inspiration.py](../../tests/test_heroic_inspiration.py) | Heroic Inspiration fairness & edge-case regression suite: `is_hero_actor()` non-hero guard, prompt-gaming regex & `?` blocks, `DC >= 12` / synergy `DC >= 10` thresholds, `[y/N]` keep-higher Advantage rerolls & zero self-refund across `Creative`, `Pre-Combat`, `Puzzle`, `Attack`, `Spell` (`raw_rolls`), `Pray`, `Saving Throw`, `Last Stand` (`UNCONSCIOUS` Nat 20), `Chest` & `Trap Perception`, mid-combat resume cooldown, Hub Rescue / Quest Victory cooldown resets, `[INSPIRATION_WORTHY]` tag stripping, and strict worst-case `<= 76`-column UI panel widths |
 | [test_interactive_loops.py](../../tests/test_interactive_loops.py) | End-to-end Hub/Exploration/Combat loop execution (`journal`, `[1..N]` quick-exits, Fog-of-War `map`, `help`, save preview, ANSI/plain box alignment, puzzle gates, mid-combat `Continue`) + adversarial QA regression guards |
+| [test_nl_choice_and_ux.py](../../tests/test_nl_choice_and_ux.py) | Conversational natural-language menu selectors (`parse_yes_no`, `is_cancel_phrase`, `match_numbered_choice`), Quest Board matching & under-level warning loop, inline Quartermaster Shop buy/sell, Inspiration `[y/N]` phrases, and main/recap menu phrasing |
 | [test_pacified.py](../../tests/test_pacified.py) | `PACIFIED` condition handling in `EnemyAI` and victory loop |
 | [test_pre_combat.py](../../tests/test_pre_combat.py) | Pre-Combat Standoff: disposition/DC scaling, Scout/Rep perks, Pass-1 shortcuts, Stealth/Parley XP bypasses, Arbiter gold/item anti-exploit guardrails, Surprise Round initiative & `+5` Hit/`+3` Dmg lifecycle, `Pull Back`/`Continue` rewind, `hp_gained`, and Save Preview `quest_id` lookup |
 | [test_persistence.py](../../tests/test_persistence.py) | `DataManager` JSON save/load roundtrip and state migration |

@@ -5,6 +5,7 @@ import sys
 from src.services.llm_service import LLMService
 from src.ui.character_sheet import clear_screen as _default_clear_screen
 from src.ui.character_sheet import render_world_lore_preview as _default_render_lore
+from src.ui.nl_choice import match_numbered_choice, parse_yes_no
 from src.ui.theme import STANDARD_PANEL_WIDTH, c, pad_right, panel
 
 PREMADE_LORE_DIR = "data/premade/lore"
@@ -26,7 +27,13 @@ def _select_world_lore(llm_service: LLMService) -> str:
         ]
         print()
         print(panel("🌍 STEP 2/3 · WORLD — LORE SELECTION", mode_lines, width=STANDARD_PANEL_WIDTH, tone="violet"))
-        choice = input(f"  {c('Choice (1-2):', 'violet', 'bold')} ").strip()
+        world_modes = [
+            {"id": "1", "name": "Choose a Preset World", "aliases": ["preset", "premade", "existing", "handcrafted"]},
+            {"id": "2", "name": "Create a Custom World", "aliases": ["custom", "create", "build", "concept", "ai", "own"]},
+        ]
+        raw_wm = input(f"  {c('Preset realm or custom world? (1-2 or name) >', 'violet', 'bold')} ").strip()
+        m_wm = match_numbered_choice(raw_wm, world_modes, label_fn=lambda x: x["name"], extra_fn=lambda x: x["aliases"])
+        choice = world_modes[m_wm["index"]]["id"] if m_wm["status"] == "match" else ""
 
         if choice == "1":
             world_lore = _select_premade_lore()
@@ -64,13 +71,18 @@ def _select_premade_lore() -> str:
         world_lines.append(f"{c('[0]', 'slate')} Back")
         print()
         print(panel("🌍 STEP 2/3 · WORLD — PRESET WORLD", world_lines, width=STANDARD_PANEL_WIDTH, tone="violet"))
-        choice = input(f"  {c('Choose world (number):', 'violet')} ").strip()
-        if choice == "0":
+        world_opts = [
+            {"file": f, "name": os.path.basename(f).replace(".txt", "").replace("_", " ").title()}
+            for f in files
+        ]
+        choice = input(f"  {c('Which realm? (name, #1-' + str(len(files)) + ', or back) >', 'violet')} ").strip()
+        m_w = match_numbered_choice(choice, world_opts, label_fn=lambda x: x["name"])
+        if m_w["status"] == "cancel":
             return ""
-        if not (choice.isascii() and choice.isdigit()) or not (1 <= int(choice) <= len(files)):
+        if m_w["status"] != "match":
             continue
 
-        selected = files[int(choice) - 1]
+        selected = world_opts[m_w["index"]]["file"]
         with open(selected, "r", encoding="utf-8") as f:
             lore_text = f.read().strip()
 
@@ -78,8 +90,8 @@ def _select_premade_lore() -> str:
         print()
         print(f"   {c('[1]', 'emerald', 'bold')} Use this world")
         print(f"   {c('[2]', 'slate', 'bold')} Back to world list")
-        confirm = input(f"\n   {c('Choice:', 'violet')} ").strip()
-        if confirm == "1":
+        confirm = input(f"\n   {c('Step into this world? (yes / pick another) >', 'violet')} ").strip()
+        if parse_yes_no(confirm, default=False):
             return lore_text
 
 
@@ -110,7 +122,15 @@ def _generate_custom_lore(llm_service: LLMService) -> str:
         print(f"   {c('[2]', 'cyan', 'bold')} Reroll (same concept)")
         print(f"   {c('[3]', 'amber', 'bold')} Refine (add instructions)")
         print(f"   {c('[4]', 'slate', 'bold')} Cancel (choose preset)")
-        action = input(f"\n   {c('Choice:', 'violet')} ").strip()
+        cw_opts = [
+            {"id": "1", "name": "Accept this world", "aliases": ["accept", "yes", "ok", "use", "continue", "keep"]},
+            {"id": "2", "name": "Reroll", "aliases": ["reroll", "retry", "again", "regenerate"]},
+            {"id": "3", "name": "Refine", "aliases": ["refine", "edit", "adjust", "change", "tweak"]},
+            {"id": "4", "name": "Cancel", "aliases": ["cancel", "back", "preset", "quit"]},
+        ]
+        raw_cw = input(f"\n   {c('Next step (accept, reroll, refine, cancel, or 1-4) >', 'violet')} ").strip()
+        m_cw = match_numbered_choice(raw_cw, cw_opts, label_fn=lambda x: x["name"], extra_fn=lambda x: x["aliases"])
+        action = cw_opts[m_cw["index"]]["id"] if m_cw["status"] == "match" else ""
 
         if action == "1":
             return lore_text

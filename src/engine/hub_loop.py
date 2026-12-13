@@ -7,7 +7,6 @@ from src.engine.shared import (
     _finalize_quest_victory as _default_finalize_victory,
     _handle_hub_rescue as _default_hub_rescue,
     _handle_out_of_combat_use as _default_ooc_use,
-    _parse_ascii_int,
     _print_inventory_panel as _default_print_inv,
     _print_status_panel as _default_print_status,
 )
@@ -31,7 +30,128 @@ from src.services.data_manager import DataManager as _DefaultDataManager
 from src.services.llm_service import LLMService as _DefaultLLMService
 from src.services.quest_loader import QuestLoader as _DefaultQuestLoader
 from src.ui.exploration_ui import render_help, render_hub_dashboard, render_journal, render_merchant_shop
+from src.ui.nl_choice import is_cancel_phrase, match_numbered_choice, parse_yes_no
 from src.ui.theme import STANDARD_PANEL_WIDTH, c, clear_status_line, diff_badge, dm_speech, pad_right, panel, wrap_lines
+
+
+def _execute_merchant_sell(
+    chosen_sell: dict,
+    player: Character,
+    data_manager,
+    llm_service,
+    party: list,
+    enemies: list,
+    combat_memory,
+    story_memory,
+    global_state: dict,
+    world_lore: str,
+) -> bool:
+    DataManagerCls = resolve("DataManager", _DefaultDataManager)
+    s_res = sell_item(player, chosen_sell["name"])
+    if s_res["ok"]:
+        print(f"   {c('✅ ' + s_res['message'], 'emerald', 'bold')}  🪙 Purse: {s_res['gold_left']}g")
+        DataManagerCls.append_to_log(f"[MERCHANT] {s_res['message']}")
+        data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+        voice = llm_service.narrate_merchant_voice(
+            player, event_type="sell", item_name=chosen_sell["name"],
+            world_lore=world_lore, global_state=global_state,
+        )
+        dm_speech(voice, label="🪙 GUILD QUARTERMASTER")
+        return True
+    print(f"   {c('⚠️ ' + s_res['message'], 'amber')}")
+    return False
+
+
+def _execute_merchant_buy(
+    chosen_item: dict,
+    player: Character,
+    data_manager,
+    llm_service,
+    party: list,
+    enemies: list,
+    combat_memory,
+    story_memory,
+    global_state: dict,
+    world_lore: str,
+) -> bool:
+    DataManagerCls = resolve("DataManager", _DefaultDataManager)
+    b_res = buy_item(player, chosen_item["id"], global_state=global_state)
+    if b_res["ok"]:
+        for l_idx, p_ln in enumerate(wrap_lines(f"{b_res['message']}  🪙 Purse left: {b_res['gold_left']}g", width=66)):
+            pref = "   ✅ " if l_idx == 0 else "      "
+            print(f"{pref}{c(p_ln, 'emerald', 'bold')}")
+        DataManagerCls.append_to_log(f"[MERCHANT] {b_res['message']}")
+        data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
+        voice = llm_service.narrate_merchant_voice(
+            player, event_type="buy", item_name=chosen_item["name"],
+            world_lore=world_lore, global_state=global_state,
+        )
+        dm_speech(voice, label="🪙 GUILD QUARTERMASTER")
+        return True
+    tone = "crimson" if b_res.get("reason") == "insufficient_gold" else "amber"
+    print(f"   {c('⚠️ ' + b_res['message'], tone)}")
+    if b_res.get("reason") == "insufficient_gold":
+        voice = llm_service.narrate_merchant_voice(
+            player, event_type="cannot_afford", item_name=chosen_item["name"],
+            world_lore=world_lore, global_state=global_state,
+        )
+        dm_speech(voice, label="🪙 GUILD QUARTERMASTER")
+    return False
+
+
+def _run_merchant_sell_flow(
+    player: Character,
+    data_manager,
+    llm_service,
+    party: list,
+    enemies: list,
+    combat_memory,
+    story_memory,
+    global_state: dict,
+    world_lore: str,
+    inline_query: str = "",
+) -> bool:
+    """Runs natural or numbered loot selling; returns True if an item was sold (redraw needed)."""
+    sellables = list_sellable_items(player)
+    if not sellables:
+        print(f"   {c('🎒 You have no salvage or extra items to sell right now.', 'amber')}")
+        return False
+
+    q_clean = re.sub(
+        r"^(?:i\s+(?:want\s+to|wanna|would\s+like\s+to|'ll|will|can)?\s*)?sell\s*(?:my|the|a|an|some|this)?\s*",
+        "", inline_query.strip(), flags=re.IGNORECASE,
+    ).strip()
+    if q_clean and q_clean.lower() not in ("loot", "salvage", "items", "item", "stuff", "gear"):
+        direct = match_numbered_choice(q_clean, sellables, label_fn=lambda x: x["name"])
+        if direct["status"] == "match":
+            return _execute_merchant_sell(
+                sellables[direct["index"]], player, data_manager, llm_service,
+                party, enemies, combat_memory, story_memory, global_state, world_lore,
+            )
+
+    sell_lines = []
+    for idx, entry in enumerate(sellables, 1):
+        price_lbl = f"+{entry['price']}g"
+        sell_lines.append(
+            f"  {c(f'[{idx}]', 'cyan', 'bold')} {pad_right(entry['name'], 32)} {c(price_lbl, 'gold', 'bold')}"
+        )
+    sell_lines.extend(["---", f"  {c('[0]', 'slate', 'bold')} Cancel — nevermind"])
+    print("\n" + panel("🪙 SELL LOOT & SALVAGE", sell_lines, width=STANDARD_PANEL_WIDTH, tone="cyan"))
+    while True:
+        sel_in = input(f"   {c('Sell which item? (name, #1-N, or back) >', 'cyan', 'bold')} ").strip()
+        m_sell = match_numbered_choice(sel_in, sellables, label_fn=lambda x: x["name"])
+        if m_sell["status"] in ("cancel", "empty"):
+            return False
+        if m_sell["status"] == "match":
+            return _execute_merchant_sell(
+                sellables[m_sell["index"]], player, data_manager, llm_service,
+                party, enemies, combat_memory, story_memory, global_state, world_lore,
+            )
+        if m_sell["status"] == "ambiguous":
+            opts = ", ".join(f"[{i+1}] {sellables[i]['name']}" for i in m_sell["indices"])
+            print(f"   {c(f'🤔 Did you mean: {opts}?', 'amber')}")
+            continue
+        print(f"   {c('⚠️ Name an item to sell, enter its number, or say back.', 'amber')}")
 
 
 def _run_hub_merchant(
@@ -44,9 +164,9 @@ def _run_hub_merchant(
     story_memory,
     global_state: dict,
     world_lore: str,
+    raw_target: str = "",
 ) -> None:
     """Interactive Hub Quartermaster shop loop (pure Python prices/stock + LLM voice)."""
-    DataManagerCls = resolve("DataManager", _DefaultDataManager)
     print(f"   {c('🪙 Approaching the Guild Quartermaster...', 'slate')}", end="\r", flush=True)
     greeting = llm_service.narrate_merchant_voice(
         player, event_type="greeting", world_lore=world_lore, global_state=global_state
@@ -54,93 +174,61 @@ def _run_hub_merchant(
     clear_status_line()
     dm_speech(greeting, label="🪙 GUILD QUARTERMASTER")
 
+    pending_input = str(raw_target or "").strip()
     needs_redraw = True
     while True:
         catalog = get_catalog()
         if needs_redraw:
             render_merchant_shop(player, catalog, global_state=global_state)
-        raw = input(f"   {c('Shop ([1-N] Buy, S Sell, 0 Leave) >', 'gold', 'bold')} ").strip()
+
+        if pending_input:
+            raw = pending_input
+            pending_input = ""
+        else:
+            raw = input(f"   {c('What would you like? (item name, \"sell\", #1-N, or leave) >', 'gold', 'bold')} ").strip()
         low = raw.lower()
 
         if not raw:
             needs_redraw = False
             continue
-        if low in ("0", "back", "go back", "leave", "leave shop", "exit", "exit shop", "return", "step away", "quit", "q"):
+        if is_cancel_phrase(raw):
             farewell = llm_service.narrate_merchant_voice(
                 player, event_type="leave", world_lore=world_lore, global_state=global_state
             )
             dm_speech(farewell, label="🪙 GUILD QUARTERMASTER")
             break
 
-        if low in ("s", "sell"):
-            sellables = list_sellable_items(player)
-            if not sellables:
-                print(f"   {c('🎒 You have no salvage or extra items to sell right now.', 'amber')}")
-                needs_redraw = False
-                continue
-            sell_lines = []
-            for idx, entry in enumerate(sellables, 1):
-                price_lbl = f"+{entry['price']}g"
-                sell_lines.append(
-                    f"  {c(f'[{idx}]', 'cyan', 'bold')} {pad_right(entry['name'], 32)} {c(price_lbl, 'gold', 'bold')}"
-                )
-            sell_lines.extend(["---", f"  {c('[0]', 'slate', 'bold')} Cancel"])
-            print("\n" + panel("🪙 SELL LOOT & SALVAGE", sell_lines, width=STANDARD_PANEL_WIDTH, tone="cyan"))
-            sel_in = input(f"   {c('Sell item number (0 cancel) >', 'cyan', 'bold')} ").strip()
-            sel_num = _parse_ascii_int(sel_in)
-            if sel_num is None or sel_num == 0 or sel_num > len(sellables):
-                needs_redraw = False
-                continue
-            chosen_sell = sellables[sel_num - 1]
-            s_res = sell_item(player, chosen_sell["name"])
-            if s_res["ok"]:
-                print(f"   {c('✅ ' + s_res['message'], 'emerald', 'bold')}  🪙 Purse: {s_res['gold_left']}g")
-                DataManagerCls.append_to_log(f"[MERCHANT] {s_res['message']}")
-                data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
-                voice = llm_service.narrate_merchant_voice(
-                    player, event_type="sell", item_name=chosen_sell["name"],
-                    world_lore=world_lore, global_state=global_state,
-                )
-                dm_speech(voice, label="🪙 GUILD QUARTERMASTER")
-                needs_redraw = True
-            else:
-                print(f"   {c('⚠️ ' + s_res['message'], 'amber')}")
-                needs_redraw = False
+        if low in ("s", "sell") or re.match(r"^(?:i\s+(?:want\s+to|wanna|would\s+like\s+to|'ll|will|can)?\s*)?sell\b", low):
+            needs_redraw = _run_merchant_sell_flow(
+                player, data_manager, llm_service, party, enemies,
+                combat_memory, story_memory, global_state, world_lore,
+                inline_query="" if low in ("s", "sell") else raw,
+            )
             continue
 
-        idx = _parse_ascii_int(raw)
-        if idx is not None:
-            if not (1 <= idx <= len(catalog)):
-                print(f"   {c(f'⚠️ Enter 1-{len(catalog)}, S to sell, or 0 to leave.', 'amber')}")
-                needs_redraw = False
-                continue
-            chosen_item = catalog[idx - 1]
-            b_res = buy_item(player, chosen_item["id"], global_state=global_state)
-            if b_res["ok"]:
-                for l_idx, p_ln in enumerate(wrap_lines(f"{b_res['message']}  🪙 Purse left: {b_res['gold_left']}g", width=66)):
-                    pref = "   ✅ " if l_idx == 0 else "      "
-                    print(f"{pref}{c(p_ln, 'emerald', 'bold')}")
-                DataManagerCls.append_to_log(f"[MERCHANT] {b_res['message']}")
-                data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
-                voice = llm_service.narrate_merchant_voice(
-                    player, event_type="buy", item_name=chosen_item["name"],
-                    world_lore=world_lore, global_state=global_state,
-                )
-                dm_speech(voice, label="🪙 GUILD QUARTERMASTER")
-                needs_redraw = True
-            else:
-                tone = "crimson" if b_res.get("reason") == "insufficient_gold" else "amber"
-                print(f"   {c('⚠️ ' + b_res['message'], tone)}")
-                if b_res.get("reason") == "insufficient_gold":
-                    voice = llm_service.narrate_merchant_voice(
-                        player, event_type="cannot_afford", item_name=chosen_item["name"],
-                        world_lore=world_lore, global_state=global_state,
-                    )
-                    dm_speech(voice, label="🪙 GUILD QUARTERMASTER")
-                needs_redraw = False
+        m_buy = match_numbered_choice(
+            raw,
+            catalog,
+            label_fn=lambda x: x["name"],
+            extra_fn=lambda x: [x["id"].replace("_", " "), x.get("effect_summary", "")],
+        )
+        if m_buy["status"] == "match":
+            needs_redraw = _execute_merchant_buy(
+                catalog[m_buy["index"]], player, data_manager, llm_service,
+                party, enemies, combat_memory, story_memory, global_state, world_lore,
+            )
+            continue
+        if m_buy["status"] == "ambiguous":
+            opts = ", ".join(f"[{i+1}] {catalog[i]['name']}" for i in m_buy["indices"])
+            print(f"   {c(f'🤔 Did you mean: {opts}?', 'amber')}")
+            needs_redraw = False
+            continue
+        if m_buy["status"] == "out_of_range":
+            print(f"   {c(f'⚠️ Enter 1-{len(catalog)}, an item name, \"sell\", or \"leave\".', 'amber')}")
+            needs_redraw = False
             continue
 
-        print(f"   {c(f'⚠️ Enter 1-{len(catalog)} to buy, S to sell loot, or 0 to leave.', 'amber')}")
+        print(f"   {c(f'⚠️ Name an item to buy (1-{len(catalog)}), say \"sell\", or say \"leave\".', 'amber')}")
         needs_redraw = False
 
 
@@ -184,8 +272,8 @@ def _run_hub_npc_talk(
             ])
         roster_lines.extend(["---", f"  {c('[0]', 'slate', 'bold')} Step away"])
         print("\n" + panel("💬 GUILDHALL RESIDENTS", roster_lines, width=STANDARD_PANEL_WIDTH, tone="cyan"))
-        pick = input(f"   {c('Speak with ([1-3], name, or 0 leave) >', 'emerald', 'bold')} ").strip()
-        if not pick or pick.lower() in ("0", "back", "leave", "exit", "quit", "q"):
+        pick = input(f"   {c('Who would you like to speak with? (name, #1-3, or leave) >', 'emerald', 'bold')} ").strip()
+        if not pick or is_cancel_phrase(pick):
             return None
         npc = match_npc(pick)
         if npc is None:
@@ -555,6 +643,7 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                 _run_hub_merchant(
                     player, data_manager, llm_service, party, enemies,
                     combat_memory, story_memory, global_state, world_lore,
+                    raw_target=str(hub_intent.get("raw_target", "") or ""),
                 )
 
             elif hub_type == "QUEST_BOARD":
@@ -568,57 +657,122 @@ def start_hub_loop(data_path: str = "data/active/campaign_active.json") -> str:
                         "description": active_ch["description"],
                         "_is_campaign": True,
                         "_chapter": active_ch,
+                        "_difficulty": active_ch.get("difficulty", "normal"),
                     })
                 for q in available_quests:
                     if active_ch and q["id"] == active_ch["quest_id"]:
                         continue
-                    board_entries.append(q)
+                    q_meta = QuestLoaderCls.load_quest(q["id"]) or {}
+                    q_copy = dict(q)
+                    q_copy["_difficulty"] = q_meta.get("difficulty") or q_meta.get("_meta", {}).get("difficulty", "normal")
+                    board_entries.append(q_copy)
 
                 if not board_entries:
                     print("   📋 No quests available right now.")
                     continue
-                board_lines = []
-                for i, q in enumerate(board_entries, 1):
-                    if q.get("_is_campaign"):
-                        ch = q["_chapter"]
-                        diff = ch.get("difficulty", "normal")
-                        stage_num = int(ch.get("stage", 0)) + 1
-                        tag = f"👑 Campaign Ch.{stage_num}/3"
-                        tag_col = "violet"
-                    else:
-                        q_meta = QuestLoaderCls.load_quest(q["id"]) or {}
-                        diff = q_meta.get("difficulty") or q_meta.get("_meta", {}).get("difficulty", "normal")
-                        tag = "⭐ Pre-made" if q["id"] in QuestLoaderCls._PROTECTED_QUESTS else "✨ Generated"
-                        tag_col = "slate"
-                    _lvl_rec = {"easy": "Lv.1+", "normal": "Lv.2+", "hard": "Lv.4+", "deadly": "Lv.6+"}
-                    rec_lbl = _lvl_rec.get(str(diff or "normal").strip().lower(), "Lv.2+")
-                    b_xp, b_gold = calculate_quest_bounty(diff)
-                    board_lines.append(
-                        f"{c(f'[{i}]', 'cyan', 'bold')} {c(q['name'], 'white', 'bold')}  {diff_badge(diff)} {c(rec_lbl, 'slate')}"
-                    )
-                    board_lines.append(
-                        f"    {c(tag, tag_col)}  ·  {c(f'Bounty: +{b_xp} XP / +{b_gold}g', 'gold')}"
-                    )
-                    for d_line in wrap_lines(q.get("description", ""), width=66):
-                        board_lines.append(f"    {c(d_line, 'slate')}")
-                    if i < len(board_entries):
-                        board_lines.append("")
-                board_lines.extend(["---", f"{c('[0]', 'slate', 'bold')} Cancel & return to Guildhall"])
-                print("\n" + panel("📋 ADVENTURER'S GUILD QUEST BOARD", board_lines, width=STANDARD_PANEL_WIDTH, tone="gold"))
 
-                choice = input(f"\n   {c('Choose quest (number) >', 'emerald', 'bold')} ").strip()
-                choice_int = _parse_ascii_int(choice)
-                if choice_int is None:
-                    print("   ⚠️ Invalid quest selection — returning to the Guildhall.")
-                    continue
-                if choice_int == 0:
-                    continue
-                if choice_int > len(board_entries):
-                    print(f"   ⚠️ No quest #{choice_int} on the board (choose 1–{len(board_entries)} or 0).")
+                def _confirm_quest_level(q_entry: dict) -> bool:
+                    rec_lv = {"easy": 1, "normal": 2, "hard": 4, "deadly": 6}.get(
+                        str(q_entry.get("_difficulty", "normal")).strip().lower(), 2
+                    )
+                    hero_lv = int(getattr(player, "level", 1))
+                    if hero_lv >= rec_lv - 1:
+                        return True
+                    d_lbl = str(q_entry.get("_difficulty", "hard")).upper()
+                    q_name = q_entry["name"]
+                    try:
+                        ans = input(
+                            f"   {c(f'⚠️ Danger: {q_name} [{d_lbl}] recommends Lv.{rec_lv}+ (you are Lv.{hero_lv}). Embark anyway? (yes / pick another) >', 'amber', 'bold')} "
+                        ).strip()
+                    except (EOFError, StopIteration):
+                        return False
+                    return bool(parse_yes_no(ans, default=False))
+
+                direct_q = str(hub_intent.get("raw_target", "") or "").strip()
+                chosen_quest = None
+                if direct_q and direct_q.lower() not in ("board", "boards", "list", "quests", "jobs", "bounties", "available", "work", "contracts", "around"):
+                    direct_match = match_numbered_choice(
+                        direct_q,
+                        board_entries,
+                        label_fn=lambda q: q["name"],
+                        extra_fn=lambda q: ([q["id"].replace("_", " "), "campaign"] if q.get("_is_campaign") else [q["id"].replace("_", " ")]),
+                    )
+                    if direct_match["status"] == "match":
+                        cand = board_entries[direct_match["index"]]
+                        print(f"\n   📋 {c('Matched contract:', 'cyan')} {c(cand['name'], 'white', 'bold')}")
+                        if _confirm_quest_level(cand):
+                            chosen_quest = cand
+
+                if chosen_quest is None:
+                    board_lines = []
+                    for i, q in enumerate(board_entries, 1):
+                        if q.get("_is_campaign"):
+                            ch = q["_chapter"]
+                            diff = ch.get("difficulty", "normal")
+                            stage_num = int(ch.get("stage", 0)) + 1
+                            tag = f"👑 Campaign Ch.{stage_num}/3"
+                            tag_col = "violet"
+                        else:
+                            diff = q.get("_difficulty", "normal")
+                            tag = "⭐ Pre-made" if q["id"] in QuestLoaderCls._PROTECTED_QUESTS else "✨ Generated"
+                            tag_col = "slate"
+                        _lvl_rec = {"easy": "Lv.1+", "normal": "Lv.2+", "hard": "Lv.4+", "deadly": "Lv.6+"}
+                        rec_lbl = _lvl_rec.get(str(diff or "normal").strip().lower(), "Lv.2+")
+                        b_xp, b_gold = calculate_quest_bounty(diff)
+                        board_lines.append(
+                            f"{c(f'[{i}]', 'cyan', 'bold')} {c(q['name'], 'white', 'bold')}  {diff_badge(diff)} {c(rec_lbl, 'slate')}"
+                        )
+                        board_lines.append(
+                            f"    {c(tag, tag_col)}  ·  {c(f'Bounty: +{b_xp} XP / +{b_gold}g', 'gold')}"
+                        )
+                        for d_line in wrap_lines(q.get("description", ""), width=66):
+                            board_lines.append(f"    {c(d_line, 'slate')}")
+                        if i < len(board_entries):
+                            board_lines.append("")
+                    board_lines.extend([
+                        "---",
+                        f"{c('[0]', 'slate', 'bold')} Return to Guildhall  {c('·  Type a quest name, #1-' + str(len(board_entries)) + ', or \"back\"', 'cyan')}",
+                    ])
+                    print("\n" + panel("📋 ADVENTURER'S GUILD QUEST BOARD", board_lines, width=STANDARD_PANEL_WIDTH, tone="gold"))
+
+                    while True:
+                        try:
+                            choice = input(f"\n   {c('Which contract will you take? (quest name, #1-' + str(len(board_entries)) + ', or back) >', 'emerald', 'bold')} ").strip()
+                        except (EOFError, StopIteration):
+                            chosen_quest = None
+                            break
+                        m_q = match_numbered_choice(
+                            choice,
+                            board_entries,
+                            label_fn=lambda q: q["name"],
+                            extra_fn=lambda q: ([q["id"].replace("_", " "), "campaign"] if q.get("_is_campaign") else [q["id"].replace("_", " ")]),
+                        )
+                        if m_q["status"] == "cancel":
+                            chosen_quest = None
+                            break
+                        if m_q["status"] == "empty":
+                            print(f"   {c('⚠️ Name a quest contract, pick #1–' + str(len(board_entries)) + ', or say back.', 'amber')}")
+                            continue
+                        if m_q["status"] == "out_of_range":
+                            print(f"   {c('⚠️ No quest #' + str(m_q['number']) + ' on the board (choose 1–' + str(len(board_entries)) + ' or say back).', 'amber')}")
+                            continue
+                        if m_q["status"] == "ambiguous":
+                            opts = ", ".join(f"[{idx+1}] {board_entries[idx]['name']}" for idx in m_q["indices"])
+                            print(f"   {c(f'🤔 Several contracts match that — did you mean {opts}?', 'amber')}")
+                            continue
+                        if m_q["status"] != "match":
+                            print(f"   {c('⚠️ Didn’t recognize that contract — type part of its name, #1–' + str(len(board_entries)) + ', or say back.', 'amber')}")
+                            continue
+                        cand = board_entries[m_q["index"]]
+                        if _confirm_quest_level(cand):
+                            chosen_quest = cand
+                            break
+
+                if chosen_quest is None:
                     continue
 
                 launch_res = _launch_quest_from_hub(
-                    board_entries[choice_int - 1], data_manager, llm_service, settings,
+                    chosen_quest, data_manager, llm_service, settings,
                     party, enemies, combat_memory, story_memory, global_state, world_lore,
                 )
                 if launch_res == "EXIT":

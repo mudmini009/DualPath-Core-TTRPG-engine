@@ -9,6 +9,7 @@ from typing import Any, Callable, Dict, Optional
 from src.engine._runtime import get_inspiration_prompter
 from src.logic.dice_roller import roll
 from src.models.character import Character, Condition
+from src.ui.nl_choice import parse_yes_no
 
 MIN_SEMANTIC_INSPIRATION_DC = 12
 MIN_HUB_RP_CHARS = 20
@@ -153,10 +154,10 @@ def prompt_inspiration_cli(label: str, ctx: Dict[str, Any]) -> bool:
     short_lbl = (str(label or "Check")[:28] + "…") if len(str(label or "Check")) > 29 else str(label or "Check")
     print(f"   ✦ Failed {short_lbl}: d20({raw})->{total} {target_str}{fumble_note}")
     try:
-        ans = input("   ✨ Spend ✦ Inspiration to reroll (keep higher)? [y/N]: ").strip().lower()
+        ans = input("   ✨ Call on ✦ Inspiration to reroll? (yes / keep it) > ").strip()
     except (EOFError, StopIteration):
         return False
-    return ans in ("y", "yes", "1", "spend", "use")
+    return bool(parse_yes_no(ans, default=False))
 
 
 def resolve_d20_with_inspiration(

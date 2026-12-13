@@ -30,6 +30,7 @@ from src.ui.character_sheet import (
     render_world_lore_preview,
 )
 from src.ui.menu import main_menu, recap_menu
+from src.ui.nl_choice import match_numbered_choice
 from src.ui.theme import STANDARD_PANEL_WIDTH, c, dm_speech, pad_right, panel, visible_len, wrap_lines
 
 ACTIVE_FILE = "data/active/campaign_active.json"
@@ -88,9 +89,18 @@ def initialize_new_game(llm_service: LLMService) -> bool:
         ]
         print()
         print(panel("💠 STEP 1/3 · HERO — CREATION MODE", cc_lines, width=STANDARD_PANEL_WIDTH, tone="gold"))
+        cc_mode_opts = [
+            {"id": "1", "name": "Premade Class", "aliases": ["premade", "preset", "fast", "standard", "existing"]},
+            {"id": "2", "name": "Custom Character", "aliases": ["custom", "describe", "bio", "create", "own", "ai"]},
+        ]
         char_choice = ""
         while char_choice not in ["1", "2"]:
-            char_choice = input(f"  {c('Choice (1-2):', 'gold', 'bold')} ").strip()
+            raw_cc = input(f"  {c('Premade class or custom bio? (1-2 or name) >', 'gold', 'bold')} ").strip()
+            m_cc = match_numbered_choice(raw_cc, cc_mode_opts, label_fn=lambda x: x["name"], extra_fn=lambda x: x["aliases"])
+            if m_cc["status"] == "match":
+                char_choice = cc_mode_opts[m_cc["index"]]["id"]
+            else:
+                print(f"  {c('⚠️ Say premade (1) or custom (2).', 'amber')}")
 
         narrative_profile = {}
         is_custom = char_choice == "2"

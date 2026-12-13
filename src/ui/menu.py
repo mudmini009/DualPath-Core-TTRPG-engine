@@ -1,6 +1,7 @@
 import os
 import json
 import glob
+from src.ui.nl_choice import match_numbered_choice, parse_yes_no
 from src.ui.theme import STANDARD_PANEL_WIDTH, c, panel, clear_screen as _clear_screen
 
 
@@ -77,19 +78,28 @@ def main_menu() -> str:
     print()
     print(panel("🏰 MAIN MENU", lines, width=STANDARD_PANEL_WIDTH, tone="gold"))
 
+    menu_opts = [
+        {"id": "new", "name": "Start New Campaign", "aliases": ["new", "new game", "new campaign", "start over", "fresh"]},
+        {"id": "continue", "name": "Continue Campaign", "aliases": ["continue", "resume", "load", "keep playing"]},
+        {"id": "quick_battle", "name": "Quick Battle Arena", "aliases": ["quick", "quick battle", "arena", "skirmish", "fight", "battle"]},
+        {"id": "exit", "name": "Exit", "aliases": ["exit", "quit", "leave", "bye"]},
+    ]
     while True:
-        choice = input(f"  {c('Select an option (1-4):', 'gold')} ").strip()
-        if choice == '1':
-            if has_save:
-                confirm = input(f"  {c('Overwrite current save? (Backup kept) [y/N]:', 'amber')} ").strip().lower()
-                if confirm not in ("y", "yes"):
-                    print(f"  {c('↩️  Kept existing save. Choose 2 to Continue, or 1 then y.', 'slate')}")
+        choice = input(f"  {c('Choose your path (1-4 or name) >', 'gold')} ").strip()
+        m = match_numbered_choice(
+            choice, menu_opts,
+            label_fn=lambda x: x["name"],
+            extra_fn=lambda x: x["aliases"],
+        )
+        if m["status"] == "match":
+            picked = menu_opts[m["index"]]["id"]
+            if picked == "new" and has_save:
+                confirm = input(f"  {c('Start fresh & overwrite your current save? (Backup kept — yes / back) >', 'amber')} ").strip()
+                if not parse_yes_no(confirm, default=False):
+                    print(f"  {c('↩️  Kept existing save. Say Continue or 2 to resume.', 'slate')}")
                     continue
-            return 'new'
-        if choice == '2': return 'continue'
-        if choice == '3': return 'quick_battle'
-        if choice == '4': return 'exit'
-        print(f"  {c('⚠️ Invalid choice. Enter 1, 2, 3, or 4.', 'amber')}")
+            return picked
+        print(f"  {c('⚠️ Choose Start New, Continue, Quick Battle, or Exit (1–4).', 'amber')}")
     return 'exit'
 
 
@@ -104,10 +114,11 @@ def recap_menu() -> bool:
     print(panel("📜 CONTINUE JOURNEY", lines, width=STANDARD_PANEL_WIDTH, tone="cyan"))
 
     while True:
-        choice = input(f"  {c('Generate Recap? (Y/N):', 'cyan')} ").strip().lower()
-        if choice in ['y', 'yes', '1']: return True
-        if choice in ['n', 'no', '0']: return False
-        print(f"  {c('⚠️ Please enter Y or N.', 'amber')}")
+        choice = input(f"  {c('Hear a DM recap of your tale so far? (yes / skip) >', 'cyan')} ").strip()
+        parsed = parse_yes_no(choice, default=False)
+        if parsed is not None:
+            return parsed
+        print(f"  {c('⚠️ Say yes to hear the recap, or skip/no to jump straight in.', 'amber')}")
     return False
 
 def character_creation_menu() -> tuple[str, str]:
@@ -116,16 +127,18 @@ def character_creation_menu() -> tuple[str, str]:
     print(f"  {c('[2]', 'violet', 'bold')} Write Custom Biography (AI Extracts Stats)")
     print(c("  " + "─" * 50, "gold"))
     
+    cc_opts = [
+        {"id": "premade", "name": "Select Pre-Made Class", "aliases": ["premade", "pre-made", "preset", "fast", "pick"]},
+        {"id": "custom", "name": "Write Custom Biography", "aliases": ["custom", "bio", "write", "describe", "ai"]},
+    ]
     char_type = ""
     while True:
-        choice = input(f"  {c('Select an option (1-2):', 'gold')} ").strip()
-        if choice == '1':
-            char_type = 'premade'
+        choice = input(f"  {c('Premade class or custom bio? (1-2 or name) >', 'gold')} ").strip()
+        m = match_numbered_choice(choice, cc_opts, label_fn=lambda x: x["name"], extra_fn=lambda x: x["aliases"])
+        if m["status"] == "match":
+            char_type = cc_opts[m["index"]]["id"]
             break
-        if choice == '2':
-            char_type = 'custom'
-            break
-        print(f"  {c('⚠️ Invalid choice. Try again.', 'amber')}")
+        print(f"  {c('⚠️ Say premade (1) or custom (2).', 'amber')}")
         
     if char_type == 'premade':
         print(f"\n  {c('Available Pre-Made Templates:', 'cyan', 'bold')}")

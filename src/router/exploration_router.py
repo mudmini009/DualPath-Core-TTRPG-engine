@@ -145,10 +145,18 @@ def classify_exploration_intent(user_input: str) -> dict:
         return {"type": "REST", "raw_target": ""}
 
     if _QUEST_BOARD_KEYWORDS.search(text):
-        return {"type": "QUEST_BOARD", "raw_target": ""}
+        q_match = _QUEST_BOARD_KEYWORDS.search(text)
+        rem = text[q_match.end():].strip()
+        rem = re.sub(r"^(?:named|called|titled|about|for|:)\s+", "", rem, flags=re.IGNORECASE).strip()
+        if rem.lower() in {"", "board", "boards", "list", "menu", "available", "all"}:
+            rem = ""
+        return {"type": "QUEST_BOARD", "raw_target": rem}
 
     if _MERCHANT_KEYWORDS.search(text):
-        return {"type": "MERCHANT", "raw_target": ""}
+        m_kw = _MERCHANT_KEYWORDS.search(text)
+        m_word = m_kw.group(1).lower()
+        m_target = text.strip() if m_word in ("buy", "sell", "trade") else ""
+        return {"type": "MERCHANT", "raw_target": m_target}
 
     if _USE_KEYWORDS.search(text):
         use_match = _USE_KEYWORDS.search(text)
@@ -262,7 +270,7 @@ RULES:
 3. For USE: put the requested item name in `target` (e.g. `type:USE|target:Healing Potion`).
 4. For INTERACT: if `objects:` lists a trap, chest, or shrine and the player tries to disarm/disable a trap (`target:disarm`), pick/open a chest (`target:pick <object name>`), smash/force/pry a chest (`target:force <object name>`), or pray/activate a shrine (`target:pray <object name>`), preserve any named chest/shrine in `target` (e.g. `type:INTERACT|target:pick Smuggler's Lockbox`, `type:INTERACT|target:pray Shrine of Renewal`, or `type:INTERACT|target:pick` when unnamed).
 5. CRITICAL PUZZLE RULE: If an ACTIVE PUZZLE OBSTACLE is listed and the player describes overcoming THAT obstacle (not a separate chest/trap/shrine in `objects:`, not `back`, not `USE`), classify as PUZZLE_ATTEMPT (or LOOK if just observing), NEVER as MOVE!
-6. When the current room `type` is `hub` and the player asks about jobs, bounties, missions, or quests, classify as QUEST_BOARD; when they want to talk to Varek, Bram, Lyra, or NPCs, classify as TALK with target set to the NPC name (or empty).
+6. When the current room `type` is `hub` and the player asks about jobs, bounties, missions, or quests, classify as QUEST_BOARD (put any specific quest name in `target` e.g. `type:QUEST_BOARD|target:Whispers of the Sunken Star`, or empty `target:` just to browse the board); when they ask to buy/sell a specific item or trade at the Quartermaster, classify as MERCHANT (preserving the buy/sell request in `target` if specific); when they want to talk to Varek, Bram, Lyra, or NPCs, classify as TALK with target set to the NPC name (or empty).
 
 OUTPUT FORMAT (STRICT — 1 line, pipe-separated TOON, NO markdown):
   type:MOVE|target:Whispering Cotton Fields

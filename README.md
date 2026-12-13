@@ -236,6 +236,7 @@ DualPath-Core-TTRPG-engine/
 │       ├── banners.py              # Level-up, Last Stand, Rescue, Trap, Object, Pre-Combat & Arc banners
 │       ├── hub_ui.py               # Guildhall Hub & Quartermaster Shop terminal panels
 │       ├── codex_ui.py             # Journal codex & context-aware Help panels
+│       ├── nl_choice.py            # Natural-language menu, Quest/Shop & yes/no phrase parser
 │       └── character_sheet.py      # Framed Character Sheet & World Lore terminal renderers
 │
 ├── data/

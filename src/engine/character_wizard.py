@@ -12,6 +12,7 @@ from src.engine.archetypes import (
 from src.services.llm_service import LLMService
 from src.ui.character_sheet import clear_screen as _default_clear_screen
 from src.ui.character_sheet import render_character_sheet as _default_render_sheet
+from src.ui.nl_choice import match_numbered_choice, parse_yes_no
 from src.ui.theme import STANDARD_PANEL_WIDTH, c, pad_right, panel
 
 
@@ -47,13 +48,18 @@ def _select_premade_character() -> tuple:
         print()
         print(panel("💠 STEP 1/3 · HERO — CHOOSE CLASS", class_lines, width=STANDARD_PANEL_WIDTH, tone="gold"))
 
-        choice = input(f"  {c('Choose a class (number):', 'gold')} ").strip()
-        if choice == "0":
+        class_opts = [
+            {"file": f, "name": os.path.basename(f).replace(".json", "").capitalize()}
+            for f in files
+        ]
+        choice = input(f"  {c('Which class calls to you? (name, #1-' + str(len(files)) + ', or back) >', 'gold')} ").strip()
+        m_cls = match_numbered_choice(choice, class_opts, label_fn=lambda x: x["name"])
+        if m_cls["status"] == "cancel":
             return None, "fighter"
-        if not (choice.isascii() and choice.isdigit()) or not (1 <= int(choice) <= len(files)):
+        if m_cls["status"] != "match":
             continue
 
-        selected_file = files[int(choice) - 1]
+        selected_file = class_opts[m_cls["index"]]["file"]
         archetype = os.path.basename(selected_file).replace(".json", "")
 
         with open(selected_file, "r", encoding="utf-8") as f:
@@ -70,8 +76,8 @@ def _select_premade_character() -> tuple:
         print(f"   {c('[1]', 'emerald', 'bold')} Play as this class")
         print(f"   {c('[2]', 'slate', 'bold')} Back to class list")
         print()
-        confirm = input(f"   {c('Choice:', 'gold')} ").strip()
-        if confirm == "1":
+        confirm = input(f"   {c('Take this hero into the realm? (yes / pick another) >', 'gold')} ").strip()
+        if parse_yes_no(confirm, default=False):
             return base_stats, archetype
 
 
@@ -127,7 +133,16 @@ def _generate_custom_character(llm_service: LLMService) -> tuple:
             print(f"   {c('[4]', 'amber', 'bold')} Edit Instructions")
             print(f"   {c('[5]', 'slate', 'bold')} Cancel (choose premade)")
             print()
-            action = input(f"   {c('Choice:', 'gold')} ").strip()
+            custom_opts = [
+                {"id": "1", "name": "Accept & Continue", "aliases": ["accept", "continue", "yes", "ok", "play", "keep"]},
+                {"id": "2", "name": "Rename Hero", "aliases": ["rename", "name", "change name"]},
+                {"id": "3", "name": "Reroll Narrative", "aliases": ["reroll", "retry", "again", "regenerate"]},
+                {"id": "4", "name": "Edit Instructions", "aliases": ["edit", "refine", "adjust", "modify", "tweak"]},
+                {"id": "5", "name": "Cancel", "aliases": ["cancel", "back", "premade", "quit"]},
+            ]
+            raw_act = input(f"   {c('Next step (accept, rename, reroll, edit, cancel, or 1-5) >', 'gold')} ").strip()
+            m_act = match_numbered_choice(raw_act, custom_opts, label_fn=lambda x: x["name"], extra_fn=lambda x: x["aliases"])
+            action = custom_opts[m_act["index"]]["id"] if m_act["status"] == "match" else ""
 
             if action == "1":
                 base_stats = _load_archetype_math(archetype).copy()
