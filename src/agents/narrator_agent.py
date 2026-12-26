@@ -97,6 +97,7 @@ class NarratorAgent(BaseLLMProvider):
         2. Describe the physical action dynamically.
         3. Do NOT invent new mechanical outcomes or numbers.
         4. Focus on flavor and tension. NEVER write internal IDs like e1, e2, p1, or player1 — always use natural creature/hero names.
+        5. TELEGRAPH SAFETY: If the log contains `[TELEGRAPH]`, describe ONLY the ominous wind-up and energy gathering — NEVER describe the attack landing or dealing damage yet! If the log contains `[DODGED TELEGRAPH]`, describe the hero slipping clear while the blast smashes empty stone.
         CRITICAL: Do NOT use numbers. Instead, use the Health Status (e.g. "Values is Bloodied", "Grok is Critical") to describe their physical state.
         Focus on the visual impact, sound, and pain.
         """
@@ -105,8 +106,12 @@ class NarratorAgent(BaseLLMProvider):
         try:
             response = self.narrator_model.generate_content(full_prompt)
             return response.text.strip()
-        except Exception as e:
-            return f"Narrator Error: {str(e)}"
+        except Exception:
+            if "[TELEGRAPH]" in str(action_log or ""):
+                return "Ominous power surges across the chamber as the foe locks in a devastating strike — act fast!"
+            if "[DODGED TELEGRAPH]" in str(action_log or ""):
+                return "You slip clear at the last heartbeat as the unleashed fury shatters empty stone behind you."
+            return "Steel and shadow clash sharply across the chamber."
 
     def summarize_combat(self, combat_memory: Deque[str]) -> str:
         """

@@ -80,7 +80,14 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
         lines.append(f"{prefix}{b_ln}")
     lines.append("---")
 
-    # Visual 3-zone strip
+    # Visual 3-zone strip (marks any active Boss Telegraph danger zone directly!)
+    danger_zones = {
+        str(e.telegraph.get("target_zone", "")).upper()
+        for e in enemies
+        if isinstance(getattr(e, "telegraph", None), dict)
+        and e.telegraph.get("move_name")
+        and e.condition not in (Condition.DEAD, Condition.UNCONSCIOUS, Condition.PACIFIED)
+    }
     lines.append(c("🔱 ZONES (NEAR = Front · MID = Center · FAR = Rear · 1 step/MOVE):", "gold", "bold"))
     for z in (Zone.NEAR, Zone.MID, Zone.FAR):
         allies_here = [p.name[:11] + "…" if len(p.name) > 12 else p.name for p in party if p.zone == z and p.condition != Condition.DEAD]
@@ -89,14 +96,15 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
             for e in enemies
             if e.zone == z and e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS]
         ]
+        z_pref = pad_right(c("⚠", "crimson", "bold"), 3) if z.name in danger_zones else "   "
         ally_txt = c(f"★ {', '.join(allies_here)}", "emerald", "bold") if allies_here else c("·", "slate")
         if not foes_here:
-            lines.append(f"   {pad_right(zone_badge(z.name), 7)} Hero: {pad_right(ally_txt, 16)} |  Foes: {c('·', 'slate')}")
+            lines.append(f"{z_pref}{pad_right(zone_badge(z.name), 7)} Hero: {pad_right(ally_txt, 16)} |  Foes: {c('·', 'slate')}")
         else:
             wrapped_foes = wrap_lines(", ".join(foes_here), width=30)
             for f_idx, f_ln in enumerate(wrapped_foes):
                 if f_idx == 0:
-                    lines.append(f"   {pad_right(zone_badge(z.name), 7)} Hero: {pad_right(ally_txt, 16)} |  Foes: {c(f_ln, 'crimson')}")
+                    lines.append(f"{z_pref}{pad_right(zone_badge(z.name), 7)} Hero: {pad_right(ally_txt, 16)} |  Foes: {c(f_ln, 'crimson')}")
                 else:
                     lines.append(f"   {' ' * 33} {c(f_ln, 'crimson')}")
 
@@ -134,6 +142,8 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
                 lines.append(
                     f"      {c(f'Counter: MOVE out of [{tz}] · DEFEND (+4 AC/Adv) · INTERRUPT', 'amber')}"
                 )
+            elif role_low == "boss" and is_enraged(e) and e.condition not in (Condition.DEAD, Condition.UNCONSCIOUS):
+                lines.append(f"   🔥 {c('PHASE 2 — ENRAGED (+2 Atk/Dmg · Deadly 2d8 Telegraphs)', 'crimson')}")
 
     lines.append("---")
     lines.append(c("Try:", "gold") + " attack e1 | defend | cast bolt | move MID | flee | ? | quit")

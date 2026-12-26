@@ -285,12 +285,18 @@ def try_interrupt_telegraph(
     else:
         cause = target.condition.name
 
+    staggered = False
+    if target.condition == Condition.NORMAL and target.hp > 0:
+        target.condition = Condition.PRONE
+        staggered = True
+
     return {
         "interrupted": True,
         "boss_name": target.name,
         "move_name": tele.get("move_name", "Heavy Attack"),
         "target_zone": tele.get("target_zone", target.zone.name),
         "cause": cause,
+        "staggered": staggered,
     }
 
 

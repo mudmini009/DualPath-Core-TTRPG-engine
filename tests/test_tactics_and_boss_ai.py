@@ -26,7 +26,7 @@ from src.router.creative_handler import handle_creative_intent
 from src.router.intents import execute_fixed_action
 from src.router.local_intent import local_combat_first_pass, offline_combat_fallback
 from src.services.data_manager import DataManager
-from src.ui.banners import render_boss_enrage_banner
+from src.ui.banners import render_boss_enrage_banner, render_boss_interrupt_banner, render_boss_telegraph_banner
 from src.ui.codex_ui import render_help
 from src.ui.dashboard import render_dashboard
 from src.ui.theme import visible_len
@@ -287,6 +287,8 @@ def test_tactician_agent_toon_persistence_combat_loop_and_ui_widths(tmp_path):
     for fn in (
         lambda: render_dashboard([worst_hero], [worst_boss]),
         lambda: render_boss_enrage_banner(worst_boss, {"cleared_condition": "RESTRAINED"}, "Burn to cinders, mortal!"),
+        lambda: render_boss_telegraph_banner(worst_boss, worst_boss.telegraph, hero_zone="NEAR"),
+        lambda: render_boss_interrupt_banner({"boss_name": worst_boss.name, "move_name": "Cataclysmic Inferno", "cause": "Critical Hit", "staggered": True}),
         lambda: render_help("combat"),
     ):
         b = io.StringIO()
@@ -339,7 +341,8 @@ def test_audit_regressions_clear_defend_cooldown_wrong_target_and_skills():
         telegraph_mode=True,
     )
     assert boss_cd.telegraph is not None
-    assert try_interrupt_telegraph(boss_cd, is_crit=True) is not None
+    intr_cd = try_interrupt_telegraph(boss_cd, is_crit=True)
+    assert intr_cd is not None and intr_cd["staggered"] is True and boss_cd.condition == Condition.PRONE
     assert can_boss_telegraph(boss_cd, round_number=3) is False  # cooldown respected!
 
     # Enrage during active Phase-1 charge keeps enrage_telegraph_ready intact after Phase-1 unleashes

@@ -8,6 +8,7 @@ from src.logic.merchant import KNOWN_MERCHANT_CONSUMABLES
 from src.services.llm_service import LLMService
 from src.router.target_matching import _ORDINAL_WORDS, _find_target, _match_inventory_item
 from src.router.creative_handler import _ALLOWED_CREATIVE_CONDITIONS, handle_creative_intent
+from src.ui.banners import render_boss_interrupt_banner
 
 _SELF_HEAL_ABILITIES = {
     "second wind", "lay on hands", "sacred shield", "sanctuary heal", "hunter's mend",
@@ -158,7 +159,7 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             log_msg = f"{player.name} attacked {target.name}: {outcome} for {result.get('damage', 0)} damage."
             intr = result.get("telegraph_interrupted")
             if intr:
-                print(f"   💥 [TELEGRAPH INTERRUPTED] {intr['boss_name']}'s {intr['move_name']} shattered ({intr['cause']})!")
+                render_boss_interrupt_banner(intr)
                 log_msg += f" | Interrupted {intr['boss_name']}'s {intr['move_name']}!"
         elif result.get('message') == 'Target is out of melee range!':
             # Do NOT waste the player's turn action if target is still out of melee range
@@ -255,7 +256,7 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             log_msg = f"{player.name} used {ability_name}: {result.get('message')}"
             intr = result.get("telegraph_interrupted")
             if intr:
-                print(f"   💥 [TELEGRAPH INTERRUPTED] {intr['boss_name']}'s {intr['move_name']} shattered ({intr['cause']})!")
+                render_boss_interrupt_banner(intr)
                 log_msg += f" | Interrupted {intr['boss_name']}'s {intr['move_name']}!"
         else:
             print(f"   ⚠️ {result.get('message', 'Ability failed.')}")
@@ -318,7 +319,7 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             log_msg = f"{player.name} cast {spell_name} on {target.name}: {outcome} for {result.get('damage', 0)} damage."
             intr = result.get("telegraph_interrupted")
             if intr:
-                print(f"   💥 [TELEGRAPH INTERRUPTED] {intr['boss_name']}'s {intr['move_name']} shattered ({intr['cause']})!")
+                render_boss_interrupt_banner(intr)
                 log_msg += f" | Interrupted {intr['boss_name']}'s {intr['move_name']}!"
         else:
             if player.condition not in [Condition.STUNNED, Condition.UNCONSCIOUS, Condition.DEAD]:
@@ -435,7 +436,7 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
                 for foe in (enemies or []):
                     intr = try_interrupt_telegraph(foe, condition_applied=foe.condition)
                     if intr:
-                        print(f"   💥 [INTERRUPTED] {intr['boss_name']}'s {intr['move_name']} shattered ({intr['cause']})!")
+                        render_boss_interrupt_banner(intr)
                         log_msg += f" | Interrupted {intr['boss_name']}'s {intr['move_name']}!"
             
         else:

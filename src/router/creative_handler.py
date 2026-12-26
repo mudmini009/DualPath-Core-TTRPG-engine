@@ -8,6 +8,7 @@ from src.logic.tactics import try_interrupt_telegraph
 from src.models.character import Character, Condition, Stat
 from src.router.target_matching import _find_target, _match_inventory_item
 from src.services.llm_service import LLMService
+from src.ui.banners import render_boss_interrupt_banner
 from src.ui.theme import dm_speech, wrap_lines
 
 _ALLOWED_CREATIVE_CONDITIONS = {"RESTRAINED", "PRONE", "BLINDED", "STUNNED", "PACIFIED"}
@@ -128,7 +129,7 @@ def handle_creative_intent(
                 source_label="Creative Stunt",
             )
             if intr_info:
-                print(f"   💥 [TELEGRAPH INTERRUPTED] {intr_info['boss_name']}'s {intr_info['move_name']} shattered ({intr_info['cause']})!")
+                render_boss_interrupt_banner(intr_info)
                 log_msg += f" | Interrupted {intr_info['boss_name']}'s {intr_info['move_name']}!"
         else:
             intr_info = None

@@ -23,7 +23,7 @@ from src.router.intents import execute_fixed_action, handle_creative_intent
 from src.services.data_manager import DataManager as _DefaultDataManager
 from src.services.llm_service import LLMService as _DefaultLLMService
 from src.services.quest_loader import QuestLoader as _DefaultQuestLoader
-from src.ui.banners import render_boss_enrage_banner
+from src.ui.banners import render_boss_enrage_banner, render_boss_telegraph_banner
 from src.ui.dashboard import render_dashboard as _default_render_dashboard
 from src.ui.exploration_ui import (
     render_help as _default_render_help,
@@ -472,8 +472,13 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                                 for ln in wrap_lines(log, width=72):
                                     print(f"   {c(ln, 'amber')}")
                             elif log.startswith("⚠️ [TELEGRAPH]"):
-                                for ln in wrap_lines(log, width=72):
-                                    print(f"   {c(ln, 'crimson', 'bold')}")
+                                tele_dict = getattr(current_actor, "telegraph", None)
+                                if isinstance(tele_dict, dict):
+                                    hz = party[0].zone.name if party else ""
+                                    render_boss_telegraph_banner(current_actor, tele_dict, hero_zone=hz)
+                                else:
+                                    for ln in wrap_lines(log, width=72):
+                                        print(f"   {c(ln, 'crimson', 'bold')}")
                             elif log.startswith("💨 [DODGED TELEGRAPH]"):
                                 for ln in wrap_lines(log, width=72):
                                     print(f"   {c(ln, 'emerald', 'bold')}")

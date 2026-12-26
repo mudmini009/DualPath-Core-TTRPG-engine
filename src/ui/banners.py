@@ -325,3 +325,44 @@ def render_boss_enrage_banner(boss: Character, enrage_info: Dict[str, Any], warc
         lines.append(f"💨 Shook off {c(str(enrage_info['cleared_condition']), 'amber', 'bold')} in a burst of fury!")
     print()
     print(panel("🔥 BOSS ENRAGED — PHASE 2!", lines, width=STANDARD_PANEL_WIDTH, tone="crimson"))
+
+
+def render_boss_telegraph_banner(boss: Character, tele: Dict[str, Any], hero_zone: str = "") -> None:
+    """Renders a framed Boss Telegraph warning callout with exact safe counterplays (<= 76 cols)."""
+    tz = str(tele.get("target_zone", boss.zone.name)).upper()
+    move = str(tele.get("move_name", "Heavy Attack"))[:24]
+    sv = str(tele.get("save_stat", "PHYS")).upper()
+    dc_v = tele.get("dc", 13)
+    cue = str(tele.get("cue") or f"{boss.name} winds up {move} targeting [{tz}]!").strip()
+    safe_map = {"NEAR": "MID", "MID": "NEAR/FAR", "FAR": "MID"}
+    safe_step = safe_map.get(tz, "MID")
+
+    in_danger = bool(hero_zone and str(hero_zone).upper() == tz)
+    status_tag = c("YOU ARE IN DANGER!", "crimson", "bold") if in_danger else c("You are currently clear", "emerald")
+    lines: List[str] = []
+    for ln in wrap_lines(cue, width=66):
+        lines.append(c(ln, "white", "bold"))
+    lines.append("---")
+    lines.append(f"🎯 Danger Zone: {c(f'[{tz}]', 'crimson', 'bold')} ({sv} Save DC {dc_v})  ·  {status_tag}")
+    lines.append(
+        f"🛡️ Counterplay: {c(f'MOVE {safe_step}', 'emerald', 'bold')} (0 dmg) · "
+        f"{c('DEFEND', 'cyan', 'bold')} · {c('INTERRUPT', 'gold', 'bold')}"
+    )
+    print()
+    print(panel(f"⚠️ BOSS TELEGRAPH — {move.upper()}", lines, width=STANDARD_PANEL_WIDTH, tone="crimson"))
+
+
+def render_boss_interrupt_banner(intr: Dict[str, Any]) -> None:
+    """Renders a punchy framed celebration when a Boss's telegraphed move is shattered (<= 76 cols)."""
+    boss_name = str(intr.get("boss_name", "Boss"))
+    move = str(intr.get("move_name", "Heavy Attack"))[:22]
+    cause = str(intr.get("cause", "Interrupt"))
+    headline = f"{boss_name}'s {move} was SHATTERED! ({cause})"
+    lines = []
+    for idx, ln in enumerate(wrap_lines(headline, width=64)):
+        pref = "💥 " if idx == 0 else "   "
+        lines.append(f"{pref}{c(ln, 'emerald', 'bold')}")
+    if intr.get("staggered"):
+        lines.append(f"⚡ {c('STAGGERED (PRONE)!', 'gold', 'bold')} Your next attack gains {c('+5 Advantage!', 'emerald', 'bold')}")
+    print()
+    print(panel("💥 BOSS CHARGE INTERRUPTED!", lines, width=STANDARD_PANEL_WIDTH, tone="emerald"))
