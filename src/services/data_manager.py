@@ -28,6 +28,8 @@ class DataManager:
             "purchased_upgrades": [],
             "inspiration_hub_awarded": False,
             "inspiration_combat_awarded": False,
+            "reputation": 0,
+            "world_flags": [],
             "campaign_arc": {
                 "arc_id": "shattered_signet",
                 "arc_name": "The Shattered Signet Conspiracy",
@@ -101,6 +103,8 @@ class DataManager:
                 global_state["purchased_upgrades"] = []
             global_state.setdefault("inspiration_hub_awarded", False)
             global_state.setdefault("inspiration_combat_awarded", False)
+            from src.logic.world_flags import ensure_world_state
+            ensure_world_state(global_state)
             if not isinstance(global_state.get("campaign_arc"), dict):
                 global_state["campaign_arc"] = dict(self._default_global_state()["campaign_arc"])
             else:

@@ -159,15 +159,26 @@ class TOONConverter:
         return "\n".join(lines)
 
     @staticmethod
-    def convert_merchant_context(player: Character, event_type: str, item_name: str = "") -> str:
+    def convert_merchant_context(
+        player: Character,
+        event_type: str,
+        item_name: str = "",
+        global_state: Optional[Dict[str, Any]] = None,
+    ) -> str:
         """Compact TOON snapshot for Hub Quartermaster voice flavor (zero prices leaked)."""
+        from src.logic.world_flags import format_world_flags_toon
+
         clean = TOONConverter._clean_field
         header = "hero{name,role,lvl,gold,hp}:"
         row = f"  {clean(player.name)},{clean(player.role)},{getattr(player, 'level', 1)},{getattr(player, 'gold', 0)},{player.hp}/{player.max_hp}"
         clean_item = clean(item_name)
         wire_event = "cannot_afford" if str(event_type or "").strip().lower() == "broke" else clean(event_type)
         event_line = f"shop_event: {wire_event}" + (f"|item:{clean_item}" if clean_item else "")
-        return "\n".join([header, row, event_line])
+        lines = [header, row, event_line]
+        wf_toon = format_world_flags_toon(global_state, limit=3)
+        if wf_toon:
+            lines.append(wf_toon)
+        return "\n".join(lines)
 
     @staticmethod
     def convert_npc_context(
@@ -177,6 +188,8 @@ class TOONConverter:
         active_chapter: Optional[Dict[str, Any]] = None,
     ) -> str:
         """Compact TOON snapshot for Hub NPC dialogue grounded in campaign progress & hero stats."""
+        from src.logic.world_flags import format_world_flags_toon
+
         clean = TOONConverter._clean_field
         lines = [
             "hero{name,role,lvl,gold,hp,ac,atk,mag,title}:",
@@ -199,6 +212,9 @@ class TOONConverter:
             done_stages = [clean(s) for s in (arc.get("completed_stages") or []) if s]
             if done_stages:
                 lines.append(f"completed_chapters: [{'|'.join(done_stages)}]")
+            wf_toon = format_world_flags_toon(global_state, limit=6)
+            if wf_toon:
+                lines.append(wf_toon)
         return "\n".join(lines)
 
     @staticmethod

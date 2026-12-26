@@ -67,6 +67,7 @@ Across our **90-scenario automated benchmark (360 metric evaluations)**, DUALPAT
    - `Combat Intent Router` (`T=0.1`) & Natural-Language-First `Exploration & Hub Router` (`T=0.1` over `TOONConverter.convert_room()` with exact single-word shortcut fast-paths)
    - `ArbiterAgent` (`T=0.3` action, puzzle & **Pre-Combat approach** DCs on TOON state / `T=0.1` item categorization)
    - `TacticianAgent` (`T=0.3` TOON-in / 1-line TOON-out Boss Tactical Director for world-themed telegraphed zone attacks & Phase-2 Enrage warcries, clamped strictly by `src/logic/tactics.py`)
+   - `ChroniclerAgent` (`T=0.3` TOON-in / 1-line TOON-out Climax Moral Dilemma & free-form verdict interpreter, clamped strictly by `src/logic/world_flags.py`)
    - `NarratorAgent` (`T=0.7` DM prose narration, stealth/parley clears, Surprise/Alerted encounter intros, Hub NPC dialogue grounded in `story_memory` / `campaign_arc`, & `T=0.2` post-combat summarization)
    - **Full Python-Skeleton + LLM-Flesh Procedural Dungeons (`DungeonGenerator` + `QuestCartographerAgent` + `QuestArchitectAgent`):** Difficulty-scaled graphs (`easy`/`normal`/`hard`/`deadly`), multi-enemy packs (`Boss + Minions`, `Brute + Minions`), bidirectional & key-lock solvability verification, non-entrance **Traps, Locked Chests & Blessing Shrines** (`src/logic/dungeon_objects.py`), and narrative-only LLM skinning
    - `CharacterAgent` ("Skeleton-and-Flesh" stat clamping + world lore expansion) and `CampaignAgent` (Prologue & compact `story_memory` Recap generation)
@@ -85,7 +86,7 @@ Across our **90-scenario automated benchmark (360 metric evaluations)**, DUALPAT
    - **Tactical Defense & Boss Telegraphs / Enrage (`tactics.py` + `TacticianAgent`):** Heroes can `DEFEND`/`DODGE` (or `MOVE + DEFEND`) for `+4 AC` & `2d20` Save Advantage until their next turn; Bosses use a 2-beat Charge -> Unleash telegraph rhythm themed via TOON `TacticianAgent` (counterable via zone movement for `0` damage, defending, or interrupting via Crits / `Smoke Bomb` / Path-B stunts) and erupt into **Phase-2 Enrage** (`+2` Atk/Dmg, `2d8` / `DC 14` telegraphs) at `<= 50% HP`.
    - **Heroic Inspiration (`inspiration.py`, `✦ Inspiration: Ready`):** Binary `0/1` keep-higher `[y/N]` Advantage reroll token earned automatically on hero Natural `20`s, `ArbiterAgent`-approved high-merit Path-B stunts/puzzles/pre-combat gambits (`DC >= 12` or `DC >= 10` with paid item/gold cost; `1x`/combat or `1x`/node with zero self-refund), and thoughtful Hub NPC roleplay (`1x`/Quest-cycle; blocked against `?` queries & prompt-gaming regexes).
    - **Pre-Combat Standoff (`pre_combat.py` + `pre_combat_loop.py`):** Stepping into an uncleared enemy chamber offers a 1-beat tactical standoff (`Charge In`, `Ambush` for a Round-1 **Surprise Round** with `+5` Hit & `+3` Strike Damage while surprised foes skip Turn 1, `Sneak Past` for `40%` XP bypass on patrols, `Parley / Intimidate / Bribe` for `50%` peaceful XP with intelligent/beast/undead disposition rules, `Pull Back`, or any plain-English gambit validated by `ArbiterAgent.judge_pre_combat_approach()`). Rogues & Rangers gain `+2` Scout bonus; `Champion of the Guild` grants `+1` Parley Reputation.
-   - **Guildhall NPCs & Persistent 3-Chapter Campaign Chain (`TALK` / `campaign_arcs.py`):** Speak with `Guildmaster Varek`, `Quartermaster Bram` (`SHOP`), and `Archivist Lyra` grounded on TOON `story_memory`; conquer the pinned 3-chapter *"The Shattered Signet Conspiracy"* (`arc_ch1_outpost` -> `arc_ch2_foundry` -> `arc_ch3_sanctum`) to earn `+200 XP`, `+150g`, and the permanent **`Champion of the Guild`** title.
+   - **Guildhall NPCs, Persistent 3-Chapter Campaign Chain & Climax World Flags (`TALK` / `campaign_arcs.py` / `world_flags.py` / `ChroniclerAgent`):** Speak with `Guildmaster Varek`, `Quartermaster Bram` (`SHOP`), and `Archivist Lyra` grounded on TOON `story_memory` & `world_flags`; conquer the pinned 3-chapter *"The Shattered Signet Conspiracy"* (`arc_ch1_outpost` -> `arc_ch2_foundry` -> `arc_ch3_sanctum`) and decide a **1-beat Climax Moral Choice** at quest end (picking a path or speaking any free-form verdict in natural English). Bounded Reputation (`-3..+3`) and up to `20` persistent `world_flags` ripple across Shop prices (`-10%` Guild Favor / `+10%` Wary Markup, anti-arbitrage verified), Pre-Combat Parley (`+1 Trusted` / `+1 Dread`), Hub NPCs, Quest Board follow-ups, and the `JOURNAL` World Standing Ledger.
 
 ---
 
@@ -184,6 +185,7 @@ DualPath-Core-TTRPG-engine/
 │   │   ├── arbiter_agent.py        # Creative, puzzle & Pre-Combat DC arbitration + item categorization
 │   │   ├── campaign_agent.py       # Session prologue & campaign recap generation
 │   │   ├── character_agent.py      # Bio-to-archetype profiling & world lore expansion
+│   │   ├── chronicler_agent.py     # TOON Climax Moral Dilemma & free-form verdict director
 │   │   ├── narrator_agent.py       # Combat/outcome narration & Context Collapse summarizer
 │   │   ├── quest_architect_agent.py    # Procedural quest concept & difficulty tag generation
 │   │   ├── quest_cartographer_agent.py # LLM narrative skinning over Python dungeon skeletons
@@ -216,7 +218,8 @@ DualPath-Core-TTRPG-engine/
 │   │   ├── merchant.py             # Pure-Python Hub Quartermaster shop, upgrade & resale rules
 │   │   ├── progression.py          # Pure-Python XP curves, level-ups, bounties & class skills
 │   │   ├── tactics.py              # Pure-Python DEFEND/DODGE, Boss Telegraph clamp, Interrupts & Phase-2 Enrage
-│   │   └── time_manager.py         # Short/Long Rest ability & recovery handling
+│   │   ├── time_manager.py         # Short/Long Rest ability & recovery handling
+│   │   └── world_flags.py          # Pure-Python World Standing (-3..+3), Climax Dilemmas, anti-exploit & Shop/Parley ripples
 │   ├── models/
 │   │   ├── character.py            # Character, Stat, Zone, Condition, Ability dataclasses
 │   │   ├── game_state.py           # GameState dataclass container

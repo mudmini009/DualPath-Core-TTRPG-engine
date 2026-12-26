@@ -57,7 +57,7 @@ def run_pre_combat_encounter(
     prev_node = (quest_data.get("nodes") or {}).get(previous_node_id) if previous_node_id else None
     prev_name = prev_node.get("name", "") if prev_node else ""
 
-    render_pre_combat_panel(player, enemies, node, dcs, previous_room_name=prev_name)
+    render_pre_combat_panel(player, enemies, node, dcs, previous_room_name=prev_name, global_state=global_state)
     _insp_tok = _INSPIRATION_PROMPTER.set(prompt_inspiration_cli) if _INSPIRATION_PROMPTER.get() is None else None
 
     try:
@@ -212,7 +212,7 @@ def run_pre_combat_encounter(
                 return {"status": "START_COMBAT", **out}
 
         dbg(f"   🎲 [Pre-Combat] mode={outcome_mode} stat={check_stat} dc={dc}")
-        roll_res = resolve_pre_combat_roll(player, outcome_mode, check_stat, dc)
+        roll_res = resolve_pre_combat_roll(player, outcome_mode, check_stat, dc, global_state=global_state)
         if used_arbiter_custom and roll_res.get("success"):
             try_grant_semantic_inspiration(
                 player,

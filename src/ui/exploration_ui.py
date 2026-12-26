@@ -18,6 +18,8 @@ from src.ui.theme import (
 )
 from src.ui.banners import (
     render_campaign_arc_banner,
+    render_climax_dilemma_banner,
+    render_climax_outcome_banner,
     render_hub_rescue_banner,
     render_last_stand_banner,
     render_level_up_banner,

@@ -141,8 +141,11 @@ def get_pre_combat_bonus(
     player: Character,
     check_stat: str,
     outcome_mode: str,
+    global_state: Optional[Dict[str, Any]] = None,
 ) -> Tuple[int, str]:
-    """Returns `(total_modifier, perk_note)` combining base stat and class/title perks."""
+    """Returns `(total_modifier, perk_note)` combining base stat, class/title, and world-standing perks."""
+    from src.logic.world_flags import get_reputation_parley_bonus
+
     stat_key = str(check_stat or "PHYS").strip().upper()
     stat_enum = Stat.MENT if stat_key == "MENT" else (Stat.SOC if stat_key == "SOC" else Stat.PHYS)
     base_mod = int(player.stats.get(stat_enum, 0))
@@ -151,15 +154,20 @@ def get_pre_combat_bonus(
     title_low = str(getattr(player, "title", "") or "").strip().lower()
 
     perk_bonus = 0
-    perk_note = ""
+    notes = []
     if outcome_mode in ("AMBUSH", "SNEAK") and stat_enum == Stat.PHYS and role_low in ("rogue", "ranger"):
-        perk_bonus = 2
-        perk_note = "Scout +2"
-    elif outcome_mode == "PARLEY" and stat_enum == Stat.SOC and "champion of the guild" in title_low:
-        perk_bonus = 1
-        perk_note = "Guild Rep +1"
+        perk_bonus += 2
+        notes.append("Scout +2")
+    elif outcome_mode == "PARLEY" and stat_enum == Stat.SOC:
+        if "champion of the guild" in title_low:
+            perk_bonus += 1
+            notes.append("Guild Rep +1")
+        rep_b, rep_lbl = get_reputation_parley_bonus(global_state)
+        if rep_b > 0 and rep_lbl:
+            perk_bonus += rep_b
+            notes.append(rep_lbl)
 
-    return base_mod + perk_bonus, perk_note
+    return base_mod + perk_bonus, ", ".join(notes)
 
 
 def match_pre_combat_shortcut(user_input: str, is_boss: bool = False) -> Optional[str]:
@@ -192,6 +200,7 @@ def resolve_pre_combat_roll(
     outcome_mode: str,
     check_stat: str,
     dc: int,
+    global_state: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Rolls `1d20 + Stat (+ perks)` against clamped DC using Lite 5e Nat 1/20 rules."""
     mode = str(outcome_mode or "AMBUSH").strip().upper()
@@ -202,7 +211,7 @@ def resolve_pre_combat_roll(
         stat_key = "PHYS"
     safe_dc = max(5, min(20, int(dc)))
 
-    total_mod, perk_note = get_pre_combat_bonus(player, stat_key, mode)
+    total_mod, perk_note = get_pre_combat_bonus(player, stat_key, mode, global_state=global_state)
     from src.logic.inspiration import resolve_d20_with_inspiration
     r = roll(f"1d20{total_mod:+}")
     insp_res = resolve_d20_with_inspiration(

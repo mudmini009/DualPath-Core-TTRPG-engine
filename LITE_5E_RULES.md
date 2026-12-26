@@ -259,6 +259,18 @@ While resting or preparing in **The Adventurer's Guild** Hub, speak with three l
 
 ---
 
+## Climax Moral Choices & World Standing
+
+Conquering a dungeon or Campaign Chapter triggers a **1-beat Climax Moral Choice** before you claim your Guild bounty:
+
+- **Speak Naturally or Choose a Path:** Campaign Chapters I–III present handcrafted pivotal dilemmas (*The Courier's Fate*, *Heart of the Blighted Forge*, *The Shattered Signet Crown*), while side and procedural quests weave custom dilemmas around the delve you just survived. Pick a listed option (`1–2` or by name) **or type your own verdict in plain English** (e.g., *"I spare him if he swears to rebuild Oakhaven"*).
+- **World Reputation (`-3` Feared to `+3` Revered) & Persistent World Flags:** Your choices are recorded in the **World Standing & Choices** ledger (viewable anytime via `JOURNAL`) and ripple across Oakhaven:
+  - **Quartermaster Pricing:** Reaching **Trusted (`+2` / `+3`)** earns **Guild Favor (`-10%` off all Shop prices)**; falling to **Infamous / Feared (`-2` / `-3`)** triggers a **Wary Markup (`+10%`)**.
+  - **Pre-Combat Social Perks:** Both **Trusted (`+2+`)** and **Infamous/Feared (`-2-`)** grant **`+1` on Pre-Combat Parley/Intimidation (`SOC`)** checks (stacking with `Champion of the Guild`).
+  - **Living Hub & Contracts:** Guildmaster Varek, Quartermaster Bram, Archivist Lyra, and future Quest Board postings remember and react to your past verdicts. Thoughtful custom roleplay verdicts can also earn **✦ Heroic Inspiration**.
+
+---
+
 ## Conditions
 
 - **Unconscious:** `0 HP` (`Unconscious` status on Combat HUD); unable to act until rallied (Last Stand), healed, or rescued.

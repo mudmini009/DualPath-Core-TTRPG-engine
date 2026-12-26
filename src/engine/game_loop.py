@@ -69,6 +69,9 @@ def resume_from_save(data_path: str = "data/active/campaign_active.json") -> str
         saved_q = data_manager.load_quest_state(quest_id) or QuestLoaderCls.load_quest(quest_id)
         if saved_q:
             q_name = saved_q.get("name", quest_id)
+            if not in_combat and global_state.get("_climax_choice_pending"):
+                finalize_victory_fn(quest_id, q_name, data_manager, settings)
+                return start_hub_fn(data_path=data_path)
             res = start_explore_fn(
                 data_path=data_path,
                 quest_id=quest_id,

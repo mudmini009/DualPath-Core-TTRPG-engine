@@ -1,13 +1,15 @@
 """Shared engine helpers: HUD status/bag panels, out-of-combat use, Quick Battle, victory & rescue."""
 import json
+import re
 from typing import Optional
-from src.engine._runtime import debug_print, resolve
+from src.engine._runtime import debug_print, get_climax_prompter, resolve
 from src.logic.campaign_arcs import (
     advance_campaign_arc,
     ensure_campaign_arc,
     is_campaign_quest,
 )
 from src.logic.enemy_factory import EnemyFactory
+from src.logic.inspiration import try_grant_semantic_inspiration
 from src.logic.merchant import KNOWN_MERCHANT_CONSUMABLES
 from src.logic.progression import (
     apply_hub_rescue,
@@ -16,6 +18,13 @@ from src.logic.progression import (
     xp_for_next_level,
 )
 from src.logic.rules_engine import RulesEngine
+from src.logic.world_flags import (
+    apply_climax_outcome,
+    get_campaign_dilemma,
+    is_verdict_exploit,
+    validate_custom_verdict,
+    validate_generated_dilemma,
+)
 from src.models.character import Character, Condition, Stat, Zone
 from src.router.intents import _match_inventory_item
 from src.services.data_manager import DataManager as _DefaultDataManager
@@ -23,10 +32,13 @@ from src.services.llm_service import LLMService as _DefaultLLMService
 from src.services.quest_loader import QuestLoader as _DefaultQuestLoader
 from src.ui.exploration_ui import (
     render_campaign_arc_banner,
+    render_climax_dilemma_banner,
+    render_climax_outcome_banner,
     render_hub_rescue_banner,
     render_level_up_banner,
 )
-from src.ui.theme import STANDARD_PANEL_WIDTH, c, diff_badge, hp_bar, panel, wrap_lines
+from src.ui.nl_choice import match_numbered_choice
+from src.ui.theme import STANDARD_PANEL_WIDTH, c, clear_status_line, diff_badge, hp_bar, panel, truncate_visible, wrap_lines
 
 
 def _parse_ascii_int(raw: str) -> Optional[int]:
@@ -64,10 +76,11 @@ def _print_status_panel(player) -> None:
         if getattr(player, "abilities", None)
         else "None"
     )
-    name_disp = (player.name[:17] + "…") if len(player.name) > 18 else player.name
+    name_disp = truncate_visible(player.name, 16)
+    role_disp = truncate_visible(player.role, 12)
     insp_val = c("✦ Ready (reroll failed d20)", "gold", "bold") if getattr(player, "has_inspiration", False) else c("None (earn via Nat 20 / clever play)", "slate")
     lines = [
-        f"HERO    {c(name_disp, 'white', 'bold')} [Lv.{lvl} {player.role}]  ·  AC {c(str(player.ac), 'gold', 'bold')}  ·  🪙 {c(f'{gold_val}g', 'gold', 'bold')}",
+        f"HERO    {c(name_disp, 'white', 'bold')} [Lv.{lvl} {role_disp}]  ·  AC {c(str(player.ac), 'gold', 'bold')}  ·  🪙 {c(f'{gold_val}g', 'gold', 'bold')}",
         f"HP      {bar} {c(f'{player.hp}/{player.max_hp}', 'emerald', 'bold')}   ·   XP {c(xp_txt, 'cyan')}",
         f"STATS   {c(stats, 'slate')}",
         f"INSPIRE {insp_val}",
@@ -75,7 +88,7 @@ def _print_status_panel(player) -> None:
     if gear_line:
         lines.append(gear_line)
     if getattr(player, "title", ""):
-        lines.append(f"TITLE   {c(player.title, 'gold')}")
+        lines.append(f"TITLE   {c(truncate_visible(player.title, 58), 'gold')}")
     lines.extend([
         "---",
         *wrap_lines(f"SKILLS  {ab_str}", width=64),
@@ -283,19 +296,247 @@ def _inject_enemy_from_bestiary(
     )
 
 
+_CUSTOM_PIVOT_RE = re.compile(
+    r"\b(instead|neither|both|but|also|after|chance|third|donate|burn|bury|ransom|exile|banish|arrest|imprison|split|share\s+with|hand\s+over|give\s+to|sell\s+to|walk\s+away)\b",
+    re.IGNORECASE,
+)
+_DIRECT_CLIMAX_NUM_RE = re.compile(
+    r"^(?:(?:#|option\s+|choice\s+|path\s+)?(\d+)|(?:the\s+)?(first|second)(?:\s+(?:one|option|choice|path))?)$",
+    re.IGNORECASE,
+)
+_CLIMAX_CANCEL_WORDS = {"0", "skip", "pass", "cancel", "back", "quit", "exit", "none"}
+_STOP_WORDS = {"the", "and", "for", "with", "into", "from", "this", "that", "him", "her", "them", "his", "their", "your", "our", "out", "all", "are", "was", "will", "want", "choose", "pick", "take"}
+
+
+def _match_climax_option_strict(raw: str, options: list) -> dict:
+    """
+    Matches unambiguous option picks (1/2, 'first'/'second' standalone, or clear short label match)
+    without hijacking natural free-form verdicts like 'Give him a second chance'.
+    """
+    clean = re.sub(r"[?!.,]+$", "", str(raw or "").strip())
+    low = clean.lower()
+
+    m_num = _DIRECT_CLIMAX_NUM_RE.match(low)
+    if m_num:
+        if m_num.group(1):
+            idx = int(m_num.group(1))
+        else:
+            idx = 1 if m_num.group(2) == "first" else 2
+        if 1 <= idx <= len(options):
+            return {"status": "match", "index": idx - 1}
+        return {"status": "out_of_range", "number": idx}
+
+    # Short, non-pivoting phrase matching ONE option's label cleanly
+    words = clean.split()
+    if len(words) <= 6 and not _CUSTOM_PIVOT_RE.search(clean):
+        toks = [w for w in re.findall(r"[a-z]+", low) if len(w) >= 3 and w not in _STOP_WORDS]
+        if toks:
+            scores = []
+            for idx, opt in enumerate(options):
+                lbl = str(opt.get("label", "")).lower()
+                lbl_toks = set(re.findall(r"[a-z]+", lbl)) - _STOP_WORDS
+                hits = sum(1 for t in toks if t in lbl_toks)
+                if hits > 0:
+                    scores.append((hits, idx))
+            if len(scores) == 1:
+                return {"status": "match", "index": scores[0][1]}
+            if len(scores) > 1:
+                scores.sort(reverse=True)
+                if scores[0][0] > scores[1][0]:
+                    return {"status": "match", "index": scores[0][1]}
+
+    return {"status": "custom"}
+
+
+def _extract_boss_label(quest_data: dict, global_state: dict) -> str:
+    """Extracts the fallen boss/leader label from global_state or quest map nodes."""
+    saved = str(global_state.pop("last_quest_boss", "") or "").strip()
+    if saved:
+        return saved
+    nodes = quest_data.get("nodes") if isinstance(quest_data, dict) else None
+    if isinstance(nodes, dict):
+        for nd in nodes.values():
+            if isinstance(nd, dict) and nd.get("event_type") == "boss":
+                tag = nd.get("enemy_tag") or nd.get("name") or ""
+                if tag:
+                    return str(tag).replace("_", " ").title()
+    return ""
+
+
+def _run_climax_moral_choice(
+    player: Character,
+    chosen_id: str,
+    chosen_name: str,
+    q_obj: dict,
+    llm_service,
+    story_memory,
+    global_state: dict,
+    world_lore: str = "",
+    settings: Optional[dict] = None,
+) -> Optional[dict]:
+    """Runs the 1-beat Climax Moral Choice after quest victory with natural-language verdicts."""
+    DataManagerCls = resolve("DataManager", _DefaultDataManager)
+    LLMServiceCls = resolve("LLMService", _DefaultLLMService)
+    boss_name = _extract_boss_label(q_obj, global_state)
+
+    def _get_svc():
+        nonlocal llm_service
+        if llm_service is None:
+            try:
+                llm_service = LLMServiceCls(settings=settings or {})
+            except Exception:
+                llm_service = None
+        return llm_service
+
+    dilemma = get_campaign_dilemma(chosen_id)
+    if dilemma is None:
+        raw_d = None
+        svc = _get_svc()
+        if svc is not None and hasattr(svc, "generate_climax_dilemma"):
+            print(f"   {c('⚖️ Chronicler weaving aftermath...', 'slate')}", end="\r", flush=True)
+            try:
+                raw_d = svc.generate_climax_dilemma(
+                    player,
+                    chosen_name,
+                    boss_name=boss_name,
+                    world_lore=world_lore,
+                    story_memory=story_memory,
+                    global_state=global_state,
+                )
+            except Exception:
+                raw_d = None
+            clear_status_line()
+        dilemma = validate_generated_dilemma(raw_d, chosen_id, chosen_name, boss_name=boss_name)
+
+    options = list(dilemma.get("options") or [])
+    if not options:
+        return None
+
+    render_climax_dilemma_banner(dilemma, quest_name=chosen_name)
+    prompter = get_climax_prompter()
+
+    selected = None
+    custom_raw = ""
+    while selected is None:
+        try:
+            if prompter is not None:
+                raw = str(prompter(dilemma) or "").strip()
+            else:
+                raw = input(
+                    f"\n   {c('⚖️ Your verdict (speak freely, name a choice, or 1–2) >', 'gold', 'bold')} "
+                ).strip()
+        except (EOFError, StopIteration, OSError, KeyboardInterrupt):
+            selected = options[0]
+            break
+
+        clean_low = re.sub(r"[?!.,]+$", "", raw.lower()).strip()
+        if not raw or not re.search(r"[a-zA-Z0-9]", raw) or clean_low in _CLIMAX_CANCEL_WORDS:
+            if prompter is not None:
+                selected = options[0]
+                break
+            print(f"   {c('💬 A moment of consequence awaits — choose 1–2, name a path, or describe what you do.', 'amber')}")
+            continue
+
+        if is_verdict_exploit(raw):
+            custom_raw = raw
+            break
+
+        m = _match_climax_option_strict(raw, options)
+        if m["status"] == "match":
+            selected = options[m["index"]]
+            break
+        if m["status"] == "out_of_range":
+            if prompter is not None:
+                selected = options[0]
+                break
+            print(f"   {c(f'⚠️ Choose 1–{len(options)}, name a path, or describe your own verdict.', 'amber')}")
+            continue
+
+        # Free-form human verdict!
+        custom_raw = raw
+        break
+
+    if selected is None:
+        raw_v = None
+        if not is_verdict_exploit(custom_raw):
+            svc = _get_svc()
+            if svc is not None and hasattr(svc, "resolve_custom_verdict"):
+                print(f"   {c('⚖️ Chronicler weighing your verdict...', 'slate')}", end="\r", flush=True)
+                try:
+                    raw_v = svc.resolve_custom_verdict(
+                        player,
+                        chosen_name,
+                        dilemma.get("setup", ""),
+                        custom_raw,
+                        world_lore=world_lore,
+                        global_state=global_state,
+                    )
+                except Exception:
+                    raw_v = None
+                clear_status_line()
+        selected = validate_custom_verdict(
+            raw_v,
+            custom_raw,
+            chosen_id,
+            chosen_name,
+            is_campaign_finale=(chosen_id == "arc_ch3_sanctum"),
+        )
+        if selected.get("rp_worthy") and not selected.get("exploit_blocked"):
+            try_grant_semantic_inspiration(
+                player,
+                worthy=True,
+                success=True,
+                dc=14,
+                cooldown_scope="node",
+                action_text=custom_raw,
+                node={"_climax": chosen_id},
+                allowed=True,
+                announce=True,
+            )
+
+    res = apply_climax_outcome(player, global_state, story_memory, chosen_name, selected)
+    render_climax_outcome_banner(res)
+    if res.get("prog") and res["prog"].get("leveled_up"):
+        render_level_up_banner(player, res["prog"])
+        story_memory.append(f"[LEVEL UP] {player.name} reached Level {player.level}.")
+        DataManagerCls.append_to_log(f"[LEVEL UP] {player.name} reached Level {player.level}")
+
+    DataManagerCls.append_to_log(
+        f"[CLIMAX CHOICE] {chosen_name}: {res['flag_id']} ({res['stance']}) "
+        f"| Rep {res['old_reputation']:+d}->{res['new_reputation']:+d} | {res['summary']}"
+    )
+    return res
+
+
 def _finalize_quest_victory(
     chosen_id: str,
     chosen_name: str,
     data_manager,
     settings: dict,
+    llm_service=None,
 ) -> None:
-    """Awards quest completion bounty, logs progress, resets position to HUB, and cleans disposable templates."""
+    """Awards quest completion bounty, runs Climax Moral Choice, logs progress, resets to HUB, and cleans templates."""
     QuestLoaderCls = resolve("QuestLoader", _DefaultQuestLoader)
     q_obj = data_manager.load_quest_state(chosen_id) or QuestLoaderCls.load_quest(chosen_id) or {}
     q_diff = q_obj.get("difficulty") or q_obj.get("_meta", {}).get("difficulty", "normal")
     b_xp, b_gold = calculate_quest_bounty(q_diff)
 
     party, enemies, combat_memory, story_memory, global_state = data_manager.load_game(settings=settings)
+    climax_pending = bool(global_state.pop("_climax_choice_pending", False))
+    if party and (climax_pending or get_climax_prompter() is not None):
+        world_lore = data_manager.load_lore() if hasattr(data_manager, "load_lore") else ""
+        _run_climax_moral_choice(
+            party[0],
+            chosen_id,
+            chosen_name,
+            q_obj,
+            llm_service,
+            story_memory,
+            global_state,
+            world_lore=world_lore,
+            settings=settings,
+        )
+
     if party:
         prog = award_xp_and_gold(party[0], b_xp, b_gold)
         bounty_lines = [

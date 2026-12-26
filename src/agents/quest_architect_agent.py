@@ -89,6 +89,14 @@ class QuestArchitectAgent(BaseLLMProvider):
         story_block = DataManager.build_story_context(story_memory, global_state, recent_limit=10)
         story_clause = f"\nCAMPAIGN HISTORY:\n{story_block}\n" if story_block else ""
 
+        from src.logic.world_flags import format_world_flags_toon
+        wf_toon = format_world_flags_toon(global_state, limit=6)
+        wf_clause = (
+            f"\nWORLD REPUTATION & PAST CHOICES (TOON — weave 1 follow-up contract reacting to these consequences if fitting):\n{wf_toon}\n"
+            if wf_toon
+            else ""
+        )
+
         tags_str = json.dumps(bestiary_tags)
 
         prompt = f"""You are a quest designer for a dark-fantasy TTRPG.
@@ -99,7 +107,7 @@ CHARACTER CONTEXT:
 
 WORLD LORE:
 {world_lore[:1500]}
-{story_clause}{existing_clause}
+{story_clause}{wf_clause}{existing_clause}
 AVAILABLE ENEMY TYPES (you MUST only use tags from this list):
 {tags_str}
 

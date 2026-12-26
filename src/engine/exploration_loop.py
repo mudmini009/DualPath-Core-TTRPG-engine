@@ -201,6 +201,11 @@ def start_exploration_loop(
             data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
 
             if QuestLoaderCls.is_quest_complete(quest_data):
+                global_state["_climax_choice_pending"] = True
+                if resolved_node and resolved_node.get("event_type") == "boss":
+                    b_tag = resolved_node.get("enemy_tag") or resolved_node.get("name", "")
+                    if b_tag:
+                        global_state["last_quest_boss"] = str(b_tag).replace("_", " ").title()
                 print("\n" + panel(
                     "🏆 QUEST COMPLETE",
                     [
@@ -534,6 +539,7 @@ def start_exploration_loop(
                     global_state["current_phase"] = "HUB"
                     global_state["current_quest_id"] = "hub"
                     global_state["current_node_id"] = "hub_main"
+                    global_state.pop("_climax_choice_pending", None)
                     for p in party:
                         p.temp_buffs = {}
                         p.used_last_stand = False
@@ -825,6 +831,11 @@ def start_exploration_loop(
                             DataManagerCls.append_to_log(f"[CLEARED:{cleared_by.upper()}] {new_node['name']}\n[DM] {cleared_narration}\n")
                             data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
                             if QuestLoaderCls.is_quest_complete(quest_data):
+                                global_state["_climax_choice_pending"] = True
+                                if new_node and new_node.get("event_type") == "boss":
+                                    b_tag = new_node.get("enemy_tag") or new_node.get("name", "")
+                                    if b_tag:
+                                        global_state["last_quest_boss"] = str(b_tag).replace("_", " ").title()
                                 print("\n" + panel(
                                     "🏆 QUEST COMPLETE",
                                     [
@@ -834,6 +845,7 @@ def start_exploration_loop(
                                     width=STANDARD_PANEL_WIDTH,
                                     tone="emerald",
                                 ) + "\n")
+                                data_manager.save_game(party, enemies, combat_memory=combat_memory, story_memory=story_memory, global_state=global_state)
                                 return "VICTORY"
                             continue
                         approach_outcome = pre_res.get("pre_combat_mode", "charge")
@@ -995,6 +1007,7 @@ def start_exploration_loop(
                         DataManagerCls.append_to_log(f"[PUZZLE SOLVED] {action_desc} (Roll:{total} vs DC:{modified_dc})\n[DM] {narration}")
 
                         if QuestLoaderCls.is_quest_complete(quest_data):
+                            global_state["_climax_choice_pending"] = True
                             print("\n" + panel(
                                 "🏆 QUEST COMPLETE",
                                 [

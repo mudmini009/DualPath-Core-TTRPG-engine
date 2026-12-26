@@ -20,6 +20,7 @@ from src.agents.character_agent import CharacterAgent
 from src.agents.quest_architect_agent import QuestArchitectAgent
 from src.agents.quest_cartographer_agent import QuestCartographerAgent
 from src.agents.tactician_agent import TacticianAgent
+from src.agents.chronicler_agent import ChroniclerAgent
 
 
 class LLMService:
@@ -37,6 +38,7 @@ class LLMService:
         self._quest_architect = QuestArchitectAgent(settings=settings)
         self._quest_cartographer = QuestCartographerAgent(settings=settings)
         self._tactician = TacticianAgent(settings=settings)
+        self._chronicler = ChroniclerAgent(settings=settings)
 
     # ─── Arbiter ─────────────────────────────────────────────
     def get_creative_judgment(
@@ -254,4 +256,33 @@ class LLMService:
     ) -> str:
         return self._tactician.generate_boss_enrage_cry(
             boss, world_lore=world_lore, combat_memory=combat_memory,
+        )
+
+    # ─── World Chronicler (Climax Moral Choices) ────────────
+    def generate_climax_dilemma(
+        self,
+        player: Character,
+        quest_name: str,
+        boss_name: str = "",
+        world_lore: str = "",
+        story_memory: Optional[Deque[str]] = None,
+        global_state: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        return self._chronicler.generate_climax_dilemma(
+            player, quest_name, boss_name=boss_name, world_lore=world_lore,
+            story_memory=story_memory, global_state=global_state,
+        )
+
+    def resolve_custom_verdict(
+        self,
+        player: Character,
+        quest_name: str,
+        dilemma_setup: str,
+        player_verdict: str,
+        world_lore: str = "",
+        global_state: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        return self._chronicler.resolve_custom_verdict(
+            player, quest_name, dilemma_setup, player_verdict,
+            world_lore=world_lore, global_state=global_state,
         )

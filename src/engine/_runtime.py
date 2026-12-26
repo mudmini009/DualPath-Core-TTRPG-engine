@@ -10,6 +10,22 @@ import sys
 
 _INSPIRATION_PROMPTER = contextvars.ContextVar("dualpath_inspiration_prompter", default=None)
 _PROACTIVE_INSPIRATION_ACTIVE = contextvars.ContextVar("dualpath_proactive_inspiration", default=False)
+_CLIMAX_PROMPTER = contextvars.ContextVar("dualpath_climax_prompter", default=None)
+
+
+@contextlib.contextmanager
+def active_climax_prompter(prompter):
+    """Activates a Climax Moral Choice prompt callback cleanly for interactive/test scopes."""
+    token = _CLIMAX_PROMPTER.set(prompter)
+    try:
+        yield
+    finally:
+        _CLIMAX_PROMPTER.reset(token)
+
+
+def get_climax_prompter():
+    """Returns the active Climax Choice prompt callback (None outside explicit scopes)."""
+    return _CLIMAX_PROMPTER.get()
 
 
 @contextlib.contextmanager

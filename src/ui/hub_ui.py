@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Optional
 from src.logic.campaign_arcs import HUB_NPCS, ensure_campaign_arc, get_active_campaign_chapter
 from src.logic.merchant import get_effective_price, is_upgrade_owned, list_sellable_items
 from src.logic.progression import xp_for_next_level
+from src.logic.world_flags import ensure_world_state, get_reputation_tier, get_shop_price_multiplier
 from src.models.character import Character, Stat
 from src.ui.theme import (
     STANDARD_PANEL_WIDTH,
@@ -12,6 +13,7 @@ from src.ui.theme import (
     hp_bar,
     pad_right,
     panel,
+    truncate_visible,
     wrap_lines,
 )
 
@@ -69,8 +71,8 @@ def render_hub_dashboard(
         if spl_b > 0:
             gear_bits.append(f"MAG:+{spl_b}")
         gear_str = f"🔱 Gear: {c('  '.join(gear_bits), 'emerald')}" if gear_bits else ""
-        p_disp = (p.name[:13] + "…") if len(p.name) > 14 else p.name
-        role_disp = (p.role[:11] + "…") if len(p.role) > 12 else p.role
+        p_disp = truncate_visible(p.name, 14)
+        role_disp = truncate_visible(p.role, 12)
         lines.append(
             f"👤 {c(p_disp, 'white', 'bold')} [Lv.{c(str(lvl), 'gold', 'bold')} {c(role_disp, 'cyan')}]  "
             f"AC:{c(str(p.ac), 'gold', 'bold')}  🪙{c(f'{gold_val}g', 'gold', 'bold')}  🎒{len(p.inventory or [])}"
@@ -108,6 +110,16 @@ def render_hub_dashboard(
         )
         lines.append(f"📋 {c(f'QUEST BOARD: {q_count} quest(s) posted', 'gold', 'bold')}  {c('(say QUEST)', 'slate')}")
     lines.append(f"🪙 {c('QUARTERMASTER SHOP: Open!', 'emerald', 'bold')}  {c('(SHOP or \"buy potion\")', 'slate')}")
+    if isinstance(global_state, dict):
+        w_flags, w_rep = ensure_world_state(global_state)
+        if w_rep != 0 or w_flags:
+            tier_lbl, tier_tone = get_reputation_tier(w_rep)
+            _, shop_badge = get_shop_price_multiplier(global_state)
+            extra_perk = f"  ·  🏷️ {shop_badge}" if shop_badge else f"  ·  📜 {len(w_flags)} choice(s)"
+            lines.append(
+                f"⚖️ {c(f'STANDING: {tier_lbl} ({w_rep:+d})', tier_tone, 'bold')}"
+                f"{c(extra_perk, 'emerald' if w_rep >= 2 else ('amber' if w_rep <= -2 else 'slate'))}"
+            )
     npc_names = " · ".join(n["name"] for n in HUB_NPCS)
     lines.append(f"💬 {c('GUILDHALL NPCs:', 'cyan', 'bold')} {c('(TALK or \"talk Varek\")', 'slate')}")
     lines.append(f"   {npc_names}")
@@ -129,16 +141,25 @@ def render_merchant_shop(
     lvl = getattr(player, "level", 1)
     gold = getattr(player, "gold", 0)
     sellables = list_sellable_items(player)
+    rep_mult, rep_badge = get_shop_price_multiplier(global_state)
+    p_disp = truncate_visible(player.name, 14)
+    role_disp = truncate_visible(player.role, 11)
     lines: List[str] = [
         (
-            f"👤 {c(player.name, 'white', 'bold')} [Lv.{lvl} {player.role}]   "
-            f"🪙 Purse: {c(f'{gold}g', 'gold', 'bold')}   AC:{player.ac}   HP:{player.hp}/{player.max_hp}"
+            f"👤 {c(p_disp, 'white', 'bold')} [Lv.{lvl} {role_disp}]  "
+            f"🪙{c(f'{gold}g', 'gold', 'bold')}  AC:{player.ac}  HP:{player.hp}/{player.max_hp}"
         ),
+    ]
+    if rep_badge:
+        badge_tone = "emerald" if rep_mult < 1.0 else "amber"
+        lines.append(f"🏷️  {c(rep_badge, badge_tone, 'bold')} {c('(World Standing applied to all prices)', 'slate')}")
+    lines.extend([
         "---",
         c("🧪 CONSUMABLES & SUPPLIES", "cyan", "bold"),
-    ]
+    ])
     in_upgrades = False
     has_trade_in = False
+    neutral_gs = {**(global_state or {}), "reputation": 0} if isinstance(global_state, dict) else {"reputation": 0}
     for idx, item in enumerate(catalog, 1):
         if item.get("category") == "upgrade" and not in_upgrades:
             in_upgrades = True
@@ -148,11 +169,12 @@ def render_merchant_shop(
         owned = is_upgrade_owned(player, item, global_state=global_state)
         min_lvl = int(item.get("min_level", 1))
         base_price = int(item["price"])
+        neutral_price = get_effective_price(player, item, global_state=neutral_gs)
         price = get_effective_price(player, item, global_state=global_state)
-        discounted = price < base_price
-        if discounted and not owned:
+        trade_in_discounted = neutral_price < base_price
+        if trade_in_discounted and not owned:
             has_trade_in = True
-        price_lbl = f"{price}g*" if (discounted and not owned) else f"{price}g"
+        price_lbl = f"{price}g*" if (trade_in_discounted and not owned) else f"{price}g"
         if owned:
             cost_tag = c("✅ OWNED", "emerald", "bold")
         elif lvl < min_lvl:

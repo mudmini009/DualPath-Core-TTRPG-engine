@@ -1,9 +1,9 @@
 """Framed event, progression, death-save, trap, object, pre-combat, and arc banners."""
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from src.logic.pre_combat import get_pre_combat_bonus
 from src.logic.progression import xp_for_next_level
 from src.models.character import Character, Stat
-from src.ui.theme import STANDARD_PANEL_WIDTH, c, diff_badge, panel, wrap_lines
+from src.ui.theme import STANDARD_PANEL_WIDTH, c, diff_badge, panel, truncate_visible, wrap_lines
 
 
 def render_level_up_banner(player: Character, prog: Dict[str, Any]) -> None:
@@ -143,6 +143,7 @@ def render_pre_combat_panel(
     node: Dict[str, Any],
     dcs: Dict[str, Any],
     previous_room_name: str = "",
+    global_state: Optional[Dict[str, Any]] = None,
 ) -> None:
     """Renders the 1-beat Pre-Combat Standoff choice panel inside a uniform 76-col frame."""
     is_boss = bool(dcs.get("is_boss", False))
@@ -153,19 +154,19 @@ def render_pre_combat_panel(
 
     foe_list = [f"{e.name} [{e.role}]" for e in (enemies or [])] or ["Unknown Hostiles"]
     lines: List[str] = []
-    room_disp = (room_name[:21] + "…") if len(room_name) > 22 else room_name
-    for idx, ln in enumerate(wrap_lines(", ".join(foe_list), width=56)):
+    room_disp = truncate_visible(room_name, 20)
+    for idx, ln in enumerate(wrap_lines(", ".join(foe_list), width=52)):
         pref = "👁️  Foes Ahead : " if idx == 0 else "                 "
         lines.append(f"{pref}{c(ln, 'crimson' if is_boss else 'amber', 'bold')}")
-    lines.append(f"🧠 Mindset    : {c(disp, 'white')}   |   Room: {c(room_disp, 'cyan')}")
+    lines.append(f"🧠 Mindset    : {c(truncate_visible(disp, 24), 'white')}  |  Room: {c(room_disp, 'cyan')}")
 
-    phys_mod, scout_perk = get_pre_combat_bonus(player, "PHYS", "AMBUSH")
-    soc_mod, rep_perk = get_pre_combat_bonus(player, "SOC", "PARLEY")
+    phys_mod, scout_perk = get_pre_combat_bonus(player, "PHYS", "AMBUSH", global_state=global_state)
+    soc_mod, rep_perk = get_pre_combat_bonus(player, "SOC", "PARLEY", global_state=global_state)
     perk_parts = [p for p in (scout_perk, rep_perk) if p]
     lvl = getattr(player, "level", 1)
     gold_val = getattr(player, "gold", 0)
-    p_disp = (player.name[:11] + "…") if len(player.name) > 12 else player.name
-    role_disp = (player.role[:11] + "…") if len(player.role) > 12 else player.role
+    p_disp = truncate_visible(player.name, 12)
+    role_disp = truncate_visible(player.role, 11)
     lines.append(
         f"⚔️  {c(p_disp, 'white', 'bold')} [Lv.{lvl} {role_disp}]  "
         f"PHYS {phys_mod:+} · SOC {soc_mod:+} · 🪙{gold_val}g"
@@ -210,7 +211,7 @@ def render_pre_combat_panel(
             )
 
     if previous_room_name:
-        prev_short = (previous_room_name[:22] + "…") if len(previous_room_name) > 23 else previous_room_name
+        prev_short = truncate_visible(previous_room_name, 22)
         lines.append(
             f"  {c('[0]', 'slate', 'bold')} ↩  Pull Back     — Withdraw quietly to {prev_short}"
         )
@@ -366,3 +367,78 @@ def render_boss_interrupt_banner(intr: Dict[str, Any]) -> None:
         lines.append(f"⚡ {c('STAGGERED (PRONE)!', 'gold', 'bold')} Your next attack gains {c('+5 Advantage!', 'emerald', 'bold')}")
     print()
     print(panel("💥 BOSS CHARGE INTERRUPTED!", lines, width=STANDARD_PANEL_WIDTH, tone="emerald"))
+
+
+def render_climax_dilemma_banner(dilemma: Dict[str, Any], quest_name: str = "") -> None:
+    """Renders the framed Climax Moral Choice panel (strictly <= 76 outer cols)."""
+    title_raw = str(dilemma.get("title") or "CROSSROADS OF FATE").strip().upper()
+    title_disp = truncate_visible(title_raw, 32)
+    setup = str(dilemma.get("setup") or "A decisive choice awaits before you depart.").strip()
+    options = list(dilemma.get("options") or [])
+
+    lines: List[str] = []
+    if quest_name:
+        q_disp = truncate_visible(quest_name, 52)
+        lines.append(f"📜 {c(q_disp, 'slate')}")
+    for ln in wrap_lines(setup, width=66):
+        lines.append(c(ln, "white", "bold"))
+    lines.append("---")
+
+    stance_icon = {"noble": "🕊️", "ruthless": "🗡️", "pragmatic": "⚖️"}
+    for idx, opt in enumerate(options, 1):
+        ico = stance_icon.get(str(opt.get("stance", "")).lower(), "✦")
+        lbl = truncate_visible(str(opt.get("label") or f"Path {idx}"), 42)
+        hint = str(opt.get("hint") or "").strip()
+        lines.append(f"  {c(f'[{idx}]', 'gold', 'bold')} {ico} {c(lbl, 'white', 'bold')}")
+        if hint:
+            for h_ln in wrap_lines(hint, width=60):
+                lines.append(f"      {c(h_ln, 'slate')}")
+
+    lines.append("---")
+    lines.append(c("💬 Speak your own verdict naturally, name a path, or enter 1–2.", "cyan"))
+    lines.append(c("   (Your choice shapes Oakhaven, shop prices, and Hub NPCs!)", "slate"))
+    print()
+    print(panel(f"⚖️ CLIMAX CHOICE — {title_disp}", lines, width=STANDARD_PANEL_WIDTH, tone="violet"))
+
+
+def render_climax_outcome_banner(outcome: Dict[str, Any]) -> None:
+    """Renders the framed Climax Choice consequence & World Standing panel (<= 76 cols)."""
+    stance = str(outcome.get("stance", "pragmatic")).lower()
+    tone = "emerald" if stance == "noble" else ("crimson" if stance == "ruthless" else "cyan")
+    epilogue = str(outcome.get("epilogue") or outcome.get("summary") or "Your verdict echoes across the realm.").strip()
+    tier = str(outcome.get("tier_name", "Neutral"))
+    tier_tone = str(outcome.get("tier_tone", "slate"))
+    new_rep = int(outcome.get("new_reputation", 0))
+    rep_delta = int(outcome.get("rep_delta", 0))
+    delta_txt = f"{rep_delta:+d}" if rep_delta != 0 else "no shift"
+
+    lines: List[str] = []
+    for ln in wrap_lines(epilogue, width=66):
+        lines.append(c(ln, "white", "bold"))
+    lines.append("---")
+    lines.append(
+        f"⚖️ Standing : {c(f'{tier} ({new_rep:+d})', tier_tone, 'bold')}  "
+        f"{c(f'[{delta_txt}]', 'slate')}"
+    )
+
+    rewards: List[str] = []
+    if int(outcome.get("xp_delta", 0)) > 0:
+        rewards.append(c(f"+{outcome['xp_delta']} XP", "cyan", "bold"))
+    if int(outcome.get("gold_delta", 0)) > 0:
+        rewards.append(c(f"+{outcome['gold_delta']}g", "gold", "bold"))
+    if outcome.get("granted_item"):
+        rewards.append(c(f"+{truncate_visible(str(outcome['granted_item']), 24)}", "emerald", "bold"))
+    if rewards:
+        lines.append("🎁 Outcome  : " + "  ·  ".join(rewards))
+
+    if outcome.get("granted_title"):
+        lines.append(f"👑 Title    : {c(truncate_visible(str(outcome['granted_title']), 52), 'gold', 'bold')}")
+
+    if new_rep >= 2:
+        lines.append(f"🏷️ Ripple   : {c('Guild Favor unlocked (-10% Shop, +1 Trusted Parley)', 'emerald')}")
+    elif new_rep <= -2:
+        lines.append(f"🏷️ Ripple   : {c('Infamy spreads (+10% Shop, +1 Dread Intimidation)', 'amber')}")
+
+    lines.append(c("📜 Recorded in World Ledger (check JOURNAL · NPCs remember!)", "slate"))
+    print()
+    print(panel("⚖️ WORLD CONSEQUENCE RECORDED", lines, width=STANDARD_PANEL_WIDTH, tone=tone))

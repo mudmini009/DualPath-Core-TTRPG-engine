@@ -9,6 +9,7 @@ from src.agents.narrator_agent import NarratorAgent
 from src.agents.campaign_agent import CampaignAgent
 from src.agents.character_agent import CharacterAgent
 from src.agents.tactician_agent import TacticianAgent
+from src.agents.chronicler_agent import ChroniclerAgent
 
 __all__ = [
     "BaseLLMProvider",
@@ -17,4 +18,5 @@ __all__ = [
     "CampaignAgent",
     "CharacterAgent",
     "TacticianAgent",
+    "ChroniclerAgent",
 ]

@@ -54,6 +54,29 @@ def render_journal(
                 prefix = "  📜 " if idx == 0 else "     "
                 lines.append(f"{prefix}{ln}")
 
+    if isinstance(global_state, dict):
+        from src.logic.world_flags import ensure_world_state, get_reputation_tier, get_shop_price_multiplier
+
+        w_flags, w_rep = ensure_world_state(global_state)
+        if w_rep != 0 or w_flags:
+            tier_lbl, tier_tone = get_reputation_tier(w_rep)
+            _, shop_badge = get_shop_price_multiplier(global_state)
+            if lines:
+                lines.append("---")
+            lines.append(c("[ ⚖️ WORLD STANDING & CHOICES ]", "violet", "bold"))
+            standing_line = f"  Standing: {c(f'{tier_lbl} ({w_rep:+d})', tier_tone, 'bold')}"
+            if shop_badge:
+                parley_lbl = "+1 Trusted Parley" if w_rep >= 2 else "+1 Dread Parley"
+                standing_line += f"  ·  {c(f'{shop_badge}, {parley_lbl}', 'emerald' if w_rep >= 2 else 'amber')}"
+            lines.append(standing_line)
+            stance_ico = {"noble": "🕊️", "ruthless": "🗡️", "pragmatic": "⚖️"}
+            for wf in w_flags[-8:]:
+                ico = stance_ico.get(wf.get("stance", "pragmatic"), "⚖️")
+                entry_txt = f"{wf.get('quest', 'Quest')}: {wf.get('summary', '')}"
+                for idx, ln in enumerate(wrap_lines(entry_txt, width=60)):
+                    prefix = f"  {ico} " if idx == 0 else "     "
+                    lines.append(f"{prefix}{ln}")
+
     print()
     print(panel("📖 ADVENTURER'S JOURNAL & WORLD CODEX", lines, width=STANDARD_PANEL_WIDTH, tone="cyan"))
 

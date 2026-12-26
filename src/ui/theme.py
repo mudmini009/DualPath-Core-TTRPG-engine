@@ -82,6 +82,38 @@ def pad_right(text: str, width: int) -> str:
     return text + (" " * pad_count)
 
 
+def truncate_visible(text: str, max_cols: int, ellipsis: str = "…") -> str:
+    """Truncates plain text strictly by terminal display columns (handles wide emojis/CJK)."""
+    plain = strip_ansi(str(text or ""))
+    if max_cols <= 0:
+        return ""
+    if visible_len(plain) <= max_cols:
+        return plain
+    ell_w = visible_len(ellipsis)
+    budget = max(0, max_cols - ell_w)
+    out: List[str] = []
+    used = 0
+    i = 0
+    n = len(plain)
+    while i < n:
+        ch = plain[i]
+        w = _char_width(ch)
+        cluster = ch
+        if w == 1 and i + 1 < n and plain[i + 1] == "\ufe0f":
+            w = 2
+            cluster = ch + "\ufe0f"
+            i += 1
+        while i + 1 < n and _char_width(plain[i + 1]) == 0:
+            i += 1
+            cluster += plain[i]
+        if used + w > budget:
+            break
+        out.append(cluster)
+        used += w
+        i += 1
+    return "".join(out).rstrip() + ellipsis
+
+
 def clear_status_line() -> None:
     if sys.stdout.isatty():
         print("\r\033[2K", end="", flush=True)
@@ -94,17 +126,73 @@ def clear_screen() -> None:
         os.system("cls" if os.name == "nt" else "clear")
 
 
+def _split_long_token(token: str, width: int) -> List[str]:
+    """Splits a single token wider than `width` display columns safely."""
+    parts: List[str] = []
+    buf: List[str] = []
+    used = 0
+    i = 0
+    n = len(token)
+    while i < n:
+        ch = token[i]
+        w = _char_width(ch)
+        cluster = ch
+        if w == 1 and i + 1 < n and token[i + 1] == "\ufe0f":
+            w = 2
+            cluster = ch + "\ufe0f"
+            i += 1
+        while i + 1 < n and _char_width(token[i + 1]) == 0:
+            i += 1
+            cluster += token[i]
+        if buf and used + w > width:
+            parts.append("".join(buf))
+            buf = [cluster]
+            used = w
+        else:
+            buf.append(cluster)
+            used += w
+        i += 1
+    if buf:
+        parts.append("".join(buf))
+    return parts or [""]
+
+
 def wrap_lines(text: str, width: int = 66) -> List[str]:
-    """Word-wraps multi-paragraph text while preserving intentional line breaks."""
+    """Word-wraps multi-paragraph text strictly by terminal display column width."""
     cleaned = str(text or "").replace("\\n", "\n")
     out: List[str] = []
+    max_w = max(4, int(width))
     for para in cleaned.splitlines():
         stripped = para.strip()
         if not stripped:
             if out and out[-1] != "":
                 out.append("")
             continue
-        out.extend(textwrap.wrap(stripped, width=width, break_long_words=False, break_on_hyphens=False))
+        words = stripped.split()
+        cur = ""
+        cur_w = 0
+        for word in words:
+            w_len = visible_len(word)
+            if w_len > max_w:
+                if cur:
+                    out.append(cur)
+                    cur, cur_w = "", 0
+                chunks = _split_long_token(word, max_w)
+                out.extend(chunks[:-1])
+                cur = chunks[-1]
+                cur_w = visible_len(cur)
+            elif not cur:
+                cur = word
+                cur_w = w_len
+            elif cur_w + 1 + w_len <= max_w:
+                cur = f"{cur} {word}"
+                cur_w += 1 + w_len
+            else:
+                out.append(cur)
+                cur = word
+                cur_w = w_len
+        if cur:
+            out.append(cur)
     return out or [""]
 
 

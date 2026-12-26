@@ -286,23 +286,28 @@ def get_effective_price(
     item: Dict[str, Any],
     global_state: Optional[Dict[str, Any]] = None,
 ) -> int:
-    """Computes gold cost, crediting owned lower-tier gear in the same upgrade_group."""
+    """Computes gold cost, crediting owned lower-tier gear and world reputation standing."""
+    from src.logic.world_flags import get_shop_price_multiplier
+
     base_price = int(item["price"])
     tier = int(item.get("tier", 1))
-    if item.get("category") != "upgrade" or tier < 2:
-        return base_price
+    net_price = base_price
+    if item.get("category") == "upgrade" and tier >= 2:
+        group = item.get("upgrade_group")
+        purchased = set(global_state.get("purchased_upgrades", [])) if isinstance(global_state, dict) else set()
+        inv_low = {str(x).lower() for x in (getattr(player, "inventory", []) or [])}
+        best_credit = 0
+        for other in MERCHANT_CATALOG:
+            if other.get("upgrade_group") == group and int(other.get("tier", 0)) < tier:
+                if other["id"] in purchased or other["name"].lower() in inv_low:
+                    best_credit = max(best_credit, int(other["price"]))
+        if best_credit > 0:
+            net_price = max(10, base_price - best_credit)
 
-    group = item.get("upgrade_group")
-    purchased = set(global_state.get("purchased_upgrades", [])) if isinstance(global_state, dict) else set()
-    inv = list(getattr(player, "inventory", []) or [])
-    best_credit = 0
-    for other in MERCHANT_CATALOG:
-        if other.get("upgrade_group") == group and int(other.get("tier", 0)) < tier:
-            if other["id"] in purchased or other["name"] in inv:
-                best_credit = max(best_credit, int(other["price"]))
-    if best_credit > 0:
-        return max(10, base_price - best_credit)
-    return base_price
+    mult, _ = get_shop_price_multiplier(global_state)
+    if mult != 1.0:
+        return max(10, int(round(net_price * mult)))
+    return net_price
 
 
 def buy_item(

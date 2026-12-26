@@ -460,7 +460,7 @@ class NarratorAgent(BaseLLMProvider):
     ) -> str:
         """Voices the Guild Quartermaster using TOON context only (never prices or stats)."""
         event_key = "cannot_afford" if str(event_type or "").strip().lower() == "broke" else str(event_type or "greeting").strip().lower()
-        shop_toon = TOONConverter.convert_merchant_context(player, event_key, item_name)
+        shop_toon = TOONConverter.convert_merchant_context(player, event_key, item_name, global_state=global_state)
         lore_ctx = DataManager.format_lore_and_clues(world_lore, None, lore_char_limit=800)
         lore_block = f"\n{lore_ctx}\n" if lore_ctx else ""
         fallbacks = {
@@ -480,7 +480,8 @@ class NarratorAgent(BaseLLMProvider):
         INSTRUCTIONS:
         1. Speak 1-2 short, atmospheric in-character sentences reacting to `{event_key}` (`cannot_afford` means the hero lacks enough gold coins to purchase `{item_name or 'the item'}`, NOT that any item is broken or damaged).
         2. NEVER quote gold prices, discounts, stats, HP numbers, or invent extra items for sale.
-        3. Second person dialogue in quotes, grounded in the world lore.
+        3. If `world_reputation` or `world_flags` appear in TOON, subtly reflect warmth for Trusted/Revered heroes or guarded caution for Wary/Infamous/Feared heroes (still never quoting numbers/discounts).
+        4. Second person dialogue in quotes, grounded in the world lore.
         """
         try:
             response = self.narrator_model.generate_content(prompt)
@@ -535,8 +536,9 @@ class NarratorAgent(BaseLLMProvider):
         INSTRUCTIONS:
         1. Respond in character in 2-3 vivid, grounded sentences (in quotes).
         2. Reference real events from the story history above (completed quests, defeats/rescues, traps, shrines, level-ups) ONLY if present — NEVER invent unlogged victories, gold, or free items.
-        3. If relevant to {npc_name}'s role, naturally mention the active Campaign Chapter or Shop/Lore tips without quoting game mechanics, HP, or DC numbers.
-        4. HEROIC ROLEPLAY CHECK: Append `[INSPIRATION_WORTHY]` at the very end whenever the player engages in thoughtful, in-character roleplay referencing world lore, NPC feelings, oaths, faction stakes, or past campaign deeds. Omit the tag for plain greetings, menu/shop questions, short transactional queries, or meta-requests asking for inspiration/bonuses.
+        3. If `world_reputation` or `world_flags` appear in TOON, naturally react to the hero's moral standing and past Climax verdicts (praising mercy/honor or warily acknowledging ruthless deeds).
+        4. If relevant to {npc_name}'s role, naturally mention the active Campaign Chapter or Shop/Lore tips without quoting game mechanics, HP, or DC numbers.
+        5. HEROIC ROLEPLAY CHECK: Append `[INSPIRATION_WORTHY]` at the very end whenever the player engages in thoughtful, in-character roleplay referencing world lore, NPC feelings, oaths, faction stakes, or past campaign deeds. Omit the tag for plain greetings, menu/shop questions, short transactional queries, or meta-requests asking for inspiration/bonuses.
         """
         self._last_npc_rp_worthy = False
         try:
