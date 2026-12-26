@@ -193,7 +193,12 @@ class RulesEngine:
         if surprise_active:
             tactical_bonus += 5
             tactical_message += " (+5 Surprise!)"
-        effective_ac = target.ac + int((getattr(target, "temp_buffs", None) or {}).get("ac_bonus", 0))
+        target_buffs = getattr(target, "temp_buffs", None) or {}
+        effective_ac = (
+            target.ac
+            + int(target_buffs.get("ac_bonus", 0))
+            + int(target_buffs.get("defend_ac_bonus", 0))
+        )
 
         # Step 4: Disadvantage
         has_disadvantage = (attack_type != 'melee' and distance >= 2)
@@ -231,6 +236,7 @@ class RulesEngine:
         damage = 0
         damage_details = None
         
+        tele_interrupted = None
         if is_hit:
             # Critical Hit: Double dice count
             final_dice_count = damage_dice_count * 2 if is_crit else damage_dice_count
@@ -252,6 +258,9 @@ class RulesEngine:
                 damage = 0
             
             target.take_damage(damage)
+            if is_crit:
+                from src.logic.tactics import try_interrupt_telegraph
+                tele_interrupted = try_interrupt_telegraph(target, is_crit=True)
         
         return {
             'is_hit': is_hit,
@@ -265,6 +274,7 @@ class RulesEngine:
             'disadvantage': has_disadvantage,
             'inspiration_spent': insp_res['inspiration_spent'],
             'inspiration_granted': insp_res['inspiration_granted'],
+            'telegraph_interrupted': tele_interrupted,
             'message': None,
             'attacker_name': attacker.name,
             'target_name': target.name
@@ -347,7 +357,12 @@ class RulesEngine:
         surprise_active = int(caster_buffs.get("surprise_advantage", 0)) > 0
         if surprise_active:
             tactical_bonus += 5
-        effective_ac = target.ac + int((getattr(target, "temp_buffs", None) or {}).get("ac_bonus", 0))
+        target_buffs = getattr(target, "temp_buffs", None) or {}
+        effective_ac = (
+            target.ac
+            + int(target_buffs.get("ac_bonus", 0))
+            + int(target_buffs.get("defend_ac_bonus", 0))
+        )
 
         hit_expression = f"1d20{stat_bonus + spell_bonus + temp_atk + tactical_bonus:+}"
         roll1 = roll(hit_expression)
@@ -375,6 +390,7 @@ class RulesEngine:
 
         damage = 0
         
+        tele_interrupted = None
         if is_hit:
             surprise_dmg = 3 if surprise_active else 0
             if empowered:
@@ -389,6 +405,9 @@ class RulesEngine:
             if damage < 0: damage = 0
             
             target.take_damage(damage)
+            if is_crit:
+                from src.logic.tactics import try_interrupt_telegraph
+                tele_interrupted = try_interrupt_telegraph(target, is_crit=True)
         
         return {
             'is_hit': is_hit,
@@ -400,6 +419,7 @@ class RulesEngine:
             'disadvantage': has_disadvantage,
             'inspiration_spent': insp_res['inspiration_spent'],
             'inspiration_granted': insp_res['inspiration_granted'],
+            'telegraph_interrupted': tele_interrupted,
             'message': None,
             'attacker_name': caster.name,
             'target_name': target.name,
@@ -471,9 +491,17 @@ class RulesEngine:
                 "message": f"{target.name} is already {target.condition.name} and cannot make a saving throw.",
             }
 
-        temp_save = int((getattr(target, "temp_buffs", None) or {}).get("save_bonus", 0))
+        target_buffs = getattr(target, "temp_buffs", None)
+        temp_save = int((target_buffs or {}).get("save_bonus", 0))
         stat_bonus = target.stats.get(stat, 0) + temp_save
+        used_defend_adv = False
         r = roll(f"1d20{stat_bonus:+}")
+        if isinstance(target_buffs, dict) and int(target_buffs.get("defend_save_adv", 0)) > 0:
+            target_buffs.pop("defend_save_adv", None)
+            used_defend_adv = True
+            r2 = roll(f"1d20{stat_bonus:+}")
+            if r2["total"] > r["total"]:
+                r = r2
         insp_res = resolve_d20_with_inspiration(
             target if is_hero_actor(target) else None,
             r,
@@ -520,6 +548,7 @@ class RulesEngine:
             "damage_taken": damage_taken,
             "half_on_save": bool(half_on_save),
             "condition_applied": condition_applied,
+            "used_defend_advantage": used_defend_adv,
             "source_name": source_name,
             "target_name": target.name,
             "message": msg,

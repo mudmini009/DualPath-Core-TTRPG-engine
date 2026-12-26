@@ -195,7 +195,17 @@ def resolve_ability(user: Character, target: Character, ability_name: str, enemi
                 actual_heal = apply_heal_and_cure(target, amount)
                 return {'is_hit': True, 'damage': 0, 'message': f"Pray succeeded! Restored {actual_heal} HP to {target.name}."}
             target.take_damage(amount)
-            return {'is_hit': True, 'damage': amount, 'message': f"Pray succeeded! Dealt {amount} radiant damage to {target.name}."}
+            tele_intr = None
+            if insp_pray.get("is_crit"):
+                from src.logic.tactics import try_interrupt_telegraph
+                tele_intr = try_interrupt_telegraph(target, is_crit=True)
+            return {
+                'is_hit': True,
+                'damage': amount,
+                'is_crit': bool(insp_pray.get("is_crit")),
+                'telegraph_interrupted': tele_intr,
+                'message': f"Pray succeeded! Dealt {amount} radiant damage to {target.name}.",
+            }
         return {'is_hit': False, 'damage': 0, 'message': f"Pray failed! Rolled {pray_roll} vs DC 13."}
 
     # Unlocked Defensive / Healing Class Skills

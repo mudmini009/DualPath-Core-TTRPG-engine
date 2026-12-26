@@ -2,6 +2,7 @@ import re
 from typing import List, Optional, Tuple, Dict, Any
 from src.models.character import Character, Condition, Zone, Stat
 from src.logic.rules_engine import RulesEngine
+from src.logic.tactics import apply_defend_stance, try_interrupt_telegraph
 from src.logic.progression import OFFENSIVE_ABILITIES
 from src.logic.merchant import KNOWN_MERCHANT_CONSUMABLES
 from src.services.llm_service import LLMService
@@ -155,6 +156,10 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             else:
                 print(f"   📉 {target.name} is now {target.get_health_status()} ({target.condition.name})")
             log_msg = f"{player.name} attacked {target.name}: {outcome} for {result.get('damage', 0)} damage."
+            intr = result.get("telegraph_interrupted")
+            if intr:
+                print(f"   💥 [TELEGRAPH INTERRUPTED] {intr['boss_name']}'s {intr['move_name']} shattered ({intr['cause']})!")
+                log_msg += f" | Interrupted {intr['boss_name']}'s {intr['move_name']}!"
         elif result.get('message') == 'Target is out of melee range!':
             # Do NOT waste the player's turn action if target is still out of melee range
             print("   ⚠️ Target is out of melee range! Move closer first (e.g. 'move MID') or use a ranged/thrown attack — your action was NOT spent.")
@@ -248,6 +253,10 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
         if result.get('is_hit'):
             print(f"   ✨ {result.get('message', 'Ability used!')}")
             log_msg = f"{player.name} used {ability_name}: {result.get('message')}"
+            intr = result.get("telegraph_interrupted")
+            if intr:
+                print(f"   💥 [TELEGRAPH INTERRUPTED] {intr['boss_name']}'s {intr['move_name']} shattered ({intr['cause']})!")
+                log_msg += f" | Interrupted {intr['boss_name']}'s {intr['move_name']}!"
         else:
             print(f"   ⚠️ {result.get('message', 'Ability failed.')}")
             log_msg = f"{player.name} failed to use {ability_name}: {result.get('message')}"
@@ -307,6 +316,10 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             else:
                 print(f"   📉 {target.name} is now {target.get_health_status()} ({target.condition.name})")
             log_msg = f"{player.name} cast {spell_name} on {target.name}: {outcome} for {result.get('damage', 0)} damage."
+            intr = result.get("telegraph_interrupted")
+            if intr:
+                print(f"   💥 [TELEGRAPH INTERRUPTED] {intr['boss_name']}'s {intr['move_name']} shattered ({intr['cause']})!")
+                log_msg += f" | Interrupted {intr['boss_name']}'s {intr['move_name']}!"
         else:
             if player.condition not in [Condition.STUNNED, Condition.UNCONSCIOUS, Condition.DEAD]:
                 player.has_acted = True
@@ -418,6 +431,12 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
             effect_result = RulesEngine.resolve_item(player, found_item, effect_type, target=use_target_char, enemies=enemies)
             print(f"   ✨ {effect_result['message']}")
             log_msg = f"{msg} Result: {effect_result['message']}"
+            if effect_type == "SMOKE":
+                for foe in (enemies or []):
+                    intr = try_interrupt_telegraph(foe, condition_applied=foe.condition)
+                    if intr:
+                        print(f"   💥 [INTERRUPTED] {intr['boss_name']}'s {intr['move_name']} shattered ({intr['cause']})!")
+                        log_msg += f" | Interrupted {intr['boss_name']}'s {intr['move_name']}!"
             
         else:
             if effect_type != "NONE":
@@ -429,6 +448,17 @@ def execute_fixed_action(action_type: str, decision: dict, player: Character, en
                  log_msg = f"{player.name} interacted with '{found_item}'."
             
         return True, log_msg
+
+    elif action_type == 'DEFEND':
+        if player.has_acted:
+            print(f"   ⚠️ {player.name} has already taken an action this turn!")
+            return False, f"{player.name} has already taken an action this turn."
+        def_res = apply_defend_stance(player)
+        if not def_res.get("ok"):
+            print(f"   ⚠️ {def_res['message']}")
+            return False, def_res["message"]
+        print(f"   {def_res['message']}")
+        return True, f"{player.name} takes a defensive stance (+{def_res['ac_bonus']} AC & Advantage on next Save)."
 
     elif action_type == 'FLEE':
         result = RulesEngine.resolve_escape(player, enemies)

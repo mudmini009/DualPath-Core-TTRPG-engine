@@ -8,6 +8,13 @@ from src.logic.enemy_ai import EnemyAI as _DefaultEnemyAI
 from src.logic.inspiration import prepare_proactive_inspiration, prompt_inspiration_cli
 from src.logic.progression import award_xp_and_gold, calculate_encounter_rewards, get_last_stand_dc
 from src.logic.rules_engine import RulesEngine
+from src.logic.tactics import (
+    can_boss_telegraph,
+    check_and_trigger_enrage,
+    clear_defend_stance,
+    is_boss_actor,
+    is_enraged,
+)
 from src.logic.time_manager import TimeManager
 from src.models.character import Condition
 from src.models.toon_converter import TOONConverter
@@ -16,6 +23,7 @@ from src.router.intents import execute_fixed_action, handle_creative_intent
 from src.services.data_manager import DataManager as _DefaultDataManager
 from src.services.llm_service import LLMService as _DefaultLLMService
 from src.services.quest_loader import QuestLoader as _DefaultQuestLoader
+from src.ui.banners import render_boss_enrage_banner
 from src.ui.dashboard import render_dashboard as _default_render_dashboard
 from src.ui.exploration_ui import (
     render_help as _default_render_help,
@@ -167,6 +175,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
         for p in party:
             p.reset_turn()
             p.used_last_stand = False
+            clear_defend_stance(p)
             if isinstance(getattr(p, "temp_buffs", None), dict):
                 p.temp_buffs.pop("surprise_advantage", None)
         enemies.clear()
@@ -197,6 +206,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
             # --- TURN LOGIC ---
             if current_actor in party:
                 if current_actor.condition == Condition.STUNNED:
+                    clear_defend_stance(current_actor)
                     print(f"   ⚡ {current_actor.name} is STUNNED and loses their turn (recovers afterwards)!")
                     DataManagerCls.append_to_log(f"[SYSTEM] {current_actor.name} is STUNNED and skipped turn (recovered).")
                     current_actor.condition = Condition.NORMAL
@@ -206,6 +216,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                     continue
 
                 if not dashboard_shown_for_turn:
+                    clear_defend_stance(current_actor)
                     render_dashboard_fn(party, enemies)
                     turn_banner = f"[{current_actor.name}'s Turn]"
                     print(f"  {c(turn_banner, 'cyan', 'bold')}  {c('(Type naturally in plain English, or ? for help)', 'slate')}")
@@ -330,6 +341,7 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                     for p in party:
                         p.reset_turn()
                         p.used_last_stand = False
+                        clear_defend_stance(p)
                         if isinstance(getattr(p, "temp_buffs", None), dict):
                             p.temp_buffs.pop("surprise_advantage", None)
                     if combat_memory:
@@ -385,9 +397,28 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                     print("   🤔 Not sure what action to take. Type '?' for combat controls or describe a clear action.")
                     continue
 
+                # Check Phase-2 Boss Enrage immediately after hero's action lands!
+                for foe in enemies:
+                    enr = check_and_trigger_enrage(foe)
+                    if enr:
+                        raw_cry = ""
+                        if hasattr(llm_service, "generate_boss_enrage_cry"):
+                            try:
+                                raw_cry = llm_service.generate_boss_enrage_cry(
+                                    foe, world_lore=world_lore, combat_memory=combat_memory
+                                )
+                            except Exception:
+                                raw_cry = ""
+                        cry = raw_cry if isinstance(raw_cry, str) and raw_cry.strip() else f"{foe.name} roars in fury — Phase 2 begins!"
+                        render_boss_enrage_banner(foe, enr, cry)
+                        combat_memory.append(f"[BOSS ENRAGED] {foe.name} entered Phase 2 ({cry})")
+                        DataManagerCls.append_to_log(f"[BOSS ENRAGED] {foe.name} entered Phase 2: {cry}")
+
             else:
                 # --- 4. ENEMY TURN ---
                 if current_actor.condition in [Condition.DEAD, Condition.UNCONSCIOUS, Condition.PACIFIED]:
+                    if getattr(current_actor, "telegraph", None):
+                        current_actor.telegraph = None
                     dbg(f"   [SYSTEM] Skipping non-active enemy {current_actor.name} ({current_actor.condition.name}).")
                 elif isinstance(getattr(current_actor, "temp_buffs", None), dict) and current_actor.temp_buffs.pop("surprised", 0):
                     print(f"\n  {c(f'⚡ {current_actor.name} is SURPRISED from your ambush and misses their opening turn!', 'gold', 'bold')}")
@@ -396,7 +427,41 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                 else:
                     turn_header = f"⚔️ [{current_actor.name}'s Turn]"
                     print(f"\n  {c(turn_header, 'crimson', 'bold')}")
-                    enemy_logs = EnemyAICls.take_single_turn(current_actor, party, round_number=queue.round_number)
+
+                    tactician_plan = None
+                    if (
+                        is_boss_actor(current_actor)
+                        and not getattr(current_actor, "telegraph", None)
+                        and hasattr(llm_service, "plan_boss_turn")
+                    ):
+                        can_tele = can_boss_telegraph(current_actor, queue.round_number)
+                        if can_tele:
+                            print(f"   {c('🧠 Boss reading the battlefield...', 'slate')}", end="\r", flush=True)
+                            try:
+                                raw_plan = llm_service.plan_boss_turn(
+                                    current_actor, party, enemies,
+                                    round_number=queue.round_number,
+                                    world_lore=world_lore,
+                                    combat_memory=combat_memory,
+                                    global_state=global_state,
+                                    can_telegraph=can_tele,
+                                    enraged=is_enraged(current_actor),
+                                )
+                                if isinstance(raw_plan, dict):
+                                    tactician_plan = raw_plan
+                            except Exception:
+                                tactician_plan = None
+                            clear_status_line()
+
+                    try:
+                        enemy_logs = EnemyAICls.take_single_turn(
+                            current_actor, party,
+                            round_number=queue.round_number,
+                            tactician_plan=tactician_plan,
+                            telegraph_mode=True,
+                        )
+                    except TypeError:
+                        enemy_logs = EnemyAICls.take_single_turn(current_actor, party, round_number=queue.round_number)
 
                     if not enemy_logs:
                         dbg("   (No active targets)")
@@ -406,6 +471,12 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
                             if log.startswith("🎲 [SAVING THROW]"):
                                 for ln in wrap_lines(log, width=72):
                                     print(f"   {c(ln, 'amber')}")
+                            elif log.startswith("⚠️ [TELEGRAPH]"):
+                                for ln in wrap_lines(log, width=72):
+                                    print(f"   {c(ln, 'crimson', 'bold')}")
+                            elif log.startswith("💨 [DODGED TELEGRAPH]"):
+                                for ln in wrap_lines(log, width=72):
+                                    print(f"   {c(ln, 'emerald', 'bold')}")
                             else:
                                 dbg(f"   [SYSTEM] {log}")
                             full_event_log += log + " "
@@ -459,6 +530,8 @@ def start_combat_loop(data_path: str = "data/active/campaign_active.json") -> st
             active_enemies = [e for e in enemies if e.condition not in [Condition.DEAD, Condition.UNCONSCIOUS, Condition.PACIFIED]]
 
             if not active_players:
+                for p in party:
+                    clear_defend_stance(p)
                 if story_memory is not None and party:
                     story_memory.append(f"[DEFEAT] {party[0].name} fell unconscious in battle.")
                 combat_memory.clear()

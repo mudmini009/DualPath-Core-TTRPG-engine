@@ -19,6 +19,7 @@ from src.agents.campaign_agent import CampaignAgent
 from src.agents.character_agent import CharacterAgent
 from src.agents.quest_architect_agent import QuestArchitectAgent
 from src.agents.quest_cartographer_agent import QuestCartographerAgent
+from src.agents.tactician_agent import TacticianAgent
 
 
 class LLMService:
@@ -35,6 +36,7 @@ class LLMService:
         self._character = CharacterAgent(settings=settings)
         self._quest_architect = QuestArchitectAgent(settings=settings)
         self._quest_cartographer = QuestCartographerAgent(settings=settings)
+        self._tactician = TacticianAgent(settings=settings)
 
     # ─── Arbiter ─────────────────────────────────────────────
     def get_creative_judgment(
@@ -223,4 +225,33 @@ class LLMService:
         return self._arbiter.judge_puzzle_attempt(
             player, puzzle_obstacle, base_dc, action_description,
             world_lore, story_memory, active_clues=active_clues, global_state=global_state
+        )
+
+    # ─── Boss Tactician ─────────────────────────────────────
+    def plan_boss_turn(
+        self,
+        boss: Character,
+        party: List[Character],
+        enemies: List[Character],
+        round_number: int = 1,
+        world_lore: str = "",
+        combat_memory: Optional[Deque[str]] = None,
+        global_state: Optional[Dict[str, Any]] = None,
+        can_telegraph: bool = True,
+        enraged: bool = False,
+    ) -> Dict[str, Any]:
+        return self._tactician.plan_boss_turn(
+            boss, party, enemies, round_number=round_number,
+            world_lore=world_lore, combat_memory=combat_memory,
+            global_state=global_state, can_telegraph=can_telegraph, enraged=enraged,
+        )
+
+    def generate_boss_enrage_cry(
+        self,
+        boss: Character,
+        world_lore: str = "",
+        combat_memory: Optional[Deque[str]] = None,
+    ) -> str:
+        return self._tactician.generate_boss_enrage_cry(
+            boss, world_lore=world_lore, combat_memory=combat_memory,
         )

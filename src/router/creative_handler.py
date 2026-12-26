@@ -4,6 +4,7 @@ from typing import Any, Deque, Dict, List, Optional, Tuple
 from src.logic.inspiration import try_grant_semantic_inspiration
 from src.logic.pre_combat import spend_action_costs
 from src.logic.rules_engine import RulesEngine
+from src.logic.tactics import try_interrupt_telegraph
 from src.models.character import Character, Condition, Stat
 from src.router.target_matching import _find_target, _match_inventory_item
 from src.services.llm_service import LLMService
@@ -101,6 +102,37 @@ def handle_creative_intent(
                     print(f"   🩸 [CREATIVE HIT] {dmg_target.name} takes {clamped_dmg} damage! ({dmg_target.get_health_status()})")
                     log_msg += f" | Dealt {clamped_dmg} damage to {dmg_target.name}."
 
+            # Check Boss Telegraph Interrupt on creative control/disruption stunts!
+            _interrupt_verb = bool(re.search(
+                r"\b(interrupt|stop|disrupt|break|cancel|block|shatter|douse|extinguish|knock|trip|blind|stun|distract|topple|ruin|halt)\b",
+                f"{user_input} {description}",
+                re.IGNORECASE,
+            ))
+            boss_tgt = None
+            if found_target is not None:
+                if found_target in (enemies or []) and isinstance(getattr(found_target, "telegraph", None), dict):
+                    boss_tgt = found_target
+            else:
+                boss_tgt = next(
+                    (e for e in (enemies or []) if isinstance(getattr(e, "telegraph", None), dict)),
+                    None,
+                )
+            applied_cond_enum = None
+            cond_key = str(condition_str or "").strip().upper()
+            if cond_key and cond_key in _ALLOWED_CREATIVE_CONDITIONS:
+                applied_cond_enum = Condition[cond_key]
+            intr_info = try_interrupt_telegraph(
+                boss_tgt,
+                condition_applied=applied_cond_enum,
+                force_interrupt=_interrupt_verb,
+                source_label="Creative Stunt",
+            )
+            if intr_info:
+                print(f"   💥 [TELEGRAPH INTERRUPTED] {intr_info['boss_name']}'s {intr_info['move_name']} shattered ({intr_info['cause']})!")
+                log_msg += f" | Interrupted {intr_info['boss_name']}'s {intr_info['move_name']}!"
+        else:
+            intr_info = None
+
         # Handle Item & Gold Consumption (Path B — unified with Pre-Combat cost logic)
         costs = spend_action_costs(
             player,
@@ -120,7 +152,7 @@ def handle_creative_intent(
 
         insp_gain = try_grant_semantic_inspiration(
             player,
-            worthy=bool(judgment.get("inspiration_worthy", False)),
+            worthy=bool(judgment.get("inspiration_worthy", False) or intr_info),
             success=bool(success),
             dc=dc,
             cooldown_scope="combat",
@@ -128,7 +160,7 @@ def handle_creative_intent(
             global_state=global_state,
             allowed=True,
             announce=True,
-            has_synergy_cost=bool(costs["spent_item"] or costs["spent_gold"] > 0),
+            has_synergy_cost=bool(costs["spent_item"] or costs["spent_gold"] > 0 or intr_info),
             inspiration_spent=bool(check_result.get("inspiration_spent", False)),
         )
         if insp_gain.get("granted"):

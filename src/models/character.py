@@ -1,6 +1,6 @@
 from enum import Enum
 from dataclasses import dataclass, field
-from typing import List, Dict, Optional
+from typing import Any, List, Dict, Optional
 
 class Stat(Enum):
     PHYS = "PHYS"
@@ -69,6 +69,7 @@ class Character:
     used_last_stand: bool = False
     has_inspiration: bool = False
     temp_buffs: Dict[str, int] = field(default_factory=dict)
+    telegraph: Optional[Dict[str, Any]] = None
 
     def reset_turn(self):
         self.has_acted = False
@@ -109,6 +110,7 @@ class Character:
             "used_last_stand": bool(getattr(self, 'used_last_stand', False)),
             "has_inspiration": bool(getattr(self, 'has_inspiration', False)),
             "temp_buffs": dict(getattr(self, 'temp_buffs', None) or {}),
+            "telegraph": dict(self.telegraph) if isinstance(getattr(self, 'telegraph', None), dict) else None,
             "lore": getattr(self, 'lore', ""),
             "title": getattr(self, 'title', ""),
             "stat_justification": getattr(self, 'stat_justification', "")

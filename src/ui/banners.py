@@ -303,3 +303,25 @@ def render_pre_combat_result_banner(
 
     print()
     print(panel(title, lines, width=STANDARD_PANEL_WIDTH, tone=tone))
+
+
+def render_boss_enrage_banner(boss: Character, enrage_info: Dict[str, Any], warcry: str = "") -> None:
+    """Renders the framed Phase-2 Boss Enrage transition banner (strictly <= 76 cols)."""
+    hp_txt = f"{boss.hp}/{boss.max_hp} HP"
+    b_disp = (boss.name[:20] + "…") if len(boss.name) > 21 else boss.name
+    lines: List[str] = [
+        f"🔥 {c(b_disp, 'crimson', 'bold')} erupts into {c('PHASE 2 — ENRAGED!', 'gold', 'bold')} ({hp_txt})",
+    ]
+    if warcry:
+        clean_cry = str(warcry).strip().strip('"')
+        for idx, ln in enumerate(wrap_lines(f'"{clean_cry}"', width=66)):
+            lines.append(f"   {c(ln, 'white')}")
+    lines.append("---")
+    lines.append(
+        f"⚔️  {c('+2 Attack & Damage', 'amber', 'bold')}  ·  "
+        f"{c('Telegraphs upgraded (2d8 / DC 14)', 'crimson', 'bold')}"
+    )
+    if enrage_info.get("cleared_condition"):
+        lines.append(f"💨 Shook off {c(str(enrage_info['cleared_condition']), 'amber', 'bold')} in a burst of fury!")
+    print()
+    print(panel("🔥 BOSS ENRAGED — PHASE 2!", lines, width=STANDARD_PANEL_WIDTH, tone="crimson"))

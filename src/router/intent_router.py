@@ -246,6 +246,7 @@ def classify_intent(user_input: str, toon_context: str) -> dict:
         - Class Ability (e.g., using Second Wind, Praying)
         - Use Item / Consumable (drinking potions/elixirs, using bandages, throwing bombs/grenades, or eating rations — ALWAYS route drink/use/throw consumable commands to USE so Python validates inventory!)
         - Move (running, walking, tactical movement, disengaging)
+        - Defend / Dodge (raising shield, bracing, dodging, guarding, taking cover for +4 AC & Save Advantage)
         - Flee / Escape (running away from combat)
         - Rest / Sleep (taking a short rest, long rest, sleeping)
         - Combo (doing ONE Move AND ONE Action in the same sentence)
@@ -267,7 +268,7 @@ def classify_intent(user_input: str, toon_context: str) -> dict:
         OUTPUT FORMAT (TOON SYNTAX ONLY - 1 LINE STRICT):
         For this performance upgrade, you MUST NOT output JSON. You must output a single line of pipe-separated key:value pairs.
         
-        For Path A (Single Action): type:FIXED|command:ATTACK | CAST | ABILITY | MOVE | USE | FLEE | REST|target:e1|attack_type:melee
+        For Path A (Single Action): type:FIXED|command:ATTACK | CAST | ABILITY | MOVE | DEFEND | USE | FLEE | REST|target:e1|attack_type:melee
           - If command is CAST, include `|spell_name:<spell name>`; append `|ability_name:Spells` ONLY for major/leveled spells (`Fireball`, `Lightning Bolt`, `Ice Storm`, etc.), omitting `ability_name` for basic cantrips (`Arcane Bolt`, `Firebolt`, `Magic Missile`).
           - If command is MOVE, "target" MUST be exactly NEAR, MID, or FAR.
           - If command is REST, "target" MUST be short_rest or long_rest.
@@ -277,6 +278,7 @@ def classify_intent(user_input: str, toon_context: str) -> dict:
           - ONLY emit command:ABILITY when ability_name exists verbatim in the player's TOON abilities list (like Second Wind, Pray, Quick Slash, Aimed Shot, Power Strike, Arcane Surge, Radiant Burst, Backstab, Volley, Meteor Shard, etc.): type:FIXED|command:ABILITY|target:<eN for offensive skills, player1 for heals/shields>|ability_name:<exact ability name>. If a player prays or attempts something not in their abilities, route to CREATIVE.
           
         For Path A (Combo Action): type:FIXED_COMBO|move_target:MID|attack_target:e1|attack_type:ranged|action_order:[MOVE,ATTACK]
+          - Moving and defending in one turn is valid: `type:FIXED_COMBO|move_target:FAR|action_order:[MOVE,DEFEND]`.
           - If moving to FAR and then attacking, use attack_type:ranged (or action_order:[MOVE,CAST] for spells), NOT attack_type:melee.
           - NEVER combine MOVE with FLEE in FIXED_COMBO — FLEE uses the full turn from your current position.
         

@@ -469,6 +469,9 @@ class DataManager:
         raw_inv = data.get("inventory") if isinstance(data.get("inventory"), list) else []
         clean_inv = [x for x in raw_inv if isinstance(x, str) and x.strip()]
 
+        raw_tele = data.get("telegraph")
+        telegraph = dict(raw_tele) if isinstance(raw_tele, dict) and raw_tele.get("move_name") else None
+
         return Character(
             id=str(data.get("id") or "unknown"),
             name=str(data.get("name") or "Unknown"),
@@ -489,6 +492,7 @@ class DataManager:
             used_last_stand=bool(data.get("used_last_stand", False)),
             has_inspiration=bool(data.get("has_inspiration", False)),
             temp_buffs=temp_buffs,
+            telegraph=telegraph,
             lore=str(data.get("lore") or ""),
             title=str(data.get("title") or ""),
             stat_justification=str(data.get("stat_justification") or ""),

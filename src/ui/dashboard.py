@@ -2,6 +2,7 @@
 from typing import List
 from src.models.character import Character, Stat, Condition, Zone
 from src.logic.dungeon_objects import format_temp_buffs
+from src.logic.tactics import is_defending, is_enraged
 from src.ui.theme import STANDARD_PANEL_WIDTH, c, hp_bar, pad_right, zone_badge, panel, wrap_lines
 
 
@@ -49,7 +50,8 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
         if getattr(player, "has_inspiration", False)
         else c("✦ Insp: —", "slate")
     )
-    ac_bonus = int((getattr(player, "temp_buffs", None) or {}).get("ac_bonus", 0))
+    p_buffs = getattr(player, "temp_buffs", None) or {}
+    ac_bonus = int(p_buffs.get("ac_bonus", 0)) + int(p_buffs.get("defend_ac_bonus", 0))
     ac_txt = f"{player.ac}(+{ac_bonus})" if ac_bonus > 0 else str(player.ac)
     buff_str = format_temp_buffs(player)
 
@@ -64,6 +66,8 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
         f"   📊 {c(stats, 'slate')}",
         f"   {last_stand_badge}  |  {insp_badge}",
     ]
+    if is_defending(player):
+        lines.append(f"   🛡️ {c('DEFENDING (+4 AC · Save Advantage until next turn)', 'cyan', 'bold')}")
     if buff_str:
         lines.append(f"   ✨ Blessings: {c(buff_str, 'emerald', 'bold')}")
     if getattr(player, "abilities", None):
@@ -101,7 +105,10 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
     for e in enemies:
         if e.condition not in [Condition.DEAD]:
             role_low = (e.role or "").lower()
-            status_icon = "👑" if role_low == "boss" else ("👹" if role_low in ("monster", "minion", "skirmisher", "brute", "enemy", "villain") else "👽")
+            if role_low == "boss":
+                status_icon = "🔥" if is_enraged(e) else "👑"
+            else:
+                status_icon = "👹" if role_low in ("monster", "minion", "skirmisher", "brute", "enemy", "villain") else "👽"
             health_status = e.get_health_status()
             e_bar = hp_bar(e.hp, e.max_hp, width=6) if e.max_hp > 0 else hp_bar(0, 1, width=6)
             cond_tag = (
@@ -115,9 +122,21 @@ def render_dashboard(party: List[Character], enemies: List[Character]):
             lines.append(
                 f" {status_icon} {id_label} {pad_right(disp_name, 10)} {e_bar} {health_status:<9} {pad_right(zone_badge(e.zone.name), 6)} {rng_tag}{cond_tag}"
             )
+            tele = getattr(e, "telegraph", None)
+            if isinstance(tele, dict) and tele.get("move_name") and e.condition not in (Condition.DEAD, Condition.UNCONSCIOUS):
+                m_disp = str(tele.get("move_name"))[:18]
+                tz = str(tele.get("target_zone", e.zone.name)).upper()
+                sv = str(tele.get("save_stat", "PHYS")).upper()
+                dc_v = tele.get("dc", 13)
+                lines.append(
+                    f"   ⚠️ {c(f'CHARGING: {m_disp} -> [{tz}] ({sv} DC {dc_v}) next turn!', 'crimson', 'bold')}"
+                )
+                lines.append(
+                    f"      {c(f'Counter: MOVE out of [{tz}] · DEFEND (+4 AC/Adv) · INTERRUPT', 'amber')}"
+                )
 
     lines.append("---")
-    lines.append(c("Try:", "gold") + " attack e1 | cast bolt | throw bomb | move MID | flee | ? | quit")
+    lines.append(c("Try:", "gold") + " attack e1 | defend | cast bolt | move MID | flee | ? | quit")
     if getattr(player, "has_inspiration", False):
         lines.append(c('✦ Insp Ready:', 'gold', 'bold') + c(' say "use inspiration & hit e1" or save for a miss', 'cyan'))
     else:

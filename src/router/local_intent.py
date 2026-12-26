@@ -30,6 +30,12 @@ _NEGATION_RE = re.compile(r"\b(don't|do not|never|not|stop|won't|wouldn't|should
 _GREEDY_RE = re.compile(r"\b(twice|two times|three times|multiple)\b", re.IGNORECASE)
 
 _FLEE_RE = re.compile(r"\b(flee|escape|run away|retreat from|bolt out)\b", re.IGNORECASE)
+_DEFEND_RE = re.compile(
+    r"\b(?:defend|dodge|brace|evade|parry|hunker\s+down|take\s+cover|"
+    r"raise\s+(?:my\s+|the\s+)?shield|defensive\s+stance|guard\s+(?:up|myself)|on\s+guard)\b|"
+    r"^(?:i\s+(?:will\s+|'ll\s+)?)?(?:guard|block)(?:\s+(?:myself|up|now))?$",
+    re.IGNORECASE,
+)
 _CAST_RE = re.compile(
     r"\b(cast|spell|firebolt|fireball|lightning bolt|ice storm|meteor|arcane bolt|magic missile|eldritch|magic)\b",
     re.IGNORECASE,
@@ -190,6 +196,13 @@ def local_combat_first_pass(user_input: str, toon_context: str) -> Optional[dict
         return None
     if _CREATIVE_CUE_RE.search(low):
         return None
+    # Fast deterministic MOVE + DEFEND combo (`"move FAR and defend"`, `"step back to MID and brace"`)
+    if _DEFEND_RE.search(low) and _MOVE_RE.search(low) and _ZONE_RE.search(text) and not _ATTACK_RE.search(low) and not _CAST_RE.search(low):
+        zones_c = _ZONE_RE.findall(text)
+        dest_c = re.search(r"\b(?:to|toward|towards|into)\s+(?:the\s+)?(NEAR|MID|FAR)\b", text, re.IGNORECASE)
+        m_zone = (dest_c.group(1) if dest_c else zones_c[-1]).upper()
+        return {"type": "FIXED_COMBO", "move_target": m_zone, "action_order": ["MOVE", "DEFEND"]}
+
     # Leave explicit multi-clause combos (`and` / `then`) for Pass-2 FIXED_COMBO + rider guard
     if re.search(r"\b(and|then)\b", low) or "," in low:
         return None
@@ -200,6 +213,10 @@ def local_combat_first_pass(user_input: str, toon_context: str) -> Optional[dict
     # 1. FLEE
     if _FLEE_RE.search(low) and "far" not in low:
         return {"type": "FIXED", "command": "FLEE"}
+
+    # 1b. DEFEND / DODGE
+    if _DEFEND_RE.search(low) and not _ATTACK_RE.search(low) and not _CAST_RE.search(low):
+        return {"type": "FIXED", "command": "DEFEND"}
 
     # 2. Owned class abilities BEFORE generic USE (`"use Second Wind"` != `USE`)
     for ab_name in owned_abilities:
@@ -321,7 +338,7 @@ def offline_combat_fallback(user_input: str, toon_context: str) -> dict:
 
     text = (user_input or "").strip()
     low = text.lower()
-    if _CREATIVE_CUE_RE.search(low):
+    if _NEGATION_RE.search(low) or _GREEDY_RE.search(low) or _CREATIVE_CUE_RE.search(low):
         return {"type": "UNKNOWN", "message": "Offline fallback could not parse that creative combat input."}
     valid_map = _parse_valid_enemy_map(toon_context)
     zone_m = _ZONE_RE.search(text)
@@ -339,6 +356,10 @@ def offline_combat_fallback(user_input: str, toon_context: str) -> dict:
 
     if _FLEE_RE.search(low):
         return {"type": "FIXED", "command": "FLEE"}
+    if _DEFEND_RE.search(low) and not _ATTACK_RE.search(low) and not _CAST_RE.search(low):
+        if zone_m and _MOVE_RE.search(low):
+            return {"type": "FIXED_COMBO", "move_target": zone_m.group(1).upper(), "action_order": ["MOVE", "DEFEND"]}
+        return {"type": "FIXED", "command": "DEFEND"}
     if _MOVE_RE.search(low) and zone_m:
         return {"type": "FIXED", "command": "MOVE", "target": zone_m.group(1).upper()}
     if "potion" in low or "elixir" in low or "antidote" in low or "bomb" in low:

@@ -74,6 +74,35 @@ class TOONConverter:
             if active_pairs:
                 toon_output.append(f"valid_enemy_ids: {'|'.join(active_pairs)}")
 
+            tele_notes = []
+            enraged_ids = []
+            for e in enemies:
+                if e.condition in (Condition.DEAD, Condition.UNCONSCIOUS, Condition.PACIFIED):
+                    continue
+                is_enr = int((getattr(e, "temp_buffs", None) or {}).get("enraged", 0)) > 0
+                if is_enr:
+                    enraged_ids.append(f"{e.id}:{clean(e.name)}")
+                tele = getattr(e, "telegraph", None)
+                if isinstance(tele, dict) and tele.get("move_name"):
+                    tele_notes.append(
+                        f"{e.id}:{clean(e.name)}|move:{clean(tele.get('move_name'))}"
+                        f"|zone:{clean(tele.get('target_zone', e.zone.name))}"
+                        f"|save:{clean(tele.get('save_stat', 'PHYS'))}"
+                        f"|enraged:{str(is_enr).lower()}"
+                    )
+            if tele_notes:
+                toon_output.append("boss_telegraph: " + " ; ".join(tele_notes))
+            elif enraged_ids:
+                toon_output.append("enraged_bosses: " + "|".join(enraged_ids))
+
+        if players:
+            def_ids = [
+                p.id for p in players
+                if int((getattr(p, "temp_buffs", None) or {}).get("defend_ac_bonus", 0)) > 0
+            ]
+            if def_ids:
+                toon_output.append("defending_heroes: " + "|".join(def_ids))
+
         return "\n".join(toon_output)
 
     @staticmethod

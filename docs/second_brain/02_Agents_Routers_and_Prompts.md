@@ -17,6 +17,7 @@ classDiagram
         -_character: CharacterAgent
         -_quest_architect: QuestArchitectAgent
         -_quest_cartographer: QuestCartographerAgent
+        -_tactician: TacticianAgent
     }
     class BaseLLMProvider {
         +model: GenerativeModel (arbiter_temp=0.3, text/plain)
@@ -28,12 +29,14 @@ classDiagram
     BaseLLMProvider <|-- CharacterAgent
     BaseLLMProvider <|-- QuestArchitectAgent
     BaseLLMProvider <|-- QuestCartographerAgent
+    BaseLLMProvider <|-- TacticianAgent
     LLMService *-- ArbiterAgent
     LLMService *-- NarratorAgent
     LLMService *-- CampaignAgent
     LLMService *-- CharacterAgent
     LLMService *-- QuestArchitectAgent
     LLMService *-- QuestCartographerAgent
+    LLMService *-- TacticianAgent
 ```
 
 ### How Configuration Works ([base.py](../../src/agents/base.py))
@@ -68,6 +71,7 @@ classDiagram
 | [CharacterAgent](../../src/agents/character_agent.py) | `generate_narrative_profile()`<br>`expand_world_lore()` | `generate_narrative_profile`: `self.model`<br>`expand_world_lore`: `self.narrator_model` | Bio classifier picks `archetype_tag` from `{fighter, mage, rogue, cleric, ranger, paladin}` + cosmetic fields (zero numeric stats); `expand_world_lore` forces 4 exact `###` headings (`Atmosphere & Setting`, `Key Factions`, `Magic & Technology`, `Looming Threat`). |
 | [QuestArchitectAgent](../../src/agents/quest_architect_agent.py) | `generate_quest_board()` | `self.model` (`arbiter_temperature: 0.3`) | Outputs multi-line TOON quest hooks (`quest_id`, `name`, `description`, `theme`, `difficulty`, `enemy_tags`, `num_nodes`). Clamps `difficulty` via `normalize_difficulty()` (`easy`/`normal`/`hard`/`deadly`) and `enemy_tags` to `bestiary_tags`; falls back to `_FALLBACK_BOARD`. |
 | [QuestCartographerAgent](../../src/agents/quest_cartographer_agent.py) | `generate_quest_map()`<br>`_skin_with_llm()` | `self.model` (`arbiter_temperature: 0.3`) | **Python-Skeleton + LLM-Flesh split**: calls [DungeonGenerator.generate()](../../src/logic/dungeon_generator.py) for the guaranteed-playable graph, difficulty scaling, unique room names, and key-lock topology; uses LLM only to skin room names/descriptions/flavor (`_skin_with_llm`). Validates via `_validate_quest_schema()` + `DungeonGenerator.verify_playability()`, keeping the deterministic Python skeleton if LLM skinning fails. |
+| [TacticianAgent](../../src/agents/tactician_agent.py) | `plan_boss_turn()`<br>`generate_boss_enrage_cry()` | `self.model` (`arbiter_temperature: 0.3`) | **TOON-native Boss Tactical Director (Agent #7):** Reads compact TOON combat state + world theme snippet and outputs 1-line TOON (`decision:TELEGRAPH\|move_name:...\|target_zone:...\|save_stat:...\|condition:...\|cue:...`) plus Phase-2 Enrage warcries (`cry:...`). Never controls numeric DCs or damage — [tactics.py](../../src/logic/tactics.py) clamps zones, stats, conditions, cooldowns, and dice (`2d6` DC `13` Phase 1 -> `2d8` DC `14` Phase 2), falling back gracefully to themed defaults offline. |
 
 ---
 
