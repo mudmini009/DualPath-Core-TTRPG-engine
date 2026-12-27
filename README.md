@@ -1,9 +1,10 @@
 <div align="center">
   <h1>DUALPATH-CORE: A Multi-Agent Hybrid TTRPG Engine</h1>
-  <p><i>Presented at IEEE iSAI-NLP 2026 (Paper ID: 39, 19–21 Nov 2026) &bull; FIBO Senior Thesis (2026), KMUTT</i></p>
+  <p><i>Published in IEEE Xplore — iSAI-NLP 2026 (Paper ID: 39, pp. 1–6, 19–21 Nov 2026) &bull; FIBO Senior Thesis (2026), KMUTT</i></p>
   <p><b>Pollapaat Suttimala</b>, <b>Suriya Natsupakpong</b>, and <b>Paisit Khanarsa*</b></p>
 
-  [![Conference](https://img.shields.io/badge/IEEE_iSAI--NLP_2026-Paper_%2339-0A66C2?style=for-the-badge)](./docs/conference/IEEE_Paper39_Final_Manuscript.pdf)
+  [![IEEE Xplore](https://img.shields.io/badge/IEEE_Xplore-Document_11833420-00629B?style=for-the-badge&logo=ieee&logoColor=white)](https://ieeexplore.ieee.org/abstract/document/11833420)
+  [![DOI](https://img.shields.io/badge/DOI-10.1109%2FiSAI--NLP71652.2026.11833420-1E88E5?style=for-the-badge&logo=doi&logoColor=white)](https://doi.org/10.1109/iSAI-NLP71652.2026.11833420)
   [![Certificate](https://img.shields.io/badge/Certificate-iSAI--NLP_2026-2EA44F?style=for-the-badge)](./docs/conference/iSAI-NLP_39_Certificate.pdf)
   [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](./requirements.txt)
   [![Ruleset](https://img.shields.io/badge/Ruleset-Lite_5e-blueviolet?style=for-the-badge)](./LITE_5E_RULES.md)
@@ -26,7 +27,8 @@ Across our **90-scenario automated benchmark (360 metric evaluations)**, DUALPAT
 
 | Artifact | File Link | Description |
 | :--- | :--- | :--- |
-| **Conference Paper** | [docs/conference/IEEE_Paper39_Final_Manuscript.pdf](./docs/conference/IEEE_Paper39_Final_Manuscript.pdf) | Camera-ready IEEE iSAI-NLP 2026 manuscript |
+| **IEEE Xplore & DOI** | [IEEE Xplore](https://ieeexplore.ieee.org/abstract/document/11833420) &bull; [`10.1109/iSAI-NLP71652.2026.11833420`](https://doi.org/10.1109/iSAI-NLP71652.2026.11833420) | Official published proceedings entry (`pp. 1–6`, IEEE) |
+| **Conference Paper (PDF)** | [docs/conference/IEEE_Paper39_Final_Manuscript.pdf](./docs/conference/IEEE_Paper39_Final_Manuscript.pdf) | Camera-ready IEEE iSAI-NLP 2026 manuscript |
 | **Participation Certificate** | [PDF](./docs/conference/iSAI-NLP_39_Certificate.pdf) &bull; [JPG](./docs/conference/iSAI-NLP_39_Certificate.jpg) | Official iSAI-NLP 2026 Certificate of Participation (19–21 Nov 2026, Verification: `RDKT-506X`) |
 | **Reviewer Responses** | [docs/conference/IEEE_Paper39_Responses_to_Reviewers.pdf](./docs/conference/IEEE_Paper39_Responses_to_Reviewers.pdf) | Point-by-point author responses to Reviewers 1–6 |
 | **Presentation Slides (PDF)** | [docs/conference/39-presentation.pdf](./docs/conference/39-presentation.pdf) | Final 24-slide conference deck (16 main + 5 backup Q&A slides) |
@@ -273,7 +275,7 @@ DualPath-Core-TTRPG-engine/
 
 ## Citation
 
-If you use **DUALPATH-CORE** or its 90-scenario evaluation benchmark in your research, please cite our IEEE iSAI-NLP 2026 paper:
+If you use **DUALPATH-CORE** or its 90-scenario evaluation benchmark in your research, please cite our published IEEE iSAI-NLP 2026 paper ([IEEE Xplore](https://ieeexplore.ieee.org/abstract/document/11833420) &bull; [DOI](https://doi.org/10.1109/iSAI-NLP71652.2026.11833420)):
 
 ```bibtex
 @inproceedings{suttimala2026dualpath,
@@ -282,7 +284,11 @@ If you use **DUALPATH-CORE** or its 90-scenario evaluation benchmark in your res
   booktitle = {2026 21st International Joint Symposium on Artificial Intelligence and Natural Language Processing (iSAI-NLP)},
   year      = {2026},
   month     = nov,
+  pages     = {1-6},
+  publisher = {IEEE},
   address   = {Bangkok, Thailand},
+  doi       = {10.1109/iSAI-NLP71652.2026.11833420},
+  url       = {https://ieeexplore.ieee.org/abstract/document/11833420},
   note      = {Paper ID: 39}
 }
 ```

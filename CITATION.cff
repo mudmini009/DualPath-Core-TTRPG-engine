@@ -1,0 +1,41 @@
+cff-version: 1.2.0
+title: "DUALPATH-CORE: A Multi-Agent Hybrid TTRPG Engine"
+message: "If you use this software or its evaluation benchmark, please cite the published IEEE iSAI-NLP 2026 paper."
+type: software
+authors:
+  - family-names: Suttimala
+    given-names: Pollapaat
+    affiliation: "Institute of Field Robotics (FIBO), King Mongkut's University of Technology Thonburi"
+  - family-names: Natsupakpong
+    given-names: Suriya
+    affiliation: "Institute of Field Robotics (FIBO), King Mongkut's University of Technology Thonburi"
+  - family-names: Khanarsa
+    given-names: Paisit
+    affiliation: "Institute of Field Robotics (FIBO), King Mongkut's University of Technology Thonburi"
+repository-code: "https://github.com/mudmini009/DualPath-Core-TTRPG-engine"
+url: "https://ieeexplore.ieee.org/abstract/document/11833420"
+preferred-citation:
+  type: conference-paper
+  title: "DUALPATH-CORE: A Multi-Agent Hybrid TTRPG Engine"
+  authors:
+    - family-names: Suttimala
+      given-names: Pollapaat
+    - family-names: Natsupakpong
+      given-names: Suriya
+    - family-names: Khanarsa
+      given-names: Paisit
+  collection-title: "2026 21st International Joint Symposium on Artificial Intelligence and Natural Language Processing (iSAI-NLP)"
+  conference:
+    name: "2026 21st International Joint Symposium on Artificial Intelligence and Natural Language Processing (iSAI-NLP)"
+    city: "Bangkok"
+    country: TH
+    date-start: 2026-11-19
+    date-end: 2026-11-21
+  publisher:
+    name: IEEE
+  year: 2026
+  month: 11
+  start: 1
+  end: 6
+  doi: "10.1109/iSAI-NLP71652.2026.11833420"
+  url: "https://ieeexplore.ieee.org/abstract/document/11833420"
